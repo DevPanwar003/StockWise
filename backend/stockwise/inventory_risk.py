@@ -59,7 +59,7 @@ def inventory_index(path: Path) -> Inventory:
                 categories[key] = category
                 category_days[key] = day
             inventory = row.get("inventory")
-            if isinstance(inventory, (int, float)) and math.isfinite(inventory) and inventory >= 0:
+            if valid_units(inventory):
                 snapshots.setdefault(key, {}).setdefault(day, set()).add(float(inventory))
                 latest = day if latest is None else max(latest, day)
     return Inventory(snapshots, categories, latest, invalid_demand_days)
@@ -98,14 +98,24 @@ def stock_at(snapshots: dict[int, set[float]], series: Series | None, as_of: int
             "reason": "Earlier observed stock minus intervening observed units sold. Assumes no receipts, transfers, returns, or inventory adjustments."}
 
 
+MAX_EVIDENCE_UNITS = 2**53 - 1
+
+
+def valid_units(value, maximum: int = MAX_EVIDENCE_UNITS) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= maximum
+
+
 def safety_buffer(holdout: list[dict], days: int, service: float) -> tuple[float | None, int, str]:
     errors = [point["actual"] - point["forecast"] for point in holdout
-              if all(isinstance(point.get(field), (int, float)) and math.isfinite(point[field])
+              if all(valid_units(point.get(field))
                      for field in ("actual", "forecast"))]
     size = len(errors)
     if size < MIN_ERRORS or size != len(holdout):
         return None, size, f"Requires at least {MIN_ERRORS} complete one-day holdout errors."
-    dates = [date.fromisoformat(point["date"]).toordinal() for point in holdout]
+    try:
+        dates = [date.fromisoformat(point["date"]).toordinal() for point in holdout]
+    except (KeyError, TypeError, ValueError):
+        return None, size, "Holdout dates are invalid."
     if any(right - left != 1 for left, right in zip(dates, dates[1:])):
         return None, size, "Holdout dates must be consecutive to check error dependence."
     scale = stdev(errors)
@@ -116,6 +126,8 @@ def safety_buffer(holdout: list[dict], days: int, service: float) -> tuple[float
     if abs(fmean(errors)) > .5 * scale or not math.isfinite(lag) or abs(lag) > .4:
         return None, size, "Holdout errors show material bias or serial dependence under the buffer policy."
     buffer = float(stats.norm.ppf(service)) * scale * math.sqrt(days)
+    if not valid_units(buffer):
+        return None, size, "The calculated buffer is outside the supported numeric range."
     return buffer, size, "Normal-approximation buffer using holdout error spread and fixed lead time. The service level is a planning assumption."
 
 

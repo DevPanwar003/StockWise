@@ -19,6 +19,7 @@ export interface Row {
   eligible_inbound: number
   suggested_units: number | null; estimated_suggested_cost_cents: number | null
   cost: { cents: number | null; source: 'configured' | 'selling_price_proxy' | 'unavailable'; date: string | null }
+  purchase_feasibility: 'feasible' | 'not_needed' | 'needs_input' | 'supplier_restricted' | 'planning_limit'
   urgency: string; reason: string; priority: number | null; priority_parts: {
     lead_shortage: number; time_to_depletion: number; importance: number
   }; importance: number; planned_units: number; automatic_units: number

@@ -28,7 +28,7 @@ function exportPlan(plan: Plan) {
     'target_service_level', 'lead_demand', 'review_demand', 'safety_stock', 'reorder_point', 'target_inventory',
     'confirmed_inbound_by_receipt', 'net_requirement', 'prearrival_shortfall', 'suggested_units',
     'order_units', 'projected_at_receipt', 'unit_cost', 'cost_source', 'order_cost', 'urgency', 'priority', 'plan_status', 'reason',
-    'forecast_origin', 'model_version', 'inventory_source', 'inbound_source']
+    'forecast_origin', 'model_version', 'inventory_source', 'inbound_source', 'purchase_feasibility']
   const rows = plan.rows.filter(row => row.planned_units > 0).map(row => [
     plan.dataset.as_of, row.product, row.store, row.stock.units, row.stock.provenance, plan.assumptions.lead_days,
     plan.assumptions.review_days, plan.assumptions.service_level, row.lead_time_demand, row.review_demand, row.safety_stock, row.reorder_point,
@@ -36,7 +36,7 @@ function exportPlan(plan: Plan) {
     row.cost.cents === null ? null : row.cost.cents / 100, row.cost.source,
     row.planned_cost_cents === null ? null : row.planned_cost_cents / 100,
     row.urgency, row.priority, row.plan_status, row.reason, row.forecast_model?.origin ?? null, row.forecast_model?.version ?? null,
-    inventorySourceLabel(row.stock.source_kind ?? 'embedded'), row.inbound_source ?? null,
+    inventorySourceLabel(row.stock.source_kind ?? 'embedded'), row.inbound_source ?? null, row.purchase_feasibility,
   ].map(csvCell).join(','))
   saveFile([columns.join(','), ...rows].join('\r\n') + '\r\n', 'text/csv;charset=utf-8',
     `stockwise-purchase-plan-${plan.dataset.as_of}.csv`)
@@ -113,7 +113,7 @@ function Results({ plan, inputs, dirty, loading, change }: {
       {summary.edit_errors > 0 && <p className="rp-alert" role="alert">Correct invalid quantities before exporting.</p>}
       {summary.optimization === 'not_solved' && <p className="rp-alert" role="alert">The solver could not verify an optimal plan. Narrow the scope and try again.</p>}
       {plan.rows.length ? <div className="table-scroll da-table rp-table" role="region" aria-label="Purchase plan data" tabIndex={0}>
-        <table><thead><tr><th scope="col">Product / store</th><th scope="col">Stock</th><th scope="col">Urgency</th><th scope="col">Priority</th>
+        <table><thead><tr><th scope="col">Product / store</th><th scope="col">Stock</th><th scope="col">Inventory urgency</th><th scope="col">Priority</th>
           <th scope="col">Suggested</th><th scope="col">Plan quantity</th><th scope="col">Plan cost</th><th scope="col">Plan decision</th></tr></thead>
           <tbody>{plan.rows.map(row => <Fragment key={id(row)}>
             <tr><th scope="row"><button type="button" className="da-text-button" aria-expanded={id(row) === opened}
@@ -126,7 +126,7 @@ function Results({ plan, inputs, dirty, loading, change }: {
                 placeholder={String(row.planned_units)} value={inputs[id(row)]?.order_units ?? ''}
                 onChange={event => change(row, 'order_units', event.target.value)} />
                 {row.edit_error && <small className="rp-invalid">{row.edit_error}</small>}</td>
-              <td>{money(row.planned_cost_cents)}</td><td>{row.plan_status}{row.suggested_units === null && <small>{row.reason}</small>}</td>
+              <td>{money(row.planned_cost_cents)}</td><td><span>{row.plan_status}</span>{row.suggested_units === null && <small>{row.reason}</small>}</td>
             </tr>
             {id(row) === opened && <tr><td colSpan={8}><Explanation row={row} edits={inputs[id(row)] ?? {}}
               change={(field, value) => change(row, field, value)} /></td></tr>}

@@ -112,3 +112,11 @@ def test_api_assesses_saved_forecast_and_stock_even_if_sales_invalid(client):
     assert client.post(API, json={"lead_days": 40}).status_code == 422
 
 
+
+
+
+@pytest.mark.parametrize("bad", [-1, True, float("nan"), float("inf"), -float("inf"), 2**53])
+def test_invalid_holdout_numeric_evidence_never_calibrates(bad):
+    errors = holdout()
+    errors[0]["forecast"] = bad
+    assert safety_buffer(errors, 7, .95)[0] is None

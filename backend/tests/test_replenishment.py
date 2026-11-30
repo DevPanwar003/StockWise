@@ -122,3 +122,80 @@ def test_purchase_plan_api_reuses_active_stock_and_model(client):
     assert edited["summary"]["known_cost_cents"] == 14_000 and edited["summary"]["export_ready"]
     assert edited["rows"][0]["plan_status"] == "Manual edit"
 
+
+
+
+@pytest.mark.parametrize("bad", [-1, float("nan"), float("inf"), -float("inf"), True, False, 2**53, 10**400])
+def test_rejects_invalid_demand_or_stock_without_recommending(bad):
+    demand = product_policy(STOCK, [0, bad], [], 1, 1, .95, {"safety_stock": 0}, COST)
+    assert demand["lead_time_demand"] == 0 and demand["review_demand"] is None
+    assert demand["needed_units"] is None and demand["suggested_units"] is None
+    assert "Forecast evidence is invalid" in demand["reason"]
+    stock = product_policy({"units": bad}, [0, 1], [], 1, 1, .95, {"safety_stock": 0}, COST)
+    assert stock["projected_before_receipt"] is None and stock["suggested_units"] is None
+    assert "Current stock evidence is invalid" in stock["reason"]
+
+
+def test_distinguishes_zero_missing_and_unsafe_aggregates():
+    zero = product_policy({"units": 0}, [0, 0], [], 1, 1, .5,
+                          {"safety_stock": 0, "max_order": 0}, {"cents": 0})
+    assert zero["review_demand"] == zero["prearrival_shortfall"] == zero["suggested_units"] == 0
+    assert zero["purchase_feasibility"] == "not_needed"
+    missing = product_policy(STOCK, [0, None], [], 1, 1, .95, {"safety_stock": 0}, COST)
+    assert missing["review_demand"] is None and "does not cover" in missing["reason"]
+    overflow = product_policy(STOCK, [2**52, 2**52, 0], [], 2, 1, .95, {"safety_stock": 0}, COST)
+    assert overflow["lead_time_demand"] is None and overflow["suggested_units"] is None
+    target = product_policy(STOCK, [2**52, 2**52], [], 1, 1, .95, {"safety_stock": 0}, COST)
+    assert target["target_inventory"] is None and target["suggested_units"] is None
+    assert "target is outside" in target["reason"]
+
+
+@pytest.mark.parametrize("settings", [{"max_order": 0}, {"minimum_order": 5, "max_order": 4},
+                                       {"pack_size": 5, "max_order": 4}])
+def test_shortage_urgency_survives_supplier_restrictions(settings):
+    row = product_policy({"units": 0}, [10, 10], [], 1, 1, .95, {"safety_stock": 0, **settings}, COST)
+    assert row["prearrival_shortfall"] == 10 and row["urgency"] == "Expedite review"
+    assert row["purchase_feasibility"] == "supplier_restricted" and row["suggested_units"] is None
+    finalize([row], None)
+    assert row["planned_units"] == 0 and row["plan_status"] == "Supplier restricted"
+
+
+def test_prearrival_shortage_remains_urgent_when_no_order_is_needed():
+    row = product_policy({"units": 0}, [10, 10, 10, 5, 5], [], 3, 2, .95,
+                         {"safety_stock": 0, "inbound_units": 25, "inbound_day": 3}, COST)
+    assert row["prearrival_shortfall"] == 20 and row["suggested_units"] == 0
+    assert row["urgency"] == "Expedite review" and row["purchase_feasibility"] == "not_needed"
+
+
+@pytest.mark.parametrize(("field", "value"), [("lead_days", True), ("review_days", 0),
+                                              ("service_level", "NaN"), ("budget", "Infinity"),
+                                              ("lead_days", 10**40), ("items", [{"product": "A", "max_order": False}]),
+                                              ("items", [{"product": "A", "safety_stock": "-Infinity"}]),
+                                              ("items", [{"product": "A", "unit_cost": True}])])
+def test_api_rejects_invalid_numeric_settings(client, field, value):
+    body = {"version": 1, "lead_days": 1, "review_days": 1, "service_level": .95, field: value}
+    assert client.post(API, json=body).status_code == 422
+
+
+def test_api_serializes_corrupt_evidence_as_unavailable(client, monkeypatch):
+    raw = upload(client, b"date,sku,store,units,stock\n2025-01-01,A,N,10,0\n")
+    assert activate(client, validate(client, raw, raw["preview"]["suggested_mapping"])).status_code == 200
+    body = {"version": 1, "lead_days": 1, "review_days": 1, "service_level": .95,
+            "items": [{"product": "A", "store": "N", "safety_stock": 0}]}
+    monkeypatch.setattr("stockwise.replenishment_api.forecast_evidence",
+                        lambda *args: ([10, float("nan")], [], None, "fixture"))
+    response = client.post(API, json=body)
+    assert response.status_code == 200
+    row = response.json()["rows"][0]
+    assert row["stock"]["units"] == 0 and row["review_demand"] is None
+    assert row["urgency"] == "Expedite review" and row["purchase_feasibility"] == "needs_input"
+    from stockwise.supply import SupplyContext
+    original = SupplyContext.stock
+    monkeypatch.setattr(SupplyContext, "stock", lambda *args: {
+        **original(*args), "units": float("inf"), "source_units": float("inf"), "inbound_units": True,
+    })
+    response = client.post(API, json=body)
+    assert response.status_code == 200
+    row = response.json()["rows"][0]
+    assert row["stock"]["units"] is None and row["stock"]["source_units"] is None
+    assert row["stock"]["inbound_units"] is None and row["suggested_units"] is None

@@ -6,18 +6,18 @@ from decimal import Decimal
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from .demand_api import get_active
 from .features import Key
 from .forecasting import day_string
-from .replenishment import ORDER_LIMIT, finalize, money_cents, product_policy
+from .inventory_risk import valid_units
+from .replenishment import MAX_UNIT_COST, ORDER_LIMIT, finalize, money_cents, product_policy
 from .supply import MAX_SERIES, forecast_evidence, models_for, supply_context
 
 
-MAX_UNIT_COST = 100_000
 PAIR_SEPARATOR = re.compile(r"\s*[,/|;:·]\s*|\s+[-–—]\s+|\s+")
 
 
@@ -54,6 +54,12 @@ def matching_plan_keys(keys: list[Key], scope: str) -> list[Key]:
     return [key for key, product, store in normalized if query in product or (store is not None and query in store)]
 
 
+def numeric_input(value):
+    if isinstance(value, bool):
+        raise ValueError("Enter a number rather than a Boolean.")
+    return value
+
+
 class ItemSettings(BaseModel):
     product: str = Field(min_length=1, max_length=4096)
     store: str | None = Field(None, max_length=4096)
@@ -66,6 +72,11 @@ class ItemSettings(BaseModel):
     order_units: int | None = Field(None, ge=0, le=ORDER_LIMIT)
     inbound_units: int | None = Field(None, ge=1, le=ORDER_LIMIT)
     inbound_day: int | None = Field(None, ge=1, le=60)
+
+    validate_numbers = field_validator(
+        "unit_cost", "minimum_order", "pack_size", "max_order", "importance",
+        "safety_stock", "order_units", "inbound_units", "inbound_day", mode="before",
+    )(numeric_input)
 
     @model_validator(mode="after")
     def complete_inbound(self):
@@ -85,6 +96,9 @@ class PlanRequest(BaseModel):
     use_price_proxy: bool = False
     items: list[ItemSettings] = Field(default_factory=list, max_length=MAX_SERIES)
 
+    validate_numbers = field_validator("version", "lead_days", "review_days", "service_level", "budget",
+                                      mode="before")(numeric_input)
+
     @model_validator(mode="after")
     def unique_series(self):
         if len({(row.product, row.store) for row in self.items}) != len(self.items):
@@ -98,8 +112,9 @@ def cost_for(item, series, as_of, proxy: bool):
     if proxy and series:
         day = series.latest_at(as_of)
         price = series.days[day].business[0] if day is not None else None
-        if price is not None and 0 < money_cents(price) <= MAX_UNIT_COST * 100:
-            return {"cents": money_cents(price), "source": "selling_price_proxy", "date": day_string(day)}
+        cents = money_cents(price) if valid_units(price) else None
+        if cents is not None and 0 < cents <= MAX_UNIT_COST * 100:
+            return {"cents": cents, "source": "selling_price_proxy", "date": day_string(day)}
     return {"cents": None, "source": "unavailable", "date": None}
 
 
@@ -131,7 +146,15 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path) -> AP
         for key in keys:
             item = item_settings.get(key)
             settings = item.model_dump(mode="json", exclude={"product", "store"}, exclude_none=True) if item else {}
-            stock = ctx.stock(key, body.estimate_stock)
+            stock = dict(ctx.stock(key, body.estimate_stock))
+            if stock["units"] is not None and not valid_units(stock["units"]):
+                stock.update(units=None, provenance="unavailable", reason="Current stock evidence is invalid.",
+                             invalid_stock=True)
+            if not valid_units(stock["source_units"]):
+                stock["source_units"] = None
+            inbound = stock["inbound_units"]
+            if inbound is not None and (type(inbound) is not int or not 0 <= inbound <= ORDER_LIMIT):
+                stock.update(inbound_units=None, invalid_inbound=True)
             inbound_source = "planner" if "inbound_units" in settings else None
             if stock["units"] is not None and not inbound_source and stock["inbound_units"] and stock["arrival_date"]:
                 days = date.fromisoformat(stock["arrival_date"]).toordinal() - ctx.as_of

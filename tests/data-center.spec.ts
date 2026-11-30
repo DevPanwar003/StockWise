@@ -400,6 +400,13 @@ test('Saved models drive forecasts, risk, and a budget-checked purchase plan', a
   expect(orderCsv).not.toContain('SKU-02')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
+  await quantity.fill('')
+  await page.getByLabel('Maximum order').fill('0')
+  await page.getByRole('button', { name: 'Apply plan changes' }).click()
+  await expect(purchaseRow.getByText('Expedite review', { exact: true })).toBeVisible()
+  await expect(purchaseRow.getByText('Supplier restricted', { exact: true })).toBeVisible()
+  await expect(exportPlan).toBeDisabled()
+
   const seriesScope = page.getByRole('textbox', { name: 'Series scope' })
   await seriesScope.fill('  sku-01  |  NORTH  ')
   await expect(purchase).toHaveCount(0)
