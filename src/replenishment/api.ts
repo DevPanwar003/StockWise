@@ -6,20 +6,26 @@ export interface Inputs {
   importance?: string; safety_stock?: string; order_units?: string; inbound_units?: string; inbound_day?: string
 }
 
+interface OrderProjection { review_unmet_units: number; ending_stock: number; safety_stock_deficit: number | null }
+
 export interface Row {
   product: string; store: string | null
   stock: { units: number | null; provenance: string; reason: string; source_date: string | null; source_age_days: number | null
     source_kind?: string; inbound_units?: number | null; arrival_date?: string | null }
   inbound_source?: string | null
+  inbound_note: string | null
   forecast_model: { name: string; version: string; origin: string; status: string } | null; forecast_note: string
   lead_time_demand: number | null; review_demand: number | null; lead_safety_stock: number | null
   safety_stock: number | null; buffer_note: string; reorder_point: number | null
   target_inventory: number | null; target_at_receipt: number | null; projected_before_receipt: number | null
   prearrival_shortfall: number | null; stockout_days: number | null; needed_units: number | null
-  eligible_inbound: number
+  eligible_inbound: number; review_inbound: number
+  current_out_of_stock: boolean | null; first_depletion_day: number | null; first_unmet_day: number | null
+  temporary_shortage: boolean | null; stock_timeline_complete: boolean
+  suggested_projection: OrderProjection | null; planned_projection: OrderProjection | null
   suggested_units: number | null; estimated_suggested_cost_cents: number | null
   cost: { cents: number | null; source: 'configured' | 'selling_price_proxy' | 'unavailable'; date: string | null }
-  purchase_feasibility: 'feasible' | 'not_needed' | 'needs_input' | 'supplier_restricted' | 'planning_limit'
+  purchase_feasibility: 'feasible' | 'not_needed' | 'needs_input' | 'supplier_restricted' | 'supplier_limited' | 'planning_limit'
   urgency: string; reason: string; priority: number | null; priority_parts: {
     lead_shortage: number; time_to_depletion: number; importance: number
   }; importance: number; planned_units: number; automatic_units: number

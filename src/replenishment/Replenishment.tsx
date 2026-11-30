@@ -28,7 +28,10 @@ function exportPlan(plan: Plan) {
     'target_service_level', 'lead_demand', 'review_demand', 'safety_stock', 'reorder_point', 'target_inventory',
     'confirmed_inbound_by_receipt', 'net_requirement', 'prearrival_shortfall', 'suggested_units',
     'order_units', 'projected_at_receipt', 'unit_cost', 'cost_source', 'order_cost', 'urgency', 'priority', 'plan_status', 'reason',
-    'forecast_origin', 'model_version', 'inventory_source', 'inbound_source', 'purchase_feasibility']
+    'forecast_origin', 'model_version', 'inventory_source', 'inbound_source', 'purchase_feasibility',
+    'confirmed_inbound_in_review', 'inbound_note', 'current_out_of_stock', 'first_depletion_day_without_order',
+    'first_unmet_day_without_order', 'temporary_shortage_without_order', 'planned_review_unmet_units',
+    'planned_ending_stock', 'planned_safety_stock_deficit']
   const rows = plan.rows.filter(row => row.planned_units > 0).map(row => [
     plan.dataset.as_of, row.product, row.store, row.stock.units, row.stock.provenance, plan.assumptions.lead_days,
     plan.assumptions.review_days, plan.assumptions.service_level, row.lead_time_demand, row.review_demand, row.safety_stock, row.reorder_point,
@@ -37,6 +40,10 @@ function exportPlan(plan: Plan) {
     row.planned_cost_cents === null ? null : row.planned_cost_cents / 100,
     row.urgency, row.priority, row.plan_status, row.reason, row.forecast_model?.origin ?? null, row.forecast_model?.version ?? null,
     inventorySourceLabel(row.stock.source_kind ?? 'embedded'), row.inbound_source ?? null, row.purchase_feasibility,
+    row.review_inbound, row.inbound_note, row.current_out_of_stock === null ? null : String(row.current_out_of_stock),
+    row.first_depletion_day, row.first_unmet_day, row.temporary_shortage === null ? null : String(row.temporary_shortage),
+    row.planned_projection?.review_unmet_units ?? null, row.planned_projection?.ending_stock ?? null,
+    row.planned_projection?.safety_stock_deficit ?? null,
   ].map(csvCell).join(','))
   saveFile([columns.join(','), ...rows].join('\r\n') + '\r\n', 'text/csv;charset=utf-8',
     `stockwise-purchase-plan-${plan.dataset.as_of}.csv`)
@@ -48,7 +55,12 @@ function Explanation({ row, edits, change }: { row: Row; edits: Inputs; change: 
       <p>{row.stock.reason} {row.stock.source_date && `Snapshot ${row.stock.source_date} · ${row.stock.source_age_days} days old.`}</p>
       {row.stock.source_kind && row.stock.source_kind !== 'embedded' && <p>{inventorySourceLabel(row.stock.source_kind)}</p>}
       {!!row.stock.inbound_units && <p>Snapshot inbound · {quantity(row.stock.inbound_units)} · {row.stock.arrival_date ?? 'arrival unknown'}.
-        {' '}{row.inbound_source === 'planner' ? 'Planner input overrides this value.' : !row.inbound_source ? 'Excluded from the lead-time calculation.' : 'Included in the lead-time calculation.'}</p>}
+        </p>}
+      {row.inbound_note && <p>{row.inbound_note}</p>}
+      <p>Currently out of stock · {row.current_out_of_stock === null ? 'Unknown' : row.current_out_of_stock ? 'Yes' : 'No'}</p>
+      <p>Without a new order · First depletion {row.first_depletion_day ?? (row.stock_timeline_complete ? 'none' : 'unknown')} ·
+        first unmet demand {row.first_unmet_day ?? (row.stock_timeline_complete ? 'none' : 'unknown')} (days from assessment).</p>
+      {row.temporary_shortage && <p>Confirmed inbound restores coverage after a temporary shortage. Earlier missed demand remains lost.</p>}
       <p>{row.forecast_model?.name ?? 'Saved model unavailable'} · {row.forecast_note}</p>
       {row.forecast_model && <p>Origin {row.forecast_model.origin} · Version {row.forecast_model.version.slice(0, 12)}</p>}
       {(!row.forecast_model || row.forecast_model.status === 'stale') && <Link className="da-text-button" to="/forecast-studio">Open Forecast Studio</Link>}
@@ -60,8 +72,16 @@ function Explanation({ row, edits, change }: { row: Row; edits: Inputs; change: 
       ['Expected lead-time demand', row.lead_time_demand], ['Review demand', row.review_demand],
       ['Lead-time safety stock', row.lead_safety_stock], ['Protection safety stock', row.safety_stock],
       ['Reorder point', row.reorder_point], ['Target inventory position', row.target_inventory],
-      ['Target at receipt', row.target_at_receipt], ['Projected stock at receipt before ordering', row.projected_before_receipt],
-      ['Confirmed inbound by receipt', row.eligible_inbound], ['Net requirement before pack rounding', row.needed_units],
+      ['Review demand plus safety stock', row.target_at_receipt], ['Projected stock at receipt before ordering', row.projected_before_receipt],
+      ['Starting stock', row.stock.units], ['Confirmed inbound by receipt', row.eligible_inbound],
+      ['Confirmed inbound during review', row.review_inbound], ['Net requirement before pack rounding', row.needed_units],
+      ['Suggested units after constraints', row.suggested_units],
+      ['Review unmet demand with suggested order', row.suggested_projection?.review_unmet_units ?? null],
+      ['Ending stock with suggested order', row.suggested_projection?.ending_stock ?? null],
+      ['Ending safety-stock deficit with suggested order', row.suggested_projection?.safety_stock_deficit ?? null],
+      ['Review unmet demand with planned order', row.planned_projection?.review_unmet_units ?? null],
+      ['Ending stock with planned order', row.planned_projection?.ending_stock ?? null],
+      ['Ending safety-stock deficit with planned order', row.planned_projection?.safety_stock_deficit ?? null],
       ['Projected missed units before receipt', row.prearrival_shortfall],
       ['Projected stock after the planned order arrives', row.projected_after_order],
     ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{quantity(value)}</dd></div>)}</dl>
@@ -106,7 +126,7 @@ function Results({ plan, inputs, dirty, loading, change }: {
         <button className="button rp-export" type="button" disabled={dirty || loading || !summary.export_ready || !anyOrders}
           onClick={() => exportPlan(plan)}><Download size={15} aria-hidden /> Export purchase plan</button>
       </header>
-      <p className="da-panel-note">The budget solver selects whole suggested orders to maximize priority-weighted units that cover the receipt target. Unpriced or unaffordable lines are excluded. Edits replace the solver quantities and are checked separately.</p>
+      <p className="da-panel-note">The budget solver selects whole suggested orders to maximize priority-weighted units that cover the time-phased requirement. Unpriced or unaffordable lines are excluded. Edits replace the solver quantities and are checked separately.</p>
       {dirty && <p className="rp-alert" role="status">Apply changes to recalculate the plan and export current quantities.</p>}
       {summary.over_budget && <p className="rp-alert" role="alert">Manual quantities exceed the budget. Reduce the quantities or revise the budget.</p>}
       {summary.budget_cents !== null && summary.unpriced_orders > 0 && <p className="rp-alert" role="alert">Enter quotes for unpriced orders before exporting a budgeted plan.</p>}
@@ -126,7 +146,8 @@ function Results({ plan, inputs, dirty, loading, change }: {
                 placeholder={String(row.planned_units)} value={inputs[id(row)]?.order_units ?? ''}
                 onChange={event => change(row, 'order_units', event.target.value)} />
                 {row.edit_error && <small className="rp-invalid">{row.edit_error}</small>}</td>
-              <td>{money(row.planned_cost_cents)}</td><td><span>{row.plan_status}</span>{row.suggested_units === null && <small>{row.reason}</small>}</td>
+              <td>{money(row.planned_cost_cents)}</td><td><span>{row.plan_status}</span>{(row.suggested_units === null || row.purchase_feasibility === 'supplier_limited' || row.purchase_feasibility === 'planning_limit') && <small>{row.reason}</small>}
+                {!!row.planned_projection?.review_unmet_units && <small>{quantity(row.planned_projection.review_unmet_units)} units of review demand projected unmet</small>}</td>
             </tr>
             {id(row) === opened && <tr><td colSpan={8}><Explanation row={row} edits={inputs[id(row)] ?? {}}
               change={(field, value) => change(row, field, value)} /></td></tr>}
@@ -240,10 +261,10 @@ export default function Replenishment() {
       </fieldset>
       <details className="panel rp-rules"><summary>How the planner calculates recommendations</summary>
         <ul>
-          <li>Receipt stock is projected one day at a time. Confirmed inbound arriving by receipt is added before that day’s demand. Shortfalls are missed sales. Net requirement is review demand plus protection safety stock minus projected stock at receipt, floored at zero.</li>
+          <li>Confirmed inbound arrives before demand on its scheduled day. A new order arrives after the last lead-time day and before review demand begins. The net requirement covers each review day in sequence and meets ending safety stock. Earlier missed sales stay lost.</li>
           <li>Reorder point is lead-demand plus lead-time safety stock. Target inventory position covers lead plus review demand and the protection buffer. Buffers use screened holdout error spread and the configured service target, or an explicit manual value.</li>
           <li>Priority is a planning heuristic. It awards up to 50 points for relative lead-time shortage, up to 30 for depletion timing, and up to 20 for planner-entered importance.</li>
-          <li>Lead time is fixed. Confirmed inbound requires both a quantity and an arrival day, counted from the day after assessment. Inbound arriving after the planned receipt is excluded. Selling-price proxies are opt-in estimates. Budget feasibility is conditional on supplied costs.</li>
+          <li>Lead time is fixed. Confirmed inbound requires both a quantity and an arrival day, counted from the day after assessment. Undated, due or overdue, and out-of-window inbound is excluded unless the planner provides an eligible override. Selling-price proxies are opt-in estimates. Budget feasibility is conditional on supplied costs.</li>
         </ul>
       </details>
     </form>}

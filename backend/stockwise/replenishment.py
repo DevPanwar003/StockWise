@@ -5,7 +5,8 @@ from decimal import Decimal, ROUND_HALF_UP
 import numpy as np
 from scipy.optimize import Bounds, LinearConstraint, milp
 
-from .inventory_risk import MAX_EVIDENCE_UNITS, safety_buffer, valid_units
+from .inventory_risk import safety_buffer
+from .inventory_timeline import simulate_inventory, stock_events, valid_units
 
 ORDER_LIMIT = 1_000_000
 MAX_UNIT_COST = 100_000
@@ -61,24 +62,17 @@ def product_policy(stock, forecast, errors, lead, review, service, settings, cos
     inbound_day = settings.get("inbound_day")
     inbound_units = settings.get("inbound_units") or 0
     eligible_inbound = inbound_units if inbound_day is not None and inbound_day <= lead else 0
-    before = None
-    missed = None
-    stockout_days = None
-    unsafe_balance = amount is not None and amount + eligible_inbound > MAX_EVIDENCE_UNITS
-    if amount is not None and not unsafe_balance and not stock.get("invalid_inbound"):
-        balance = amount
-        lost = 0.
-        for day, value in enumerate(forecast[:protection], start=1):
-            if not valid_units(value) or (day == lead and lead_demand is None):
-                break
-            if eligible_inbound and day == inbound_day:
-                balance += eligible_inbound
-            if stockout_days is None and value > 0 and value >= balance:
-                stockout_days = day
-            lost += max(0., value - balance)
-            balance = max(0., balance - value)
-            if day == lead:
-                before, missed = balance, lost
+    review_inbound = inbound_units if inbound_day is not None and lead < inbound_day <= protection else 0
+    window = forecast[:protection]
+    baseline = simulate_inventory(amount, window, inbound_day=inbound_day, inbound_units=inbound_units)
+    if stock.get("invalid_inbound"):
+        baseline = []
+    unsafe_balance = (amount is not None and not stock.get("invalid_inbound") and
+                      len(baseline) < len(window) and valid_units(window[len(baseline)]))
+    before = baseline[lead - 1].ending if len(baseline) >= lead and lead_demand is not None else None
+    missed = math.fsum(day.unmet for day in baseline[:lead]) if before is not None else None
+    depletion, first_unmet, temporary = stock_events(baseline)
+    stockout_days = min((day for day in (depletion, first_unmet) if day is not None), default=None)
     importance = settings.get("importance") or 3
     shortage_points = 50 * missed / lead_demand if missed and lead_demand else 0.
     time_points = 30 * max(0, (lead + 1 - stockout_days) / (lead + 1)) if stockout_days is not None else 0.
@@ -88,7 +82,14 @@ def product_policy(stock, forecast, errors, lead, review, service, settings, cos
     pack = settings.get("pack_size") or 1
     minimum = settings.get("minimum_order")
     maximum = settings.get("max_order")
-    need = max(0., receipt_target - before) if receipt_target is not None and before is not None and lead_demand is not None else None
+    need = None
+    if receipt_target is not None and before is not None and len(baseline) == protection and not unsafe_target:
+        peak = max(
+            math.fsum(window[lead:day]) - (review_inbound if review_inbound and inbound_day <= day else 0) - before
+            for day in range(lead + 1, protection + 1)
+        )
+        need = max(0., peak, receipt_target - review_inbound - before)
+    projection = (amount, window, lead, inbound_day, inbound_units, buffer) if len(baseline) == protection else None
     suggestion = None
     feasibility = "needs_input"
     if amount is None:
@@ -108,7 +109,8 @@ def product_policy(stock, forecast, errors, lead, review, service, settings, cos
     elif need == 0:
         feasibility = "not_needed"
         suggestion = 0
-        reason = "Projected stock at receipt already meets the receipt target."
+        reason = ("Projected stock and confirmed receipts meet review demand and ending safety stock."
+                  if review_inbound else "Projected stock at receipt already meets the receipt target.")
     elif need > ORDER_LIMIT:
         feasibility = "planning_limit"
         reason = "The target deficit exceeds the supported planning limit of one million units."
@@ -122,13 +124,16 @@ def product_policy(stock, forecast, errors, lead, review, service, settings, cos
         else:
             ideal = max(lower, math.ceil(need / pack) * pack)
             suggestion = min(upper, ideal)
-            reason = ("The configured maximum limits coverage of the receipt target." if suggestion < ideal
-                      else "Order closes the projected deficit at receipt, subject to configured pack and minimum quantities.")
-    if suggestion and not valid_units(before + suggestion):
+            if suggestion < ideal:
+                feasibility = "supplier_limited" if maximum is not None else "planning_limit"
+            reason = ("The order limit leaves part of the protection requirement uncovered." if suggestion < ideal
+                      else "Order covers projected review demand and ending safety stock under the receipt schedule.")
+    suggested_projection = project_order(projection, suggestion)
+    if suggestion and (not valid_units(before + suggestion) or suggested_projection is None):
         suggestion = None
         feasibility = "planning_limit"
         reason = "Projected inventory after ordering is outside the supported range."
-    if suggestion is not None and suggestion > 0:
+    if suggestion is not None and suggestion > 0 and feasibility == "needs_input":
         feasibility = "feasible"
     if missed is not None and missed > 0:
         urgency = "Expedite review"
@@ -148,11 +153,36 @@ def product_policy(stock, forecast, errors, lead, review, service, settings, cos
         "safety_stock": buffer, "buffer_note": buffer_note, "reorder_point": reorder, "target_inventory": target,
         "target_at_receipt": receipt_target, "projected_before_receipt": before, "prearrival_shortfall": missed,
         "stockout_days": stockout_days, "needed_units": need, "suggested_units": suggestion,
-        "eligible_inbound": eligible_inbound,
+        "eligible_inbound": eligible_inbound, "review_inbound": review_inbound,
+        "current_out_of_stock": amount == 0 if amount is not None else None,
+        "first_depletion_day": depletion, "first_unmet_day": first_unmet,
+        "stock_timeline_complete": projection is not None,
+        "temporary_shortage": True if temporary else False if projection is not None else None,
+        "suggested_projection": suggested_projection if suggestion is not None else None,
+        "_projection": projection,
         "estimated_suggested_cost_cents": suggestion * cost["cents"] if suggestion is not None and cost["cents"] is not None else None,
         "cost": cost, "urgency": urgency, "reason": reason, "priority": score, "purchase_feasibility": feasibility,
         "priority_parts": {"lead_shortage": shortage_points, "time_to_depletion": time_points, "importance": importance_points},
         "importance": importance, "settings": settings, "effective_pack": pack,
+    }
+
+
+def project_order(projection, quantity):
+    if projection is None or quantity is None:
+        return None
+    amount, forecast, lead, inbound_day, inbound_units, buffer = projection
+    days = simulate_inventory(amount, forecast, inbound_day=inbound_day, inbound_units=inbound_units,
+                              order_day=lead + 1, order=quantity)
+    if len(days) != len(forecast):
+        return None
+    review_unmet = math.fsum(day.unmet for day in days[lead:])
+    if not valid_units(review_unmet):
+        return None
+    ending = days[-1].ending
+    return {
+        "review_unmet_units": review_unmet,
+        "ending_stock": ending,
+        "safety_stock_deficit": max(0., buffer - ending) if buffer is not None else None,
     }
 
 
@@ -189,6 +219,8 @@ def edit_problem(row, quantity):
         return "Resolve the evidence or supplier constraints before adding an order."
     if not valid_units(row["projected_before_receipt"] + quantity):
         return "Projected inventory after ordering is outside the supported range."
+    if row.get("_projection") is not None and project_order(row["_projection"], quantity) is None:
+        return "The planned stock balance is outside the supported range."
     settings = row["settings"]
     if quantity % row["effective_pack"]:
         return "Order quantity must be a whole multiple of the pack size."
@@ -219,6 +251,7 @@ def finalize(rows, budget: int | None):
                   "Outside budget plan" if budget is not None and suggestion else
                   "Supplier restricted" if row["purchase_feasibility"] == "supplier_restricted" else
                   "Needs input" if suggestion is None else "No order")
+        row["planned_projection"] = project_order(row.pop("_projection", None), planned)
         row.update(planned_units=planned, automatic_units=automatic, projected_after_order=before + planned if before is not None else None,
                    planned_cost_cents=line, edit_error=problem, plan_status=status)
     over_budget = budget is not None and subtotal > budget

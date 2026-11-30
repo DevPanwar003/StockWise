@@ -398,6 +398,9 @@ test('Saved models drive forecasts, risk, and a budget-checked purchase plan', a
   expect(orderCsv).toContain('"SKU-01","North",40,"observed"')
   expect(orderCsv).toContain(',100,70,70,2,"configured",140,')
   expect(orderCsv).not.toContain('SKU-02')
+  expect(orderCsv).toContain('planned_review_unmet_units')
+  await expect(page.getByText('Confirmed inbound during review', { exact: true })).toBeVisible()
+  await expect(page.getByText('Review unmet demand with planned order', { exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 
   await quantity.fill('')

@@ -18,6 +18,8 @@ interface Row {
   days_of_supply: number | null; lead_time_demand: number | null; safety_stock: number | null
   reorder_point: number | null; overstock_threshold: number | null; stockout_date: string | null
   stockout_window_complete: boolean
+  current_out_of_stock: boolean | null; first_depletion_date: string | null; first_unmet_date: string | null
+  temporary_shortage: boolean | null; inbound_note: string | null
   risk: string; risk_label: string; risk_reason: string; action: string; health: number | null
   calibration_days: number; buffer_note: string
   forecast_model: { name: string; version: string; origin: string; run_id: string; holdout: Metrics | null; status: string } | null
@@ -38,7 +40,7 @@ const urgencyOrder = ['stockout', 'below_reorder', 'near_reorder', 'overstock', 
   'buffer_unavailable', 'forecast_unavailable', 'stock_unavailable']
 const sortLabels = [
   ['product', 'Product'], ['store', 'Store'], ['stock', 'Current stock'], ['forecast', 'Predicted demand'],
-  ['supply', 'Days of supply'], ['risk', 'Risk level'], ['date', 'Stockout date'], ['health', 'Health score'],
+  ['supply', 'Days of supply'], ['risk', 'Risk level'], ['date', 'First depletion'], ['health', 'Health score'],
 ] as const
 
 function sortValue(row: Row, field: Sort): string | number | null {
@@ -47,7 +49,7 @@ function sortValue(row: Row, field: Sort): string | number | null {
     case 'forecast': return row.forecast_demand
     case 'supply': return row.days_of_supply
     case 'risk': return urgencyOrder.indexOf(row.risk)
-    case 'date': return row.stockout_date
+    case 'date': return row.first_depletion_date
     default: return row[field]
   }
 }
@@ -55,13 +57,15 @@ function sortValue(row: Row, field: Sort): string | number | null {
 function exportRows(rows: Row[], report: Report) {
   const columns = ['as_of', 'product', 'store', 'current_stock', 'stock_provenance', 'stock_source_date',
     'forecast_horizon_days', 'forecast_demand', 'average_daily_demand', 'days_supply', 'lead_days', 'service_level', 'lead_time_demand',
-    'safety_stock', 'reorder_point', 'stockout_date', 'overstock_threshold', 'risk', 'health_score', 'action', 'model_version', 'forecast_origin', 'inventory_source']
+    'safety_stock', 'reorder_point', 'stockout_date', 'overstock_threshold', 'risk', 'health_score', 'action', 'model_version', 'forecast_origin', 'inventory_source', 'current_out_of_stock', 'first_depletion_date', 'first_unmet_date', 'temporary_shortage']
   const records = rows.map(row => [
     report.dataset!.as_of, row.product, row.store, row.stock.units, row.stock.provenance, row.stock.source_date,
     report.assumptions.horizon, row.forecast_demand, row.average_daily_demand, row.days_of_supply, report.assumptions.lead_days,
     report.assumptions.service_level, row.lead_time_demand, row.safety_stock, row.reorder_point, row.stockout_date,
     row.overstock_threshold, row.risk_label, row.health, row.action, row.forecast_model?.version ?? null, row.forecast_model?.origin ?? null,
     inventorySourceLabel(row.stock.source_kind ?? 'embedded'),
+    row.current_out_of_stock === null ? null : String(row.current_out_of_stock), row.first_depletion_date, row.first_unmet_date,
+    row.temporary_shortage === null ? null : String(row.temporary_shortage),
   ].map(csvCell).join(','))
   saveFile([columns.join(','), ...records].join('\r\n') + '\r\n', 'text/csv;charset=utf-8',
     `stockwise-inventory-risk-${report.dataset!.as_of}.csv`)
@@ -72,6 +76,11 @@ function Details({ row, horizon }: { row: Row; horizon: number }) {
     <div><h3>Stock evidence</h3><p>{row.stock.reason}</p>
       {row.stock.source_date && <p>Snapshot {row.stock.source_date} · {row.stock.source_age_days} days old · {fmt(row.stock.source_units)} units</p>}
       {row.stock.source_kind && row.stock.source_kind !== 'embedded' && <p>{inventorySourceLabel(row.stock.source_kind)}</p>}
+      <p>Currently out of stock · {row.current_out_of_stock === null ? 'Unknown' : row.current_out_of_stock ? 'Yes' : 'No'}</p>
+      <p>First depletion · {row.first_depletion_date ?? (row.stockout_window_complete ? 'None in window' : 'Unknown')}</p>
+      <p>First unmet demand · {row.first_unmet_date ?? (row.stockout_window_complete ? 'None in window' : 'Unknown')}</p>
+      {row.temporary_shortage && <p>Confirmed inbound restores coverage after a temporary shortage.</p>}
+      {row.inbound_note && <p>{row.inbound_note}</p>}
       <h3>Forecast evidence</h3><p>{row.forecast_note} · {row.forecast_days} of {horizon} days predicted.</p>
       {(!row.forecast_model || row.forecast_model.status === 'stale') && <Link className="da-text-button" to="/forecast-studio">Open Forecast Studio</Link>}
       {row.forecast_model && <p>{row.forecast_model.name} · Origin {row.forecast_model.origin} ·
@@ -137,8 +146,8 @@ function RiskTable({ report }: { report: Report }) {
               ? 'DEMO/SIMULATED' : sourceLabels[row.stock.provenance]}</small></td>
             <td>{row.forecast_demand === null ? 'Unavailable' : fmt(row.forecast_demand)}<small>{report.assumptions.horizon} days</small></td>
             <td>{row.average_daily_demand === 0 && row.stock.units !== null ? 'No demand' : fmt(row.days_of_supply)}</td>
-            <td><span className={`ir-pill ir-${row.risk}`}>{row.risk_label}</span></td><td>{row.stockout_date ??
-              (row.stock.units !== null && row.stockout_window_complete ? 'No depletion in window' : 'Unknown')}</td>
+            <td><span className={`ir-pill ir-${row.risk}`}>{row.risk_label}</span></td><td>{row.first_depletion_date ??
+              (row.current_out_of_stock ? 'Already out of stock' : row.stockout_window_complete ? 'No depletion in window' : 'Unknown')}</td>
             <td>{row.health === null ? '—' : String(Math.round(row.health)) + '/100'}</td><td>{row.action}</td></tr>
           {opened === key(row) && <tr><td colSpan={9}><Details row={row} horizon={report.assumptions.horizon} /></td></tr>}
         </Fragment>)}</tbody>
@@ -231,10 +240,10 @@ export default function InventoryRisk() {
     </>)}
     {dataset && <details className="panel ir-method"><summary>Calculation rules and assumptions</summary>
       <dl><div><dt>Stock provenance</dt><dd>Same-day consistent snapshots are observed. Estimated stock subtracts observed sales from a snapshot up to seven days old and assumes no inventory movements other than those sales. Missing or conflicting evidence stays unavailable.</dd></div>
-        <div><dt>Demand and coverage</dt><dd>Sum daily forecasts over lead time and over the selected horizon. Days of supply divides stock by average daily demand over the horizon. Stockout is the first date cumulative demand reaches stock.</dd></div>
+        <div><dt>Demand and coverage</dt><dd>Sum daily forecasts over lead time and over the selected horizon. Days of supply divides stock by average daily demand over the horizon. Depletion is the first day available stock reaches zero after demand. Unmet demand is the first day forecast demand exceeds available stock.</dd></div>
         <div><dt>Safety stock and reorder point</dt><dd>Safety stock uses the normal service quantile × holdout error standard deviation × square root of lead days. It requires at least 14 complete consecutive one-day errors and screens for bias and dependence. The reorder point adds lead-time demand and safety stock.</dd></div>
         <div><dt>Risk and health</dt><dd>Depletion within lead time is Critical. Stock at or below reorder point is High. Stock above demand over the longer of the forecast horizon and lead time plus safety stock is Overstock. Stock within one forecast day above reorder point is Medium. Health falls in proportion to the distance outside the reorder and overstock bounds.</dd></div>
-        <div><dt>Limits</dt><dd>The service target is an assumption, and one-day holdout errors are a proxy for lead-time uncertainty. The assessment has no inbound orders or transfer data.</dd></div>
+        <div><dt>Limits</dt><dd>The service target is an assumption, and one-day holdout errors are a proxy for lead-time uncertainty. The timeline includes eligible dated snapshot inbound before demand. Transfer data is unavailable.</dd></div>
       </dl></details>}
   </div>
 }

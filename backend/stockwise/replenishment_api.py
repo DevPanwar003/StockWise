@@ -1,7 +1,6 @@
 import re
 import unicodedata
 from collections.abc import Iterator
-from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -13,7 +12,7 @@ from sqlalchemy.orm import Session
 from .demand_api import get_active
 from .features import Key
 from .forecasting import day_string
-from .inventory_risk import valid_units
+from .inventory_timeline import snapshot_receipt, valid_units
 from .replenishment import MAX_UNIT_COST, ORDER_LIMIT, finalize, money_cents, product_policy
 from .supply import MAX_SERIES, forecast_evidence, models_for, supply_context
 
@@ -155,11 +154,19 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path) -> AP
             inbound = stock["inbound_units"]
             if inbound is not None and (type(inbound) is not int or not 0 <= inbound <= ORDER_LIMIT):
                 stock.update(inbound_units=None, invalid_inbound=True)
+            protection = body.lead_days + body.review_days
             inbound_source = "planner" if "inbound_units" in settings else None
-            if stock["units"] is not None and not inbound_source and stock["inbound_units"] and stock["arrival_date"]:
-                days = date.fromisoformat(stock["arrival_date"]).toordinal() - ctx.as_of
-                if 1 <= days <= body.lead_days:
-                    settings.update(inbound_units=stock["inbound_units"], inbound_day=days)
+            inbound_note = None
+            if inbound_source:
+                if stock["inbound_units"] or stock.get("invalid_inbound"):
+                    inbound_note = "The planner override replaces snapshot inbound."
+                stock.pop("invalid_inbound", None)
+                if settings["inbound_day"] > protection:
+                    inbound_note = "Planner inbound arrives outside the protection period."
+            else:
+                day, inbound_note = snapshot_receipt(stock, ctx.as_of, protection)
+                if day is not None:
+                    settings.update(inbound_units=stock["inbound_units"], inbound_day=day)
                     inbound_source = stock["source_kind"]
             forecast, errors, model, forecast_note = forecast_evidence(
                 ctx, key, selections.get(key), artifacts, body.lead_days + body.review_days,
@@ -167,7 +174,8 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path) -> AP
             cost = cost_for(item, ctx.index.series.get(key), ctx.as_of, body.use_price_proxy)
             row = product_policy(stock, forecast, errors, body.lead_days, body.review_days, body.service_level, settings, cost)
             rows.append({**row, "product": key[0], "store": key[1], "stock": stock,
-                         "forecast_model": model, "forecast_note": forecast_note, "inbound_source": inbound_source})
+                         "forecast_model": model, "forecast_note": forecast_note, "inbound_source": inbound_source,
+                         "inbound_note": inbound_note})
         rows.sort(key=lambda row: (not bool(row["suggested_units"]), -(row["priority"] or 0), row["product"], row["store"] or ""))
         summary = finalize(rows, money_cents(body.budget) if body.budget is not None else None)
         return {**overview, "limited": False, "rows": rows, "summary": summary}

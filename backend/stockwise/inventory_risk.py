@@ -11,6 +11,7 @@ from scipy import stats
 
 from .features import Series, Key
 from .forecasting import day_string
+from .inventory_timeline import simulate_inventory, snapshot_receipt, stock_events, valid_units
 
 HORIZON = 30
 ESTIMATION_MAX_AGE = 7
@@ -98,13 +99,6 @@ def stock_at(snapshots: dict[int, set[float]], series: Series | None, as_of: int
             "reason": "Earlier observed stock minus intervening observed units sold. Assumes no receipts, transfers, returns, or inventory adjustments."}
 
 
-MAX_EVIDENCE_UNITS = 2**53 - 1
-
-
-def valid_units(value, maximum: int = MAX_EVIDENCE_UNITS) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= maximum
-
-
 def safety_buffer(holdout: list[dict], days: int, service: float) -> tuple[float | None, int, str]:
     errors = [point["actual"] - point["forecast"] for point in holdout
               if all(valid_units(point.get(field))
@@ -134,7 +128,7 @@ def safety_buffer(holdout: list[dict], days: int, service: float) -> tuple[float
 def evaluate(stock: dict, forecasts: list[float | None], errors: list[dict], as_of: int,
              lead: int, service: float, horizon: int = HORIZON) -> dict:
     forecasts = forecasts[:max(horizon, lead)]
-    forecasts = [value if value is not None and math.isfinite(value) and value >= 0 else None for value in forecasts]
+    forecasts = [value if valid_units(value) else None for value in forecasts]
     selected = forecasts[:horizon]
     valid = sum(value is not None for value in selected)
     total = math.fsum(selected) if valid == horizon else None
@@ -144,7 +138,12 @@ def evaluate(stock: dict, forecasts: list[float | None], errors: list[dict], as_
     buffer, calibration_days, buffer_note = safety_buffer(errors, lead, service)
     reorder = lead_demand + buffer if lead_demand is not None and buffer is not None else None
     upper = max(total, lead_demand) + buffer if total is not None and lead_demand is not None and buffer is not None else None
-    amount = stock["units"]
+    amount = stock["units"] if valid_units(stock["units"]) else None
+    inbound_day, inbound_note = snapshot_receipt(stock, as_of, max(horizon, lead))
+    timeline = simulate_inventory(amount, forecasts, inbound_day=inbound_day,
+                                  inbound_units=stock.get("inbound_units") or 0)
+    first_depletion, first_unmet, temporary = stock_events(timeline)
+    complete = len(timeline) == max(horizon, lead)
     supply = amount / mean if amount is not None and mean and math.isfinite(amount / mean) else None
     depletion = None
     if amount is not None:
@@ -164,8 +163,8 @@ def evaluate(stock: dict, forecasts: list[float | None], errors: list[dict], as_
         health = 100 * (amount / reorder if amount < reorder else upper / amount if amount > upper else 1)
     if amount is None:
         risk, reason = "stock_unavailable", stock["reason"]
-    elif depletion is not None and depletion <= lead:
-        risk, reason = "stockout", "Projected cumulative demand reaches available stock on or before supplier lead time."
+    elif (first_depletion is not None and first_depletion <= lead) or (first_unmet is not None and first_unmet <= lead):
+        risk, reason = "stockout", "Projected stock depletes or demand goes unmet on or before supplier lead time."
     elif lead_demand is None:
         risk, reason = "forecast_unavailable", "The forecast does not cover every day in the supplier lead time."
     elif total == 0 and lead_demand == 0:
@@ -188,7 +187,12 @@ def evaluate(stock: dict, forecasts: list[float | None], errors: list[dict], as_
         "days_of_supply": supply, "lead_time_demand": lead_demand, "safety_stock": buffer,
         "reorder_point": reorder, "overstock_threshold": upper,
         "stockout_date": day_string(as_of + depletion) if depletion is not None else None,
-        "stockout_window_complete": len(forecasts) == max(horizon, lead) and all(value is not None for value in forecasts),
+        "stockout_window_complete": complete,
+        "current_out_of_stock": amount == 0 if amount is not None else None,
+        "first_depletion_date": day_string(as_of + first_depletion) if first_depletion is not None else None,
+        "first_unmet_date": day_string(as_of + first_unmet) if first_unmet is not None else None,
+        "temporary_shortage": True if temporary else False if complete else None,
+        "inbound_note": inbound_note,
         "risk": risk, "risk_label": label, "risk_reason": reason, "action": action, "health": health,
         "calibration_days": calibration_days, "buffer_note": buffer_note,
     }
