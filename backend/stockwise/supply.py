@@ -77,12 +77,13 @@ class SupplyContext:
                 "inventory_snapshot": snapshot_summary(self.snapshot) if self.snapshot else None}
 
 
-def supply_context(dataset, processed: Path, *, inventory_engine=None) -> SupplyContext:
+def supply_context(dataset, processed: Path, *, inventory_engine=None, reader: Session | None = None) -> SupplyContext:
     load_index(dataset, processed)
     path = processed / f"{dataset.report_id}.jsonl"
     indexed = feature_index(path)
     inventory = inventory_index(path)
-    snapshot = active_snapshot(inventory_engine, dataset.version) if inventory_engine is not None else None
+    snapshot = (active_snapshot(inventory_engine, dataset.version, reader=reader)
+                if inventory_engine is not None else None)
     if snapshot:
         rows = {(row["product"], row["store"]): row for row in snapshot.payload["rows"]}
         return SupplyContext(dataset, indexed, inventory, True,

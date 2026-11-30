@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 READ_ONLY_POSTS = frozenset({
     "/api/analytics/demand", "/api/analytics/demand/options", "/api/analytics/demand/records",
     "/api/analytics/statistical", "/api/features/studio", "/api/forecasts", "/api/forecasts/models",
-    "/api/inventory-risk", "/api/replenishment", "/api/insights", "/api/insights/model",
+    "/api/inventory-risk", "/api/replenishment", "/api/replenishment/export", "/api/insights", "/api/insights/model",
     "/api/scenarios/simulate", "/api/scenarios/compare",
 })
 MAX_JSON_BYTES = 2 * 1024 * 1024

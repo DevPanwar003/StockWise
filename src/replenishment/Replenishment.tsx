@@ -4,8 +4,7 @@ import { Link } from 'react-router-dom'
 import { InventorySourceNotice, inventorySourceLabel } from '../InventorySourceNotice'
 import { units, percent, amount } from '../demand-analytics/api'
 import { saveFile } from '../forecast-studio/api'
-import { csvCell } from '../csv'
-import { request, type Dataset, type Inputs, type Plan, type Row } from './api'
+import { ReplenishmentError, request, verifiedCsv, type Dataset, type Inputs, type Plan, type Row } from './api'
 import '../demand-analytics/demand.css'
 import './purchase.css'
 
@@ -23,31 +22,7 @@ const fields = [
   ['inbound_day', 'Inbound arrival day', 1, 60, '1'],
 ] as const satisfies readonly [keyof Inputs, string, number, number, string][]
 
-function exportPlan(plan: Plan) {
-  const columns = ['as_of', 'product', 'store', 'stock_units', 'stock_source', 'lead_days', 'review_days',
-    'target_service_level', 'lead_demand', 'review_demand', 'safety_stock', 'reorder_point', 'target_inventory',
-    'confirmed_inbound_by_receipt', 'net_requirement', 'prearrival_shortfall', 'suggested_units',
-    'order_units', 'projected_at_receipt', 'unit_cost', 'cost_source', 'order_cost', 'urgency', 'priority', 'plan_status', 'reason',
-    'forecast_origin', 'model_version', 'inventory_source', 'inbound_source', 'purchase_feasibility',
-    'confirmed_inbound_in_review', 'inbound_note', 'current_out_of_stock', 'first_depletion_day_without_order',
-    'first_unmet_day_without_order', 'temporary_shortage_without_order', 'planned_review_unmet_units',
-    'planned_ending_stock', 'planned_safety_stock_deficit']
-  const rows = plan.rows.filter(row => row.planned_units > 0).map(row => [
-    plan.dataset.as_of, row.product, row.store, row.stock.units, row.stock.provenance, plan.assumptions.lead_days,
-    plan.assumptions.review_days, plan.assumptions.service_level, row.lead_time_demand, row.review_demand, row.safety_stock, row.reorder_point,
-    row.target_inventory, row.eligible_inbound, row.needed_units, row.prearrival_shortfall, row.suggested_units, row.planned_units, row.projected_after_order,
-    row.cost.cents === null ? null : row.cost.cents / 100, row.cost.source,
-    row.planned_cost_cents === null ? null : row.planned_cost_cents / 100,
-    row.urgency, row.priority, row.plan_status, row.reason, row.forecast_model?.origin ?? null, row.forecast_model?.version ?? null,
-    inventorySourceLabel(row.stock.source_kind ?? 'embedded'), row.inbound_source ?? null, row.purchase_feasibility,
-    row.review_inbound, row.inbound_note, row.current_out_of_stock === null ? null : String(row.current_out_of_stock),
-    row.first_depletion_day, row.first_unmet_day, row.temporary_shortage === null ? null : String(row.temporary_shortage),
-    row.planned_projection?.review_unmet_units ?? null, row.planned_projection?.ending_stock ?? null,
-    row.planned_projection?.safety_stock_deficit ?? null,
-  ].map(csvCell).join(','))
-  saveFile([columns.join(','), ...rows].join('\r\n') + '\r\n', 'text/csv;charset=utf-8',
-    `stockwise-purchase-plan-${plan.dataset.as_of}.csv`)
-}
+type ExportState = 'idle' | 'checking' | 'stale' | 'unverifiable' | 'failed' | 'exported'
 
 function Explanation({ row, edits, change }: { row: Row; edits: Inputs; change: (field: keyof Inputs, value: string) => void }) {
   return <div className="rp-detail">
@@ -99,8 +74,9 @@ function Explanation({ row, edits, change }: { row: Row; edits: Inputs; change: 
   </div>
 }
 
-function Results({ plan, inputs, dirty, loading, change }: {
+function Results({ plan, inputs, dirty, loading, exportState, onExport, change }: {
   plan: Plan; inputs: Record<string, Inputs>; dirty: boolean; loading: boolean
+  exportState: ExportState; onExport: () => void
   change: (row: Row, field: keyof Inputs, value: string) => void
 }) {
   const [opened, setOpened] = useState<string | null>(null)
@@ -123,10 +99,14 @@ function Results({ plan, inputs, dirty, loading, change }: {
     <section className="panel" aria-labelledby="rp-table">
       <header className="panel-head"><div><h2 id="rp-table">Prioritized purchase plan</h2>
         <p>{plan.assumptions.lead_days}-day lead · {plan.assumptions.review_days}-day review · {percent(plan.assumptions.service_level)} service target</p></div>
-        <button className="button rp-export" type="button" disabled={dirty || loading || !summary.export_ready || !anyOrders}
-          onClick={() => exportPlan(plan)}><Download size={15} aria-hidden /> Export purchase plan</button>
+        <button className="button rp-export" type="button"
+          disabled={dirty || loading || exportState === 'checking' || (exportState === 'stale' || exportState === 'unverifiable') || !plan.evidence || !summary.export_ready || !anyOrders}
+          onClick={onExport}><Download size={15} aria-hidden /> {exportState === 'checking' ? 'Checking evidence…' : 'Export purchase plan'}</button>
       </header>
       <p className="da-panel-note">The budget solver selects whole suggested orders to maximize priority-weighted units that cover the time-phased requirement. Unpriced or unaffordable lines are excluded. Edits replace the solver quantities and are checked separately.</p>
+      {plan.evidence && <p className="da-panel-note">Calculated {new Date(plan.evidence.calculated_at).toLocaleString()} · Dataset v{plan.dataset.version} · As of {plan.dataset.as_of}. Export verifies that evidence still matches. This does not update inventory observation dates.</p>}
+      {exportState === 'checking' && <p className="rp-alert" role="status">Checking plan evidence and preparing the CSV…</p>}
+      {exportState === 'exported' && <p className="rp-alert" role="status">Verified purchase plan exported.</p>}
       {dirty && <p className="rp-alert" role="status">Apply changes to recalculate the plan and export current quantities.</p>}
       {summary.over_budget && <p className="rp-alert" role="alert">Manual quantities exceed the budget. Reduce the quantities or revise the budget.</p>}
       {summary.budget_cents !== null && summary.unpriced_orders > 0 && <p className="rp-alert" role="alert">Enter quotes for unpriced orders before exporting a budgeted plan.</p>}
@@ -176,6 +156,8 @@ export default function Replenishment() {
   const [plan, setPlan] = useState<Plan | null>(null)
   const [dirty, setDirty] = useState(false)
   const running = useRef<AbortController | null>(null)
+  const calculatedInputs = useRef<object | null>(null)
+  const [exportState, setExportState] = useState<ExportState>('idle')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -189,7 +171,7 @@ export default function Replenishment() {
 
   async function calculate(event: FormEvent) {
     event.preventDefault()
-    if (!dataset || loading) return
+    if (!dataset || !catalogReady || running.current) return
     const controller = new AbortController()
     running.current = controller
     setLoading(true)
@@ -204,16 +186,67 @@ export default function Replenishment() {
           .map(([field, value]) => [field, field === 'unit_cost' ? value : Number(value)])
         return entries.length ? [{ product, store, ...Object.fromEntries(entries) }] : []
       })
-      const result = await request<Plan>(controller.signal, {
+      const submitted = {
         version: dataset.version, scope, lead_days: Number(lead), review_days: Number(review),
         service_level: Number((Number(service) / 100).toFixed(5)), budget: budget || null, estimate_stock: estimate,
         use_price_proxy: proxy, items,
-      })
-      if (!controller.signal.aborted) { setPlan(result); setDirty(false) }
+      }
+      const result = await request<Plan>(controller.signal, submitted)
+      if (!controller.signal.aborted) {
+        calculatedInputs.current = submitted
+        setDataset(result.dataset)
+        setPlan(result)
+        setDirty(false)
+        setExportState('idle')
+      }
     } catch (failure) {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Could not calculate the plan.')
+      if (!controller.signal.aborted) {
+        setError(failure instanceof Error ? failure.message : 'Could not calculate the plan.')
+        if (failure instanceof ReplenishmentError && failure.code === 'dataset_changed') {
+          setPlan(null)
+          calculatedInputs.current = null
+          setInputs({})
+          setDirty(true)
+          setCatalogReady(false)
+          setRevision(value => value + 1)
+        }
+      }
     } finally {
+      if (running.current === controller) running.current = null
       if (!controller.signal.aborted) setLoading(false)
+    }
+  }
+
+  async function exportCurrent() {
+    if (!plan?.evidence || !calculatedInputs.current || dirty || exportState === 'stale' || exportState === 'unverifiable' || running.current) return
+    const controller = new AbortController()
+    running.current = controller
+    setError('')
+    setExportState('checking')
+    try {
+      const file = await verifiedCsv(controller.signal, calculatedInputs.current, plan.evidence)
+      if (controller.signal.aborted || running.current !== controller) return
+      saveFile(file, 'text/csv;charset=utf-8', 'stockwise-purchase-plan-' + plan.dataset.as_of + '.csv')
+      setExportState('exported')
+    } catch (failure) {
+      if (controller.signal.aborted) return
+      if (failure instanceof ReplenishmentError && failure.status === 409) {
+        const unverifiable = failure.code === 'unverifiable'
+        setExportState(unverifiable ? 'unverifiable' : 'stale')
+        setError(unverifiable ? failure.message : 'Stale plan. ' + failure.message)
+        if (failure.code === 'dataset_changed') {
+          setInputs({})
+          setCatalogReady(false)
+          setRevision(value => value + 1)
+        }
+      } else {
+        setExportState('failed')
+        setError(failure instanceof ReplenishmentError && failure.status < 500
+          ? 'Export failed. ' + failure.message
+          : 'Plan verification is unavailable. Check the connection and retry export.')
+      }
+    } finally {
+      if (running.current === controller) running.current = null
     }
   }
 
@@ -229,13 +262,13 @@ export default function Replenishment() {
       <h2>No active dataset</h2><p>Activate a CSV with stock observations and train forecasts before planning orders.</p><Link className="button" to="/data-center">Open Data Center</Link>
     </section>}
     {dataset && <form className="rp-form" onSubmit={calculate}>
-      <fieldset disabled={loading}>
+      <fieldset disabled={!catalogReady || loading || exportState === 'checking'}>
         <section className="panel da-filters" aria-labelledby="rp-settings">
           <div className="da-filter-heading"><h2 id="rp-settings">Planning assumptions</h2></div>
           <div className="rp-fields">
             <label><span>Series scope</span><input value={scope} maxLength={4096} placeholder="e.g. SKU-1001 | STORE-01"
               aria-describedby="rp-scope-help"
-              onChange={event => { setScope(event.target.value); setInputs({}); setPlan(null); setError(''); setDirty(true) }} /></label>
+              onChange={event => { setScope(event.target.value); setInputs({}); setPlan(null); calculatedInputs.current = null; setExportState('idle'); setError(''); setDirty(true) }} /></label>
             <label><span>Supplier lead days</span><input required type="number" min={1} max={30} value={lead}
               onChange={event => { setLead(event.target.value); setDirty(true) }} /></label>
             <label><span>Review period (days)</span><input required type="number" min={1} max={30} value={review}
@@ -249,14 +282,14 @@ export default function Replenishment() {
             <label><input type="checkbox" checked={estimate} disabled={!dataset.inventory_mapped}
               onChange={event => { setEstimate(event.target.checked); setDirty(true) }} /> Use eligible stock estimates</label>
             <label><input type="checkbox" checked={proxy} onChange={event => { setProxy(event.target.checked); setDirty(true) }} /> Use observed selling price as a cost proxy</label>
-            <button type="submit" className="button rp-submit">Calculate purchase plan</button>
+            <button type="submit" className="button rp-submit">{(exportState === 'stale' || exportState === 'unverifiable') ? 'Recalculate plan' : 'Calculate purchase plan'}</button>
           </div>
           <p className="rp-note" id="rp-scope-help">Enter a product ID, store ID, or both separated by a space or |. Leave blank for all series. Changing scope clears item edits.</p>
           <p className="rp-note">Orders use whole units and respect configured pack sizes. Leave missing supplier constraints blank. Costs and budget share one unspecified currency.</p>
           <InventorySourceNotice dataset={dataset} className="rp-note" />
         </section>
         {loading && <p className="da-status" role="status">Calculating order quantities and checking constraints…</p>}
-        {plan && <Results plan={plan} inputs={inputs} dirty={dirty} loading={loading}
+        {plan && <Results plan={plan} inputs={inputs} dirty={dirty} loading={loading} exportState={exportState} onExport={() => void exportCurrent()}
           change={(row, field, value) => { setInputs({ ...inputs, [id(row)]: { ...inputs[id(row)], [field]: value } }); setDirty(true) }} />}
       </fieldset>
       <details className="panel rp-rules"><summary>How the planner calculates recommendations</summary>

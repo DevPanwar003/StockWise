@@ -422,6 +422,64 @@ test('Saved models drive forecasts, risk, and a budget-checked purchase plan', a
   await page.getByRole('button', { name: 'Calculate purchase plan' }).click()
   await expect(page.getByRole('heading', { name: 'No series match the current scope.' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Known order cost' })).toHaveCount(0)
+
+  await seriesScope.fill('SKU-01 North')
+  await page.getByLabel('Budget (optional)').fill('')
+  await page.getByRole('button', { name: 'Calculate purchase plan' }).click()
+  await purchaseRow.getByRole('button', { name: 'SKU-01' }).click()
+  await page.getByLabel('Manual safety stock').fill('5')
+  await expect(exportPlan).toBeDisabled()
+  await page.getByRole('button', { name: 'Apply plan changes' }).click()
+  await expect(exportPlan).toBeEnabled()
+  let downloads = 0
+  page.on('download', () => { downloads += 1 })
+
+  let requests = 0
+  let releaseRequest!: () => void
+  const held = new Promise<void>(resolve => { releaseRequest = resolve })
+  await page.route('**/api/replenishment/export', async route => {
+    requests += 1
+    await held
+    await route.abort()
+  })
+  try {
+    await exportPlan.click()
+    const checking = page.getByRole('button', { name: 'Checking evidence…' })
+    await expect(checking).toBeDisabled()
+    await expect(seriesScope).toBeDisabled()
+    await checking.evaluate((button: HTMLButtonElement) => button.click())
+  } finally {
+    releaseRequest()
+  }
+  await expect(page.getByRole('alert').filter({ hasText: 'Plan verification is unavailable' })).toBeVisible()
+  expect(requests).toBe(1)
+  expect(downloads).toBe(0)
+  await page.unroute('**/api/replenishment/export')
+
+  const inventory = await request.post('/api/inventory-snapshots', { data: {
+    version: draft.version, source: 'manual', rows: [{ product: 'SKU-01', store: 'North', units: 41 }],
+  } })
+  expect(inventory.ok()).toBeTruthy()
+  const snapshot = await inventory.json()
+  expect((await request.post('/api/inventory-snapshots/selection', { data: {
+    version: draft.version, snapshot_id: snapshot.id, expected_snapshot_id: null, confirmed: true,
+  } })).ok()).toBeTruthy()
+  await exportPlan.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Active inventory evidence changed' })).toBeVisible()
+  await expect(exportPlan).toBeDisabled()
+  expect(downloads).toBe(0)
+  await page.getByRole('button', { name: 'Recalculate plan' }).click()
+  await expect(purchaseRow.getByRole('cell', { name: '41 observed' })).toBeVisible()
+  await expect(exportPlan).toBeEnabled()
+
+  const scope = { version: draft.version, product: 'SKU-01', store: 'North' }
+  const forecastChoices = await (await request.post('/api/forecasts/models', { data: scope })).json()
+  const naive = forecastChoices.models.find((model: { model: string }) => model.model === 'naive')
+  expect((await request.post('/api/forecasts/save', { data: { ...scope, run_id: naive.run_id, model: 'naive', horizon: 7 } })).ok()).toBeTruthy()
+  await exportPlan.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Selected model evidence changed' })).toBeVisible()
+  await expect(exportPlan).toBeDisabled()
+  expect(downloads).toBe(0)
 })
 
 

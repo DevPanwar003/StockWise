@@ -1,4 +1,5 @@
 """Validation and provenance for inventory managed independently of sales."""
+from contextlib import nullcontext
 from datetime import date
 from io import StringIO
 from itertools import islice
@@ -150,8 +151,8 @@ def validate_rows(rows: list[dict], index: FeatureIndex, day: date, store_requir
             "unmatched_stores": sorted(unmatched_stores), "unmatched_pairs": len(unmatched_pairs)}}
 
 
-def active_snapshot(engine, version: int) -> InventorySnapshot | None:
-    with Session(engine) as session:
+def active_snapshot(engine, version: int, *, reader: Session | None = None) -> InventorySnapshot | None:
+    with (Session(engine) if reader is None else nullcontext(reader)) as session:
         return session.scalar(select(InventorySnapshot).join(
             ActiveInventory, ActiveInventory.snapshot_id == InventorySnapshot.id,
         ).where(ActiveInventory.dataset_version == version, InventorySnapshot.dataset_version == version))

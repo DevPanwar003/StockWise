@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Response
@@ -9,8 +10,8 @@ from .demand import (OptionsRequest, ReportRequest, RowsRequest, analyze, dimens
                      index_sales, inspect_rows)
 
 
-def get_active(engine: Engine, expected: int | None = None) -> DatasetVersion | None:
-    with Session(engine) as session:
+def get_active(engine: Engine, expected: int | None = None, *, reader: Session | None = None) -> DatasetVersion | None:
+    with (Session(engine) if reader is None else nullcontext(reader)) as session:
         dataset = session.scalar(
             select(DatasetVersion).join(WorkspaceDataset, WorkspaceDataset.active_version == DatasetVersion.version)
             .where(WorkspaceDataset.id == 1)

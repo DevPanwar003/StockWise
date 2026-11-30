@@ -1,11 +1,15 @@
+import hmac
 import re
+import secrets
 import unicodedata
 from collections.abc import Iterator
+from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
@@ -14,6 +18,7 @@ from .features import Key
 from .forecasting import day_string
 from .inventory_timeline import snapshot_receipt, valid_units
 from .replenishment import MAX_UNIT_COST, ORDER_LIMIT, finalize, money_cents, product_policy
+from .replenishment_export import COMPONENTS, POLICY, digest, issue_receipt, purchase_csv, sign
 from .supply import MAX_SERIES, forecast_evidence, models_for, supply_context
 
 
@@ -60,6 +65,7 @@ def numeric_input(value):
 
 
 class ItemSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     product: str = Field(min_length=1, max_length=4096)
     store: str | None = Field(None, max_length=4096)
     unit_cost: Decimal | None = Field(None, ge=0, le=MAX_UNIT_COST, decimal_places=2)
@@ -85,6 +91,7 @@ class ItemSettings(BaseModel):
 
 
 class PlanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     version: int = Field(ge=1)
     scope: str = Field("", max_length=4096)
     lead_days: int = Field(ge=1, le=30)
@@ -105,6 +112,54 @@ class PlanRequest(BaseModel):
         return self
 
 
+Fingerprint = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+class EvidenceReceipt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Fingerprint
+    policy: str = Field(max_length=64)
+    calculated_at: str = Field(max_length=64)
+    components: dict[str, Fingerprint] = Field(max_length=len(COMPONENTS))
+    signature: Fingerprint
+
+
+class ExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    inputs: PlanRequest
+    evidence: EvidenceReceipt
+
+
+def input_digest(body: PlanRequest):
+    values = body.model_dump(mode="json", exclude={"items"})
+    values["budget"] = money_cents(body.budget) if body.budget is not None else None
+    items = []
+    for item in sorted(body.items, key=lambda entry: (entry.product, entry.store is not None, entry.store or "")):
+        data = item.model_dump(mode="json", exclude_none=True, exclude={"unit_cost"})
+        if item.unit_cost is not None:
+            data["unit_cost_cents"] = money_cents(item.unit_cost)
+        items.append(data)
+    return digest({**values, "items": items})
+
+
+@contextmanager
+def evidence_reader(engine):
+    with engine.connect() as connection:
+        if connection.dialect.name == "postgresql":
+            connection = connection.execution_options(isolation_level="REPEATABLE READ")
+        elif connection.dialect.name == "sqlite":
+            # Enter a read transaction before SELECT even with SQLite legacy transaction control.
+            connection.exec_driver_sql("BEGIN")
+        else:
+            raise RuntimeError("Unsupported purchase planning database.")
+        with Session(bind=connection) as reader:
+            yield reader
+
+
+def conflict(code, message):
+    return HTTPException(409, detail={"code": code, "message": message})
+
+
 def cost_for(item, series, as_of, proxy: bool):
     if item and item.unit_cost is not None:
         return {"cents": money_cents(item.unit_cost), "source": "configured", "date": None}
@@ -119,6 +174,7 @@ def cost_for(item, series, as_of, proxy: bool):
 
 def replenishment_router(engine: Engine, processed: Path, artifacts: Path) -> APIRouter:
     router = APIRouter(prefix="/api/replenishment", tags=["Replenishment"])
+    secret = secrets.token_bytes(32)
 
     @router.get("")
     def catalog(response: Response):
@@ -126,22 +182,21 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path) -> AP
         dataset = get_active(engine)
         return {"dataset": supply_context(dataset, processed, inventory_engine=engine).metadata() if dataset is not None else None}
 
-    @router.post("")
-    def plan(body: PlanRequest, response: Response):
-        response.headers["Cache-Control"] = "no-store"
-        dataset = get_active(engine, body.version)
-        ctx = supply_context(dataset, processed, inventory_engine=engine)
+    def calculate(body: PlanRequest, reader: Session):
+        dataset = get_active(engine, reader=reader)
+        if dataset is None or dataset.version != body.version:
+            raise conflict("dataset_changed", "The active sales dataset changed. Refresh and recalculate the purchase plan.")
+        ctx = supply_context(dataset, processed, inventory_engine=engine, reader=reader)
         keys = matching_plan_keys(ctx.keys(""), body.scope)
         overview = {"dataset": ctx.metadata(), "matching_series": len(keys), "max_series": MAX_SERIES,
                     "assumptions": body.model_dump(mode="json", exclude={"items", "version"})}
         if len(keys) > MAX_SERIES:
-            return {**overview, "limited": True, "rows": [], "summary": None}
+            return {**overview, "limited": True, "rows": [], "summary": None}, None
         item_settings = {(item.product, item.store): item for item in body.items}
         if set(item_settings).difference(keys):
             raise HTTPException(422, "Item settings must refer to a product and store in the current scope.")
-        with Session(engine) as session:
-            selections = models_for(session, dataset.version, keys, prefer_planning=True)
-        rows = []
+        selections = models_for(reader, dataset.version, keys, prefer_planning=True)
+        rows, inventory, model_evidence, forecast_values = [], [], [], []
         for key in keys:
             item = item_settings.get(key)
             settings = item.model_dump(mode="json", exclude={"product", "store"}, exclude_none=True) if item else {}
@@ -171,6 +226,12 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path) -> AP
             forecast, errors, model, forecast_note = forecast_evidence(
                 ctx, key, selections.get(key), artifacts, body.lead_days + body.review_days,
             )
+            selection = selections.get(key)
+            run, choice, saved = selection if selection is not None else (None, None, None)
+            inventory.append([key, stock])
+            identity = {name: value for name, value in (model or {}).items() if name != "saved_horizon"}
+            model_evidence.append([key, run.id if run else None, choice["model"] if choice else None, identity])
+            forecast_values.append([key, forecast, errors, [saved.series_id, saved.origin, saved.values] if saved else None])
             cost = cost_for(item, ctx.index.series.get(key), ctx.as_of, body.use_price_proxy)
             row = product_policy(stock, forecast, errors, body.lead_days, body.review_days, body.service_level, settings, cost)
             rows.append({**row, "product": key[0], "store": key[1], "stock": stock,
@@ -178,7 +239,55 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path) -> AP
                          "inbound_note": inbound_note})
         rows.sort(key=lambda row: (not bool(row["suggested_units"]), -(row["priority"] or 0), row["product"], row["store"] or ""))
         summary = finalize(rows, money_cents(body.budget) if body.budget is not None else None)
-        return {**overview, "limited": False, "rows": rows, "summary": summary}
+        result = {**overview, "limited": False, "rows": rows, "summary": summary}
+        snapshot = ctx.snapshot
+        components = {
+            "dataset": digest([dataset.id, dataset.version, dataset.sha256, dataset.report_id, dataset.mapping]),
+            "inventory": digest([ctx.as_of, [snapshot.id, snapshot.source, snapshot.snapshot_date, snapshot.payload]
+                                 if snapshot else None, inventory]),
+            "inputs": input_digest(body),
+            "model": digest(model_evidence),
+            "forecast": digest(forecast_values),
+            "result": digest({**result, "rows": [{k: v for k, v in row.items() if k != "settings"} for row in rows]}),
+        }
+        return result, components
+
+    @router.post("")
+    def plan(body: PlanRequest):
+        with evidence_reader(engine) as reader:
+            result, components = calculate(body, reader)
+            return {**result, "evidence": issue_receipt(secret, components) if components is not None else None}
+
+    @router.post("/export", response_class=Response)
+    def export(body: ExportRequest):
+        receipt = body.evidence.model_dump(exclude={"signature"})
+        if (receipt["policy"] != POLICY or set(receipt["components"]) != set(COMPONENTS)
+                or not hmac.compare_digest(sign(secret, receipt), body.evidence.signature)):
+            raise conflict("unverifiable", "The plan receipt cannot be verified. Recalculate before exporting.")
+        if input_digest(body.inputs) != receipt["components"]["inputs"]:
+            raise conflict("inputs_changed", "Planning inputs changed. Recalculate before exporting.")
+        with evidence_reader(engine) as reader:
+            result, current = calculate(body.inputs, reader)
+            reasons = {
+                "dataset": ("dataset_changed", "The active sales dataset changed."),
+                "inventory": ("inventory_changed", "Active inventory evidence changed."),
+                "model": ("model_changed", "Selected model evidence changed."),
+                "forecast": ("forecast_changed", "Planning forecast evidence changed."),
+                "result": ("plan_changed", "The recalculated purchase plan differs."),
+            }
+            if current is None:
+                raise conflict("plan_changed", "The current scope exceeds the planning limit. Recalculate a narrower plan.")
+            for component, (code, message) in reasons.items():
+                if current[component] != receipt["components"][component]:
+                    raise conflict(code, message + " Recalculate before exporting.")
+            if not result["summary"]["export_ready"] or not any(row["planned_units"] > 0 for row in result["rows"]):
+                raise HTTPException(422, detail={"code": "export_blocked",
+                                                "message": "The plan has no exportable orders. Review constraints and budget."})
+            content = purchase_csv(result, receipt)
+            filename = f'stockwise-purchase-plan-{result["dataset"]["as_of"]}.csv'
+            return Response(content, media_type="text/csv", headers={
+                "Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store",
+            })
 
     return router
 

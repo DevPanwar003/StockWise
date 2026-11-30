@@ -32,7 +32,10 @@ export interface Row {
   projected_after_order: number | null; planned_cost_cents: number | null; edit_error: string | null; plan_status: string
 }
 
+export interface EvidenceReceipt { id: string; calculated_at: string; policy: string; components: Record<string, string>; signature: string }
+
 export interface Plan {
+  evidence: EvidenceReceipt | null
   dataset: Dataset; matching_series: number; max_series: number; limited: boolean; rows: Row[]
   assumptions: { lead_days: number; review_days: number; service_level: number; use_price_proxy: boolean }
   summary: {
@@ -42,18 +45,33 @@ export interface Plan {
   } | null
 }
 
+export class ReplenishmentError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string) { super(message) }
+}
+
+async function failure(response: Response) {
+  const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null
+  const detail = data?.detail
+  const message = typeof detail === 'string' ? detail : Array.isArray(detail) && typeof detail[0]?.msg === 'string'
+    ? detail[0].msg : typeof detail?.message === 'string' ? detail.message
+      : 'The purchase plan request failed. Check the connection and try again.'
+  return new ReplenishmentError(message, response.status, detail?.code)
+}
+
 export async function request<T>(signal: AbortSignal, body?: object): Promise<T> {
   const response = await fetch('/api/replenishment', {
     signal, method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
   })
-  const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null
-  if (!response.ok || !data) {
-    const detail = data?.detail
-    const message = typeof detail === 'string' ? detail : Array.isArray(detail) && typeof detail[0]?.msg === 'string'
-      ? detail[0].msg : 'The purchase plan could not be calculated. Check your inputs and try again.'
-    throw new Error(message)
-  }
-  return data as T
+  if (!response.ok) throw await failure(response)
+  return await response.json() as T
 }
 
+export async function verifiedCsv(signal: AbortSignal, inputs: object, evidence: EvidenceReceipt) {
+  const response = await fetch('/api/replenishment/export', {
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inputs, evidence }),
+  })
+  if (!response.ok) throw await failure(response)
+  if (!response.headers.get('content-type')?.startsWith('text/csv')) throw new Error('CSV verification response was invalid.')
+  return response.text()
+}
