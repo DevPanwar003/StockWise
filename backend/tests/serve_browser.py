@@ -1,35 +1,45 @@
-"""Run an isolated migrated API for Playwright against a socket chosen by the OS."""
-import os
+"""Serve the test app on its own loopback socket until its parent's stdin pipe closes."""
+import sys
 from pathlib import Path
 from socket import AF_INET, SOCK_STREAM, socket
+from threading import Thread
 
-from alembic import command
-from alembic.config import Config
-from uvicorn import Config as UvicornConfig, Server
+from uvicorn import Config, Server
+
+from .isolation import create_app, migrate_test_database
+
+
+def listen(port: int = 0):
+    listener = socket(AF_INET, SOCK_STREAM)
+    try:
+        listener.bind(("127.0.0.1", port))
+    except OSError:
+        listener.close()
+        raise
+    return listener
 
 
 def main():
-    command.upgrade(Config("alembic.ini"), "head")
-    with socket(AF_INET, SOCK_STREAM) as listener:
-        listener.bind(("127.0.0.1", 0))
-
-        stop_file = Path(os.environ["STOCKWISE_STORAGE"]) / "stop-browser-api"
+    if len(sys.argv) != 2:
+        raise SystemExit("Pass a fresh isolated test workspace.")
+    with listen() as listener:
+        settings = migrate_test_database(Path(sys.argv[1]))
 
         class BrowserServer(Server):
-            async def on_tick(self, counter):
-                return stop_file.exists() or await super().on_tick(counter)
-
             async def startup(self, sockets=None):
                 await super().startup(sockets=sockets)
                 if self.started:
                     print(f"STOCKWISE_TEST_API=http://127.0.0.1:{listener.getsockname()[1]}", flush=True)
 
-        server = BrowserServer(UvicornConfig("stockwise.api:app", log_level="warning"))
+        server = BrowserServer(Config(create_app(settings), log_level="warning"))
+
+        def stop_on_parent_exit():
+            sys.stdin.buffer.read()
+            server.should_exit = True
+
+        Thread(target=stop_on_parent_exit, daemon=True).start()
         server.run(sockets=[listener])
 
 
 if __name__ == "__main__":
     main()
-
-
-

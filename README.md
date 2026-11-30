@@ -131,7 +131,7 @@ The deployment artifact refits on eligible history. Multi-day forecasts use recu
 
 ## Checks
 
-From `stockwise/backend`, run `.venv/Scripts/python.exe -m pytest -q` on Windows or `.venv/bin/python -m pytest -q` on macOS or Linux. From `stockwise/`:
+From the checkout's `backend` directory, run `.venv/Scripts/python.exe -m pytest -q` on Windows or `.venv/bin/python -m pytest -q` on macOS or Linux. From the checkout root:
 
 ```sh
 npm run build
@@ -139,7 +139,7 @@ npm exec playwright install chromium
 npm test
 ```
 
-Playwright starts a migrated SQLite API and checks the production frontend build through its proxy. To benchmark generated workloads, run `python -m scripts.benchmark` from `stockwise/backend` in the backend environment. See [release verification](docs/RELEASE.md) for measured runs and advisory checks.
+Playwright creates a fresh temporary SQLite workspace, listens on ephemeral loopback ports, and migrates only the isolated database before checking the production frontend build. Set STOCKWISE_TEST_PYTHON to an existing Python interpreter with the pinned test dependencies if backend/.venv is unavailable. Run node --test scripts/test-isolation.mjs from the checkout root to verify launcher environment and cleanup safeguards. To benchmark generated workloads, run `python -m scripts.benchmark` from `stockwise/backend` in the backend environment. See [release verification](docs/RELEASE.md) for measured runs and advisory checks.
 
 ## Screenshots and portfolio
 

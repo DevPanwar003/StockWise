@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from stockwise.api import create_app
+from tests.isolation import create_app
 from stockwise.db import ModelRun, database_engine
 from stockwise.demand import Sale, SalesIndex
 from stockwise.features import build_index

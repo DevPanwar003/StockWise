@@ -4,7 +4,7 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from stockwise.api import create_app
+from tests.isolation import create_app
 from stockwise.scenarios import run, side, simulate
 from tests.test_ingestion import activate, client, settings, upload, validate  # noqa: F401
 

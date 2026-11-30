@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import URL
 from sqlalchemy.orm import Session
 
-from stockwise.api import create_app
+from tests.isolation import create_app
 from stockwise.config import Settings
 from stockwise.db import ScenarioRun, database_engine
 from stockwise.release import MAX_JSON_BYTES

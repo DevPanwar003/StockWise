@@ -2,12 +2,11 @@ import hashlib
 import json
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from fastapi.testclient import TestClient
 
-from stockwise.api import create_app
-from stockwise.config import Settings
+from tests.isolation import PREFIX, create_app, migrate_test_database
+from tempfile import TemporaryDirectory
+from pathlib import Path
 
 MAPPING = {
     "date": "day", "product_id": "sku", "units_sold": "qty", "store_id": "store",
@@ -30,12 +29,9 @@ HEADERS = {"Content-Type": "text/csv", "X-Filename": "sales.csv"}
 
 
 @pytest.fixture
-def settings(tmp_path, monkeypatch):
-    monkeypatch.setenv("STOCKWISE_STORAGE", str(tmp_path))
-    monkeypatch.setenv("STOCKWISE_DATABASE_URL", f"sqlite:///{(tmp_path / 'test.db').as_posix()}")
-    monkeypatch.setenv("STOCKWISE_MAX_UPLOAD_BYTES", "1000")
-    command.upgrade(Config("alembic.ini"), "head")
-    return Settings.from_environment()
+def settings():
+    with TemporaryDirectory(prefix=PREFIX) as root:
+        yield migrate_test_database(Path(root), max_bytes=1000)
 
 
 @pytest.fixture
