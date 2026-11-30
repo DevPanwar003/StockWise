@@ -1,0 +1,105 @@
+import { useState, type ReactNode } from 'react'
+import { Activity, ArrowUpRight, Boxes, CalendarDays, ChevronDown, ChevronRight, Database, DollarSign, FlaskConical, Package, PackagePlus, ShieldAlert, ShoppingBag, type LucideIcon } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { domAnimation, LazyMotion, m, useReducedMotion } from 'motion/react'
+import { activity, inventory, periods, products, risks, sales, type Period } from './demo'
+import type { WorkspacePath } from './routes'
+
+const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
+
+function Panel({ id, title, subtitle, action, children }: { id: string; title: string; subtitle?: string; action?: ReactNode; children: ReactNode }) {
+  return <section className="panel" aria-labelledby={id}>
+    <div className="panel-head"><div><h2 id={id}>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>{action}</div>
+    {children}
+  </section>
+}
+
+function Kpi({ title, value, detail, change, icon: Icon, tone }: { title: string; value: string; detail: string; change?: string; icon: LucideIcon; tone: string }) {
+  return <article className="panel kpi">
+    <div className="kpi-head"><h2>{title}</h2><span className={`metric-icon ${tone}`}><Icon size={18} aria-hidden /></span></div>
+    <strong className="kpi-value">{value}</strong>
+    <div className="kpi-note">{change && <span className="delta"><ArrowUpRight size={13} aria-hidden />{change}</span>}{detail}</div>
+  </article>
+}
+
+const quickActions = [
+  { title: 'Explore Data Center', detail: 'Dataset workspace', to: '/data-center', icon: Database },
+  { title: 'Open Forecast Studio', detail: 'Demand planning workspace', to: '/forecast-studio', icon: Activity },
+  { title: 'View Replenishment', detail: 'Stock planning workspace', to: '/replenishment', icon: PackagePlus },
+] as const satisfies readonly { title: string; detail: string; to: WorkspacePath; icon: LucideIcon }[]
+
+function SalesTrend({ period }: { period: Period }) {
+  const sample = sales[period]
+  const shortPeriod = period === '7 days'
+  return <Panel id="sales-trend" title="Sales trend" subtitle="Sample revenue by period" action={<div className="legend"><span><i /> Selected</span><span><i /> Previous</span></div>}>
+    <div className="chart" aria-label="Sample sales revenue chart">
+      <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 500, height: 224 }}>
+        <AreaChart data={sample.points} margin={{ left: 0, top: 12, right: 18, bottom: 0 }} accessibilityLayer>
+          <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="4 5" />
+          <XAxis dataKey="day" stroke="var(--muted)" axisLine={false} tickLine={false} tickMargin={10} minTickGap={22} tick={{ fontSize: 11 }} />
+          <YAxis stroke="var(--muted)" width={50} axisLine={false} tickLine={false} tick={{ fontSize: 11 }} domain={shortPeriod ? [0, 6000] : [0, 20000]} ticks={shortPeriod ? [0, 1500, 3000, 4500, 6000] : [0, 5000, 10000, 15000, 20000]} tickFormatter={value => currency.format(value)} />
+          <Tooltip formatter={value => currency.format(Number(value))} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10 }} labelStyle={{ color: 'var(--text)' }} />
+          <Area type="monotone" name="Previous period" dataKey="prior" stroke="var(--chart-prior)" strokeWidth={2} strokeDasharray="5 5" fill="none" isAnimationActive={false} />
+          <Area type="monotone" name="Selected period" dataKey="current" stroke="var(--accent)" strokeWidth={2.5} fill="var(--chart-fill)" activeDot={{ r: 4 }} isAnimationActive={false} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  </Panel>
+}
+
+export default function Overview() {
+  const [period, setPeriod] = useState<Period>('30 days')
+  const sample = sales[period]
+  const reduceMotion = useReducedMotion()
+  return <LazyMotion features={domAnimation}><m.div className="overview" initial={reduceMotion ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }}>
+    <div className="overview-head">
+      <div><h1>Overview</h1><p>Sales and inventory at a glance.</p></div>
+      <div className="overview-controls"><CalendarDays size={16} aria-hidden /><div className="period-control">
+        <select aria-label="Sales period" value={period} onChange={event => {
+          const next = periods.find(option => option === event.target.value)
+          if (next) setPeriod(next)
+        }}>{periods.map(option => <option key={option} value={option}>Last {option}</option>)}</select>
+        <ChevronDown className="select-chevron" size={15} aria-hidden />
+      </div><span className="period-date">{sample.range}</span></div>
+    </div>
+
+    <div className="dataset-status"><FlaskConical size={17} aria-hidden /><strong>Demo dataset</strong><span>Illustrative retail figures · Jun 2025 snapshot</span><Link to="/data-center">Data Center <ChevronRight size={15} aria-hidden /></Link></div>
+
+    <div className="kpi-grid">
+      <Kpi title="Sales revenue" value={sample.revenue} change={sample.changes[0]} detail="vs. previous period" icon={DollarSign} tone="good" />
+      <Kpi title="Units sold" value={sample.units} change={sample.changes[1]} detail="vs. previous period" icon={ShoppingBag} tone="blue" />
+      <Kpi title="Tracked SKUs" value="240" detail="Inventory snapshot · Jun 30" icon={Boxes} tone="violet" />
+      <Kpi title="At-risk SKUs" value="18" detail="Low stock · Jun 30" icon={ShieldAlert} tone="warning" />
+    </div>
+
+    <div className="dashboard-grid">
+      <SalesTrend period={period} />
+      <Panel id="inventory-health" title="Inventory health" subtitle="240 sample SKUs · Jun 30">
+        <div className="inventory-meter" aria-hidden>{inventory.map(item => <span className={item.tone} key={item.label} style={{ width: item.share }} />)}</div>
+        <ul className="inventory-list">{inventory.map(item => <li key={item.label}><i className={item.tone} aria-hidden /><span>{item.label}</span><strong>{item.count}</strong><small>{item.share}</small></li>)}</ul>
+      </Panel>
+      <Panel id="top-products" title="Top-selling products" subtitle="Ranked by sample units sold · Jun 1–30">
+        <div className="table-scroll" tabIndex={0} role="region" aria-label="Top-selling products table">
+          <table><thead><tr><th scope="col">Product</th><th scope="col">Category</th><th scope="col">Units</th><th scope="col">Revenue</th></tr></thead>
+            <tbody>{products.map(product => <tr key={product.sku}><td><strong>{product.name}</strong><small>{product.sku}</small></td><td>{product.category}</td><td>{product.units}</td><td>{product.revenue}</td></tr>)}</tbody></table>
+        </div>
+      </Panel>
+      <Panel id="stockout-risk" title="Stockout risk" subtitle="3 of 18 sample at-risk SKUs · Jun 30">
+        <ul className="detail-list risk-list">{risks.map(risk => <li key={risk.sku}><span className="row-icon warning"><Package size={16} aria-hidden /></span><div><strong>{risk.name}</strong><small>{risk.stock} · {risk.sku}</small></div><span className={`severity ${risk.severity === 'High' ? 'high' : 'warning'}`}>{risk.severity}</span></li>)}</ul>
+        <Link className="panel-link" to="/inventory-risk">View Inventory Risk <ChevronRight size={15} aria-hidden /></Link>
+      </Panel>
+      <Panel id="recent-activity" title="Recent activity" subtitle="Sample workspace history">
+        <ul className="detail-list">{activity.map(item => {
+          const Icon = item.kind === 'dataset' ? Database : item.kind === 'inventory' ? Boxes : ShoppingBag
+          return <li key={item.title}><span className="row-icon blue"><Icon size={16} aria-hidden /></span><div><strong>{item.title}</strong><small>{item.detail}</small></div><small className="activity-date">{item.date}</small></li>
+        })}</ul>
+      </Panel>
+      <Panel id="quick-actions" title="Quick actions">
+        <div className="quick-links">{quickActions.map(({ title, detail, to, icon: Icon }) =>
+          <Link key={to} to={to}><span className="row-icon good"><Icon size={16} aria-hidden /></span><span><strong>{title}</strong><small>{detail}</small></span><ChevronRight size={16} aria-hidden /></Link>)}</div>
+      </Panel>
+    </div>
+  </m.div></LazyMotion>
+}
+

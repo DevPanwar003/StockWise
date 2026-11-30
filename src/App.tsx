@@ -1,0 +1,188 @@
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { ArrowLeft, Boxes, ChevronRight, CircleHelp, Database, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, X } from 'lucide-react'
+import { useReadOnly } from './capabilities'
+import { groups, routes, type WorkspaceRoute } from './routes'
+
+const DataCenter = lazy(() => import('./data-center/DataCenter'))
+const ScenarioPlanner = lazy(() => import('./scenarios/ScenarioPlanner'))
+const Insights = lazy(() => import('./insights/Insights'))
+const Replenishment = lazy(() => import('./replenishment/Replenishment'))
+const InventoryRisk = lazy(() => import('./inventory-risk/InventoryRisk'))
+const ForecastStudio = lazy(() => import('./forecast-studio/ForecastStudio'))
+const ModelLab = lazy(() => import('./model-lab/ModelLab'))
+const FeatureStudio = lazy(() => import('./feature-studio/FeatureStudio'))
+const StatisticalLab = lazy(() => import('./statistical-lab/StatisticalLab'))
+const DemandAnalytics = lazy(() => import('./demand-analytics/DemandAnalytics'))
+const Overview = lazy(() => import('./Overview'))
+
+class PageBoundary extends Component<{ children: ReactNode; name: string }, { failed: boolean }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() { return { failed: true } }
+
+  render() {
+    if (this.state.failed) return <section className="panel empty" role="alert">
+      <h2>{this.props.name} could not load</h2>
+      <button className="button" onClick={() => window.location.reload()}>Reload page</button>
+    </section>
+    return this.props.children
+  }
+}
+
+function Navigation({ onNavigate }: { onNavigate?: () => void }) {
+  return <nav aria-label="Main navigation" className="navigation">
+    {groups.map(group => <div className="nav-group" key={group}>
+      <div className="group-label">{group}</div>
+      {routes.filter(route => route.group === group).map(({ path, name, icon: Icon }) =>
+        <NavLink key={path} end={path === '/'} to={path} onClick={onNavigate} className="nav-link" title={name}>
+          <Icon size={17} aria-hidden /><span>{name}</span>
+        </NavLink>)}
+    </div>)}
+  </nav>
+}
+
+function Brand({ onNavigate }: { onNavigate?: () => void }) {
+  return <Link to="/" onClick={onNavigate} className="brand" aria-label="StockWise Intelligence home">
+    <span className="brand-icon"><Boxes size={22} aria-hidden /></span>
+    <span className="brand-text">StockWise<small>INTELLIGENCE</small></span>
+  </Link>
+}
+
+function WorkspaceBadge() {
+  return <div className="workspace-badge"><span className="workspace-icon"><Database size={16} aria-hidden /></span>
+    <span className="workspace-text"><strong>Retail workspace</strong><small>StockWise Intelligence</small></span>
+  </div>
+}
+
+function EmptyPage({ route }: { route?: WorkspaceRoute }) {
+  const Icon = route?.icon ?? CircleHelp
+  return <><h1>{route?.name ?? 'Page not found'}</h1>
+    <section className="panel empty">
+      <span className="empty-icon"><Icon size={26} aria-hidden /></span>
+      <h2>{route ? 'Available in a future phase' : 'This page could not be found'}</h2>
+      <p>{route?.description ?? 'Choose a workspace page from the navigation.'}</p>
+      <Link className="button" to="/"><ArrowLeft size={16} /> Back to Overview</Link>
+    </section></>
+}
+
+function LoadingOverview() {
+  return <div role="status" aria-label="Loading overview" className="loading">
+    <div className="skeleton skeleton-heading" />
+    <div className="kpi-grid">{Array.from({ length: 4 }, (_, i) => <div className="skeleton skeleton-kpi" key={i} />)}</div>
+    <div className="skeleton skeleton-chart" />
+  </div>
+}
+
+export function App() {
+  const readOnly = useReadOnly()
+  const { pathname } = useLocation()
+  const route = routes.find(item => item.path === pathname.replace(/\/+$/, '') || (item.path === '/' && pathname === '/'))
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')
+  const [collapsed, setCollapsed] = useState(false)
+  const [query, setQuery] = useState('')
+  const search = useRef<HTMLDialogElement>(null)
+  const drawer = useRef<HTMLDialogElement>(null)
+  const mobileMenu = useRef<HTMLButtonElement>(null)
+
+  function openSearch() {
+    if (search.current?.open) return
+    setQuery('')
+    search.current?.showModal()
+    search.current?.querySelector("input")?.focus()
+  }
+
+  useEffect(() => {
+    document.title = `${route?.name ?? 'Page not found'} | StockWise Intelligence`
+  }, [route])
+
+  useEffect(() => {
+    const toggleSearch = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !drawer.current?.open) {
+        event.preventDefault()
+        openSearch()
+      }
+    }
+    const desktop = window.matchMedia('(min-width: 801px)')
+    const closeDrawer = () => { if (desktop.matches) drawer.current?.close() }
+    document.addEventListener('keydown', toggleSearch)
+    desktop.addEventListener('change', closeDrawer)
+    return () => {
+      document.removeEventListener('keydown', toggleSearch)
+      desktop.removeEventListener('change', closeDrawer)
+    }
+  }, [])
+
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    setTheme(next)
+    document.documentElement.dataset.theme = next
+    try { localStorage.setItem('stockwise-theme', next) }
+    catch (error) { console.warn('Unable to save StockWise theme preference', error) }
+  }
+
+  const results = routes.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()))
+  return <div className={collapsed ? 'shell collapsed' : 'shell'}>
+    <a href="#main-content" className="skip-link">Skip to content</a>
+    <aside className="sidebar"><Brand /><Navigation /><WorkspaceBadge /></aside>
+    <dialog ref={drawer} className="drawer" aria-label="Workspace navigation" onClose={() => mobileMenu.current?.focus()}>
+      <div className="drawer-head"><Brand onNavigate={() => drawer.current?.close()} /><button className="icon-button" aria-label="Close navigation" onClick={() => drawer.current?.close()}><X size={20} /></button></div>
+      <Navigation onNavigate={() => drawer.current?.close()} /><WorkspaceBadge />
+    </dialog>
+    <div className="main-frame">
+      <header className="topbar">
+        <button ref={mobileMenu} className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => drawer.current?.showModal()}><Menu size={19} /></button>
+        <button className="icon-button desktop-menu" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button>
+        <nav className="breadcrumbs" aria-label="Breadcrumb"><Link to="/">Workspace</Link><ChevronRight size={14} aria-hidden /><span aria-current="page">{route?.name ?? 'Page not found'}</span></nav>
+        <div className="topbar-actions">
+          <button className="search-trigger" aria-label="Search pages" onClick={openSearch}><Search size={17} /><span>Search pages</span><kbd>Ctrl K</kbd></button>
+          <button className="icon-button theme-toggle" aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={toggleTheme}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
+        </div>
+      </header>
+      <main id="main-content" tabIndex={-1}>
+        {readOnly && <p className="demo-mode" role="status"><strong>Read-only demo</strong> · Explore the prepared dataset, saved models, and scenario previews.</p>}
+        <Routes>
+          <Route path="/" element={<PageBoundary key="overview" name="Overview"><Suspense fallback={<LoadingOverview />}><Overview /></Suspense></PageBoundary>} />
+          <Route path="/data-center" element={<PageBoundary key="data-center" name="Data Center"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Data Center" />}><DataCenter /></Suspense></PageBoundary>} />
+          <Route path="/demand-analytics" element={<PageBoundary key="demand-analytics" name="Demand Analytics"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Demand Analytics" />}><DemandAnalytics /></Suspense></PageBoundary>} />
+          <Route path="/statistical-lab" element={<PageBoundary key="statistical-lab" name="Statistical Intelligence Lab"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Statistical Intelligence Lab" />}><StatisticalLab /></Suspense></PageBoundary>} />
+          <Route path="/feature-studio" element={<PageBoundary key="feature-studio" name="Feature Engineering Studio"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Feature Engineering Studio" />}><FeatureStudio /></Suspense></PageBoundary>} />
+          <Route path="/model-lab" element={<PageBoundary key="model-lab" name="Model Lab"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Model Lab" />}><ModelLab /></Suspense></PageBoundary>} />
+          <Route path="/scenario-planner" element={<PageBoundary key="scenario-planner" name="Scenario Planner"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Scenario Planner" />}><ScenarioPlanner /></Suspense></PageBoundary>} />
+          <Route path="/insights" element={<PageBoundary key="insights" name="Insights"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Insights" />}><Insights /></Suspense></PageBoundary>} />
+          <Route path="/replenishment" element={<PageBoundary key="replenishment" name="Replenishment"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Replenishment" />}><Replenishment /></Suspense></PageBoundary>} />
+          <Route path="/inventory-risk" element={<PageBoundary key="inventory-risk" name="Inventory Risk"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Inventory Risk" />}><InventoryRisk /></Suspense></PageBoundary>} />
+          <Route path="/forecast-studio" element={<PageBoundary key="forecast-studio" name="Forecast Studio"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Forecast Studio" />}><ForecastStudio /></Suspense></PageBoundary>} />
+          {routes.filter(item => item.path !== '/' && item.path !== '/data-center' && item.path !== '/demand-analytics' && item.path !== '/statistical-lab' && item.path !== '/feature-studio' && item.path !== '/model-lab' && item.path !== '/forecast-studio' && item.path !== '/inventory-risk' && item.path !== '/replenishment' && item.path !== '/insights' && item.path !== '/scenario-planner').map(item => <Route key={item.path} path={item.path} element={<EmptyPage route={item} />} />)}
+          <Route path="*" element={<EmptyPage />} />
+        </Routes>
+      </main>
+    </div>
+    <dialog ref={search} className="search-dialog" aria-labelledby="search-heading" onClick={event => { if (event.target === event.currentTarget) search.current?.close() }}>
+      <div className="search-content">
+        <div className="search-head"><Search size={20} aria-hidden /><h2 id="search-heading" className="sr-only">Search pages</h2>
+          <input autoFocus value={query} onChange={event => setQuery(event.target.value)} aria-label="Find a page" placeholder="Find a page…" />
+          <button className="icon-button" aria-label="Close search" onClick={() => search.current?.close()}><X size={18} /></button>
+        </div>
+        <div className="search-results">{results.length === 0 ? <p role="status">No matching pages.</p> : results.map(({ path, name, icon: Icon }) =>
+          <Link key={path} to={path} onClick={() => search.current?.close()}><Icon size={17} aria-hidden />{name}<ChevronRight size={15} aria-hidden /></Link>)}</div>
+      </div>
+    </dialog>
+  </div>
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

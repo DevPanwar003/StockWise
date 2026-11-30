@@ -1,0 +1,10 @@
+.iw-work, .iw-review, .iw-work fieldset { display: grid; gap: 10px; min-width: 0; }
+.iw-work { scroll-margin-top: 76px; }
+.iw-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 8px; align-items: end; }
+.iw-controls label { display: grid; gap: 4px; min-width: 0; font-size: .875rem; }
+.iw-controls input, .iw-controls select { min-width: 0; width: 100%; background: var(--canvas); border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; }
+.iw-review { border-top: 1px solid var(--border); padding-top: 10px; }
+.iw-work .button { justify-self: start; }
+.iw-work p, .iw-work li { overflow-wrap: anywhere; }
+.iw-history { display: grid; gap: 5px; }
+.iw-work summary { cursor: pointer; color: var(--accent); }

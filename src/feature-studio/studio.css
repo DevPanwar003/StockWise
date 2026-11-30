@@ -1,0 +1,29 @@
+.fs-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 9px; align-items: end; }
+.fs-form > label { display: grid; gap: 4px; min-width: 0; font-size: .8125rem; font-weight: 600; }
+.fs-form > label input { width: 100%; min-width: 0; min-height: 36px; border: 1px solid var(--border); border-radius: 7px; background: var(--canvas); padding: 5px 7px; }
+.fs-form .fs-run { min-height: 36px; margin: 0; color: var(--accent); background: var(--accent-bg); font-weight: 650; white-space: nowrap; }
+.fs-scope-note { margin-top: 8px; font-size: .8125rem; }
+.fs-muted { color: var(--muted); }
+.fs-segment { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 10px; }
+.fs-segment > button, .fs-pill { border: 1px solid var(--border); border-radius: 7px; padding: 4px 8px; color: var(--muted); font-size: .8125rem; }
+.fs-segment > button[aria-pressed="true"] { color: var(--accent); background: var(--accent-bg); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.fs-segment > button:hover { color: var(--accent); }
+.fs-segment-table { margin: 0 14px 7px; }
+.fs-results { display: grid; gap: 14px; min-width: 0; }
+.fs-data-table table :is(th, td) { padding: 7px 8px; }
+.fs-data-table th:first-child, .fs-data-table td:nth-child(4), .fs-data-table td:nth-child(5) { white-space: nowrap; }
+.fs-data-table td:nth-child(2), .fs-data-table td:nth-child(3) { max-width: 160px; white-space: pre-wrap; }
+.fs-data-table td:last-child button { white-space: nowrap; }
+.fs-label { background: var(--raised); }
+.fs-registry th { min-width: 113px; }
+.fs-registry td:nth-child(2) { min-width: 180px; max-width: 560px; }
+.fs-registry td:nth-child(5) { min-width: 106px; }
+.fs-registry code { display: block; color: var(--muted); font-size: .72rem; }
+.fs-registry-group th { background: var(--raised); }
+.fs-registry meter { display: block; width: min(96px, 100%); height: 8px; }
+.fs-registry meter::-webkit-meter-optimum-value { background: var(--accent); }
+.fs-registry meter::-moz-meter-bar { background: var(--accent); }
+.feature-studio .panel-head > svg { color: var(--accent); margin-left: auto; }
+@media (max-width: 950px) { .fs-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fs-form .fs-run { justify-self: start; } }
+@media (max-width: 400px) { .fs-segment button { font-size: .75rem; } }
+

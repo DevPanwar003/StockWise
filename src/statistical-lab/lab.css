@@ -1,0 +1,22 @@
+.stat-index { display: flex; flex-wrap: wrap; gap: 7px; padding: 10px; }
+.stat-index a { border: 1px solid var(--border); padding: 4px 9px; border-radius: 6px; color: var(--muted); font-size: .8125rem; }
+.stat-index a:hover { color: var(--accent); border-color: var(--accent); }
+.stat-note { padding-bottom: 0; }
+.stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.stat-study { scroll-margin-top: 73px; }
+.stat-pill { border-radius: 6px; background: var(--accent-bg); color: var(--accent); padding: 3px 7px; font-size: .75rem; font-weight: 650; }
+.stat-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; padding: 0 14px 10px; }
+.stat-metrics > div { padding: 7px 8px; background: var(--canvas); border: 1px solid var(--border); border-radius: 7px; overflow-wrap: anywhere; }
+.stat-metrics dt { color: var(--muted); font-size: .75rem; }
+.stat-metrics dd { font-size: 1rem; font-weight: 660; font-variant-numeric: tabular-nums; }
+.stat-inference dd { color: var(--accent); }
+.stat-hypotheses { margin: 0 14px 10px; padding: 8px 9px; background: var(--raised); border-radius: 7px; font-size: .8125rem; }
+.stat-hypotheses h3 { font-weight: 650; margin-bottom: 4px; }
+.stat-hypotheses li + li { margin-top: 3px; }
+.stat-interpretation { padding: 2px 14px 10px; font-size: .875rem; color: var(--muted); }
+.stat-interpretation strong { color: var(--text); display: block; margin-bottom: 2px; }
+.stat-method dl { display: grid; gap: 7px; padding-top: 7px; color: var(--muted); }
+.stat-method dt { font-weight: 650; color: var(--text); }
+.stat-lab .da-table-details .table-scroll { margin-bottom: 6px; }
+@media (max-width: 760px) { .stat-grid { grid-template-columns: minmax(0, 1fr); } }
+

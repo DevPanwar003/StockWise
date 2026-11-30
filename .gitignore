@@ -1,0 +1,17 @@
+node_modules/
+dist/
+playwright-report/
+test-results/
+
+backend/.venv/
+backend/var/
+__pycache__/
+.pytest_cache/
+
+.env
+.env.*
+!.env.example
+.secrets/
+.release-tools/
+*.pem
+*.key

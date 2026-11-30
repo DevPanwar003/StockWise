@@ -1,0 +1,185 @@
+"""Shared active inventory snapshot and saved forecast evidence."""
+import logging
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .csv_data import detect_mapping
+from .demand_api import load_index
+from .feature_api import feature_index
+from .features import FeatureIndex, HolidayCalendar, Key
+from .forecast_studio import project
+from .forecast_studio_api import usable_models
+from .forecasting import day_string
+from .inventory_risk import Inventory, MAX_FORECAST_AGE, inventory_index, stock_at
+from .model_api import load_artifact
+from .db import DatasetVersion, InventorySnapshot, ModelRun, PlanningForecast
+from .inventory_snapshots import active_snapshot, snapshot_summary
+from .planning_forecasts import series_id
+
+logger = logging.getLogger(__name__)
+MAX_SERIES = 100
+
+
+@dataclass(slots=True)
+class SupplyContext:
+    dataset: DatasetVersion
+    index: FeatureIndex
+    inventory: Inventory
+    mapped: bool
+    as_of: int
+    snapshot: InventorySnapshot | None = None
+    snapshot_rows: dict | None = None
+
+    def keys(self, scope: str) -> list[Key]:
+        query = scope.strip().casefold()
+        return sorted(
+            (key for key in self.index.series.keys() | self.inventory.snapshots.keys()
+             if query in key[0].casefold() or (key[1] is not None and query in key[1].casefold())),
+            key=lambda key: (key[0].casefold(), (key[1] or "").casefold(), key[0], key[1] or ""),
+        )
+
+    def stock(self, key: Key, estimate: bool):
+        row = self.snapshot_rows.get(key) if self.snapshot_rows is not None else None
+        dates = self.inventory.snapshots.get(key, {})
+        source = "embedded"
+        inbound, arrival = None, None
+        if self.snapshot is not None:
+            source = self.snapshot.source
+            if row is None:
+                return {"units": None, "provenance": "unavailable", "source_kind": source,
+                        "source_date": None, "source_units": None, "source_age_days": None,
+                        "inbound_units": None, "arrival_date": None,
+                        "reason": "The active inventory snapshot does not contain this product-store pair."}
+            day = date.fromisoformat(self.snapshot.snapshot_date).toordinal()
+            dates = {day: {row["units"]}}
+            inbound, arrival = row["inbound"], row["arrival"]
+            if inbound and (not arrival or date.fromisoformat(arrival).toordinal() <= self.as_of) and day < self.as_of:
+                estimate = False
+        stock = stock_at(dates, self.index.series.get(key), self.as_of,
+                         estimate, self.mapped, self.inventory.invalid_demand_days.get(key))
+        if source == "simulated" and stock["units"] is not None:
+            stock["reason"] = ("Simulation generated on-hand counts from recent demand for demonstration."
+                               if stock["provenance"] == "observed" else
+                               "Estimated from the simulated snapshot minus intervening sales for demonstration.")
+        return {**stock, "source_kind": source, "inbound_units": inbound, "arrival_date": arrival}
+
+    def metadata(self):
+        _, candidates = detect_mapping(self.dataset.preview["columns"])
+        return {"id": self.dataset.id, "version": self.dataset.version, "filename": self.dataset.filename,
+                "as_of": day_string(self.as_of), "inventory_mapped": self.mapped,
+                "inventory_column": self.dataset.mapping.get("inventory"),
+                "inventory_candidates": candidates,
+                "inventory_series_with_snapshots": len(self.snapshot_rows if self.snapshot_rows is not None else self.inventory.snapshots),
+                "inventory_snapshot": snapshot_summary(self.snapshot) if self.snapshot else None}
+
+
+def supply_context(dataset, processed: Path, *, inventory_engine=None) -> SupplyContext:
+    load_index(dataset, processed)
+    path = processed / f"{dataset.report_id}.jsonl"
+    indexed = feature_index(path)
+    inventory = inventory_index(path)
+    snapshot = active_snapshot(inventory_engine, dataset.version) if inventory_engine is not None else None
+    if snapshot:
+        rows = {(row["product"], row["store"]): row for row in snapshot.payload["rows"]}
+        return SupplyContext(dataset, indexed, inventory, True,
+                             max(indexed.latest.toordinal(), date.fromisoformat(snapshot.snapshot_date).toordinal()),
+                             snapshot, rows)
+    return SupplyContext(dataset, indexed, inventory, "inventory" in (dataset.mapping or {}),
+                         max(indexed.latest.toordinal(), inventory.latest or 0))
+
+
+def models_for(session: Session, version: int, keys, *, prefer_planning: bool = False):
+    remaining = set(keys)
+    selected = {}
+    if not remaining:
+        return selected
+    if prefer_planning:
+        ids = {series_id(version, key): key for key in remaining}
+        for saved, run in session.execute(select(PlanningForecast, ModelRun).join(ModelRun).where(
+            PlanningForecast.series_id.in_(ids),
+        )):
+            key = ids[saved.series_id]
+            choice = next((model for model in usable_models(run)
+                           if model["model"] == saved.model and model["artifact_version"] == saved.artifact_version), None)
+            if (run.product, run.store) != key or run.dataset_version != version:
+                choice = None
+            selected[key] = (run, choice, saved)
+            remaining.remove(key)
+    if not remaining:
+        return selected
+    rows = session.scalars(select(ModelRun).where(
+        ModelRun.dataset_version == version, ModelRun.status == "completed",
+        ModelRun.product.in_({key[0] for key in remaining}),
+    ).order_by(ModelRun.finished_at.desc(), ModelRun.id).execution_options(yield_per=10))
+    for run in rows:
+        key = (run.product, run.store)
+        if key not in remaining:
+            continue
+        models = usable_models(run)
+        if not models:
+            continue
+        choice = next((row for row in models if row["model"] == run.selected_model), None)
+        if choice is None:
+            choice = next((row for row in models if row["model"] == run.result["recommended"]), None)
+        if choice is None and len(models) == 1:
+            choice = models[0]
+        if choice is not None:
+            selected[key] = (run, choice, None)
+            remaining.remove(key)
+            if not remaining:
+                break
+    return selected
+
+
+def forecast_evidence(ctx: SupplyContext, key: Key, selection, artifacts: Path, horizon: int):
+    if selection is None or key not in ctx.index.series:
+        return [], [], None, "No eligible forecast for this product and store. Train a model in Model Lab, then generate and save a planning forecast in Forecast Studio."
+    run, model, saved = selection
+    if model is None:
+        return [], [], None, "The saved planning forecast is incompatible. Generate and save a new forecast in Forecast Studio."
+    last_observed = ctx.index.series[key].ordered[-1]
+    origin = saved.origin if saved else last_observed
+    gap = ctx.as_of - origin
+    evidence = {"name": model["name"], "version": model["artifact_version"], "origin": day_string(origin),
+                "run_id": run.id, "holdout": model["test"],
+                "source": "forecast_studio" if saved else "model_lab", "status": "ready",
+                "saved_horizon": len(saved.values) if saved else None}
+    if gap < 0 or origin != last_observed or gap > MAX_FORECAST_AGE:
+        return [], [], {**evidence, "status": "stale"}, (
+            f"The forecast origin must match the latest series observation and be within {MAX_FORECAST_AGE} days "
+            "of assessment. Review dataset coverage and save an updated forecast in Forecast Studio."
+        )
+    if ctx.as_of + horizon > date.max.toordinal():
+        return [], [], {**evidence, "status": "unavailable"}, "The forecast horizon exceeds the supported calendar."
+    try:
+        payload = load_artifact(artifacts / run.id, run, model["model"], model["artifact_version"], ctx.dataset.sha256)
+        calendar_config = run.result["configuration"]["holiday_calendar"]
+        calendar = (HolidayCalendar(date.fromisoformat(calendar_config["start"]), date.fromisoformat(calendar_config["end"]),
+                                    frozenset(date.fromisoformat(item) for item in calendar_config["holidays"]))
+                    if calendar_config else None)
+        errors = model["test_points"]
+        existing = saved.values if saved else []
+        values = list(existing)
+        required = gap + horizon
+        if len(values) < required:
+            forecast = project(ctx.index, key, origin, required, payload, calendar, errors, include_intervals=False)
+            values.extend(point["forecast"] for point in forecast["points"][len(values):])
+        predictions = values[gap:required]
+        notes = ["Forecast Studio planning forecast." if saved else
+                 "Model Lab projection for this series. Save a forecast in Forecast Studio to choose a different model."]
+        if saved and required > len(existing):
+            notes.append("Extended the saved horizon using the same verified model and origin.")
+        if gap:
+            notes.append(f"Skipped {gap} forecast days before the assessment window.")
+        evidence["status"] = "partial" if any(value is None for value in predictions) else "ready"
+        return predictions, errors, evidence, " ".join(notes)
+    except Exception:
+        logger.exception("Could not apply supply forecast run %s", run.id)
+        return [], [], {**evidence, "status": "unavailable"}, "The saved forecast could not be loaded. Review or retrain the model."
+
+
+

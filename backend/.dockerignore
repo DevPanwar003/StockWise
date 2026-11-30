@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!requirements.txt
+!requirements-xgboost.txt
+!alembic.ini
+!migrations/
+!migrations/**
+!stockwise/
+!stockwise/**
+**/__pycache__/
+**/*.pyc
+!constraints.txt

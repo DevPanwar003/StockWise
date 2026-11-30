@@ -1,0 +1,9 @@
+-c constraints.txt
+fastapi==0.165.0
+uvicorn==0.55.0
+SQLAlchemy==2.0.58
+alembic==1.20.1
+psycopg[binary]==3.3.9
+scipy==1.18.1
+scikit-learn==1.9.1
+numpy==2.5.5

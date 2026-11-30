@@ -1,0 +1,602 @@
+import { readFile } from 'node:fs/promises'
+import { expect, test } from '@playwright/test'
+
+test.use({ baseURL: async ({}, use) => { await use(process.env.STOCKWISE_TEST_URL) } })
+
+test('uploads a real CSV, maps a custom header, reviews issues, and activates across reloads', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 840 })
+  await page.goto('/demand-analytics')
+  await expect(page.getByRole('heading', { name: 'No active dataset' })).toBeVisible()
+  await page.goto('/data-center')
+  await expect(page.getByText('No active dataset')).toBeVisible()
+  const fileInput = page.getByLabel('CSV file', { exact: true })
+  await fileInput.setInputFiles({ name: 'wrong.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1\n') })
+  await expect(page.getByRole('alert')).toContainText('CSV record 2 has 1 fields')
+  await fileInput.setInputFiles({
+    name: 'retail-january.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('day,sku,volume,store,price,balance\n2025-01-01,A1,2,North,5,12\n2025-01-03,a1,4,north,6,10\n2025-01-03,a1,4,north,6,10\ninvalid,A2,-1,South,no,0\n'),
+  })
+  await expect(page.getByRole('heading', { name: 'CSV preview' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Date Required', exact: true })).toHaveValue('day')
+  await expect(page.getByRole('combobox', { name: 'Product ID Required', exact: true })).toHaveValue('sku')
+  await page.getByRole('button', { name: 'Validate and profile' }).click()
+  await expect(page.getByRole('alert')).toContainText('Map the required fields: Units sold.')
+  await page.getByRole('combobox', { name: 'Units sold Required' }).selectOption('volume')
+  await page.getByRole('button', { name: 'Validate and profile' }).click()
+  await expect(page.getByRole('heading', { name: 'Validation and quality report' })).toBeVisible()
+  await expect(page.getByText('3 of 4 records meet the required field rules.', { exact: false })).toBeVisible()
+  await expect(page.getByText('Observed date range · 2025-01-01 to 2025-01-03')).toBeVisible()
+  const duplicates = page.getByRole('row', { name: /Duplicate records/ })
+  await duplicates.getByText('View 1 example').click()
+  await expect(duplicates.getByText('Same fields as CSV record 3.')).toBeVisible()
+  await expect(page.getByRole('row', { name: /Negative sales/ })).toBeVisible()
+  await page.getByRole('combobox', { name: 'Source column' }).selectOption('volume')
+  await expect(page.getByText('Valid values in numeric bins')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await page.getByRole('button', { name: 'Review activation' }).click()
+  const confirmation = page.getByRole('button', { name: 'Confirm and activate' })
+  await expect(confirmation).toBeDisabled()
+  const downloadEvent = page.waitForEvent('download')
+  await page.getByRole('link', { name: 'Download original CSV' }).click()
+  expect((await downloadEvent).suggestedFilename()).toBe('retail-january.csv')
+  await page.getByRole('checkbox', { name: /I reviewed/ }).check()
+  await confirmation.click()
+  await expect(page.getByRole('heading', { name: 'Dataset activated' })).toBeVisible()
+  await page.reload()
+  await page.getByRole('button', { name: /Active version · v1/ }).click()
+  await expect(page.getByRole('heading', { name: 'Validation and quality report' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Edit mapping' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Remap as new version' }).click()
+  await expect(page.getByRole('combobox', { name: 'Units sold Required' })).toHaveValue('volume')
+  await expect(page.getByText(/balance \(65% name match\)/)).toBeVisible()
+  await page.getByRole('combobox', { name: /Inventory Optional/ }).selectOption('balance')
+  await page.getByRole('button', { name: 'Validate and profile' }).click()
+  await expect(page.getByText('On-hand stock mapped to balance.')).toBeVisible()
+  await page.getByRole('button', { name: 'Review activation' }).click()
+  await page.getByRole('checkbox', { name: /I reviewed/ }).check()
+  await confirmation.click()
+  await expect(page.getByRole('heading', { name: 'Dataset activated' })).toBeVisible()
+  await page.goto('/inventory-risk')
+  const inventory = page.getByRole('region', { name: 'Inventory risk data' })
+  await expect(inventory.getByRole('row').filter({ hasText: 'a1' }).getByText('Observed', { exact: true })).toBeVisible()
+})
+
+
+
+test('accepts a dropped CSV and activates a clean report without acknowledgement', async ({ page }) => {
+  await page.goto('/data-center')
+  const payload = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File(['date,sku,units_sold\n2025-01-01,SKU1,6\n2025-01-02,SKU2,8\n'], 'clean.csv', { type: 'text/csv' }))
+    return transfer
+  })
+  const dropzone = page.getByRole('heading', { name: 'Drag and drop your CSV here' }).locator('..')
+  await dropzone.dispatchEvent('dragover', { dataTransfer: payload })
+  await dropzone.dispatchEvent('drop', { dataTransfer: payload })
+  await payload.dispose()
+  await expect(page.getByRole('heading', { name: 'CSV preview' })).toBeVisible()
+  await page.getByRole('button', { name: 'Validate and profile' }).click()
+  await expect(page.getByText('No findings for the checks run.')).toBeVisible()
+  await page.getByRole('button', { name: 'Review activation' }).click()
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Confirm and activate' }).click()
+  await expect(page.getByRole('heading', { name: 'Dataset activated' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Active version.*clean\.csv/ })).toBeVisible()
+  await page.goto('/inventory-risk')
+  await expect(page.getByText(/active CSV has no mapped or recognized on-hand stock column/)).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Inventory risk data' }).getByText('Unavailable', { exact: true })).toHaveCount(2)
+})
+
+
+test('Demand Analytics uses the activated CSV and drills through category, store, and product', async ({ page, request }) => {
+  const csv = [
+    'date,sku,units_sold,store,category,price',
+    '2025-01-01,P1,2,North,Food,5',
+    '2025-01-03,P1,4,South,Food,',
+    '2025-01-04,P2,6,North,Food,2',
+    '2025-01-05,X,10,South,Drinks,3',
+    '2025-01-09,Y,30,North,Drinks,1',
+  ].join('\n')
+  const upload = await request.post('/api/datasets', {
+    data: csv, headers: { 'Content-Type': 'text/csv', 'X-Filename': 'analytics-sales.csv' },
+  })
+  expect(upload.status()).toBe(201)
+  const draft = await upload.json()
+  const validation = await request.post(`/api/datasets/${draft.id}/validate`, { data: { mapping: draft.preview.suggested_mapping } })
+  expect(validation.ok()).toBeTruthy()
+  const reviewed = await validation.json()
+  const activation = await request.post(`/api/datasets/${draft.id}/activate`, {
+    data: { report_id: reviewed.report_id, acknowledge_issues: true },
+  })
+  expect(activation.ok()).toBeTruthy()
+
+  await page.setViewportSize({ width: 390, height: 840 })
+  await page.goto('/demand-analytics')
+  await expect(page.getByText('analytics-sales.csv', { exact: true })).toBeVisible()
+  const metric = (label: string) => page.getByRole('article').filter({ has: page.getByRole('heading', { name: label, exact: true }) })
+  await expect(metric('Units sold')).toContainText('52')
+  await expect(metric('Recorded revenue')).toContainText('82.00')
+  await expect(metric('Recorded revenue')).toContainText('4 of 5 records priced')
+  await expect(page.getByRole('heading', { name: 'Demand variability' })).toBeVisible()
+  await expect(page.getByText('Seasonality evidence is limited')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+
+  await page.getByRole('region', { name: 'Category comparison data' }).getByRole('button', { name: 'Food' }).click()
+  await expect(metric('Units sold')).toContainText('12')
+  await page.getByRole('region', { name: 'Store comparison data' }).getByRole('button', { name: 'North' }).click()
+  await expect(metric('Units sold').locator('strong')).toHaveText('8')
+  await page.getByRole('button', { name: 'Product All products' }).click()
+  await page.getByRole('textbox', { name: 'Search product options' }).fill('p1')
+  await page.getByRole('group', { name: 'Product options' }).getByRole('button', { name: 'P1', exact: true }).click()
+  await expect(metric('Units sold').locator('strong')).toHaveText('2')
+  await expect(page.getByRole('region', { name: 'Top-performing products data' }).getByRole('button', { name: 'P2' })).toHaveCount(0)
+
+  await page.getByLabel('Start date').fill('2025-01-03')
+  await page.getByRole('button', { name: 'Apply dates' }).click()
+  await expect(page.getByRole('heading', { name: 'No sales records match' })).toBeVisible()
+  await page.getByRole('button', { name: 'Clear selection' }).click()
+  await expect(metric('Units sold').locator('strong')).toHaveText('52')
+  await page.getByRole('combobox', { name: 'Trend interval' }).selectOption('week')
+  await page.getByText('Inspect trend data', { exact: true }).click()
+  const week = page.getByRole('row', { name: /2025-01-01 to 2025-01-05/ })
+  await expect(week).toContainText('22')
+  await week.getByRole('button', { name: 'Inspect records from 2025-01-01' }).click()
+  const records = page.getByRole('region', { name: 'Source records table' })
+  await expect(records.getByRole('row')).toHaveCount(5)
+  await expect(records.getByText('2025-01-09')).toHaveCount(0)
+})
+
+
+
+
+test('Statistical Intelligence Lab reports a reproducible promotion comparison from uploaded sales', async ({ page, request }) => {
+  const rows = ['date,sku,units,store,category,price,promo']
+  for (let i = 0; i < 8; i++) {
+    rows.push(`2025-01-03,P${i},2,S${i},Food,5,no`, `2025-01-04,P${i},5,S${i},Food,4,yes`)
+  }
+  const upload = await request.post('/api/datasets', { data: rows.join('\n'),
+    headers: { 'Content-Type': 'text/csv', 'X-Filename': 'promotion-study.csv' } })
+  expect(upload.status()).toBe(201)
+  const draft = await upload.json()
+  const review = await request.post(`/api/datasets/${draft.id}/validate`, { data: { mapping: draft.preview.suggested_mapping } })
+  expect(review.ok()).toBeTruthy()
+  const report = await review.json()
+  const activation = await request.post(`/api/datasets/${draft.id}/activate`, {
+    data: { report_id: report.report_id, acknowledge_issues: true },
+  })
+  expect(activation.ok()).toBeTruthy()
+  await page.setViewportSize({ width: 390, height: 840 })
+  await page.goto('/statistical-lab')
+  const promotion = page.getByRole('region', { name: 'Promotion vs. non-promotion' })
+  await expect(promotion.getByText('Exact paired sign test', { exact: true })).toBeVisible()
+  await expect(promotion.getByText('0.0078', { exact: true })).toBeVisible()
+  await expect(promotion.getByText(/95% CI/)).toBeVisible()
+  await expect(promotion.getByText('100%', { exact: true })).toBeVisible()
+  await promotion.getByText('Data, method, assumptions, and limitations').click()
+  await expect(promotion.getByText(/does not establish a causal effect/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Correlation analysis' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await page.getByLabel('Start date').fill('2025-01-04')
+  await page.getByRole('button', { name: 'Apply dates' }).click()
+  await expect(promotion.getByText('Descriptive', { exact: true })).toBeVisible()
+})
+
+
+
+test('Feature Engineering Studio separates labels and keeps a fixed future cutoff', async ({ page, request }) => {
+  const csv = [
+    'date,sku,store,units,price,discount,promo,category',
+    '2025-01-01,A,N,10,5,0.15,no,Food',
+    '2025-01-02,A,N,20,6,0.2,yes,Food',
+    '2025-01-03,A,N,900,99,0.9,no,Drinks',
+  ].join('\n')
+  const uploaded = await request.post('/api/datasets', { data: csv,
+    headers: { 'Content-Type': 'text/csv', 'X-Filename': 'features.csv' } })
+  expect(uploaded.status()).toBe(201)
+  const draft = await uploaded.json()
+  const validated = await request.post(`/api/datasets/${draft.id}/validate`, { data: { mapping: draft.preview.suggested_mapping } })
+  expect(validated.ok()).toBeTruthy()
+  const review = await validated.json()
+  const activated = await request.post(`/api/datasets/${draft.id}/activate`, {
+    data: { report_id: review.report_id, acknowledge_issues: true },
+  })
+  expect(activated.ok()).toBeTruthy()
+
+  await page.setViewportSize({ width: 390, height: 840 })
+  await page.goto('/feature-studio')
+  await expect(page.getByText('features.csv', { exact: true })).toBeVisible()
+  const table = page.getByRole('region', { name: 'Engineered feature data' })
+  const third = table.getByRole('row').filter({ has: page.getByRole('rowheader', { name: '2025-01-03', exact: true }) })
+  await expect(third.getByRole('cell', { name: '20', exact: true })).toBeVisible()
+  await expect(third.getByRole('cell', { name: '900', exact: true })).toBeVisible()
+  const coverage = page.getByRole('region', { name: 'Feature availability data' })
+  await expect(coverage.getByRole('row').filter({ hasText: 'lag_1' }).filter({ hasText: '66.7%' })).toHaveCount(1)
+
+  await page.getByRole('button', { name: 'Future preview', exact: true }).click()
+  await page.getByLabel('As-of date').fill('2025-01-02')
+  await page.getByLabel('Horizon (days)').fill('2')
+  await page.getByLabel('Product ID', { exact: true }).fill('A')
+  await page.getByLabel('Store ID', { exact: true }).fill('N')
+  await page.getByRole('button', { name: 'Generate features' }).click()
+  await expect(table.getByRole('columnheader', { name: 'Observed target' })).toHaveCount(0)
+  await expect(third.getByRole('cell', { name: '20', exact: true })).toBeVisible()
+  const fourth = table.getByRole('row').filter({ has: page.getByRole('rowheader', { name: '2025-01-04', exact: true }) })
+  await expect(fourth.getByRole('cell', { name: '900', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Business context' }).click()
+  await expect(fourth.getByRole('cell', { name: '0.2', exact: true })).toBeVisible()
+  await expect(fourth.getByRole('cell', { name: 'Drinks', exact: true })).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+
+test('Saved models drive forecasts, risk, and a budget-checked purchase plan', async ({ page, request }) => {
+  const csv = ['date,sku,units,store,category,Closing Stock']
+  for (let i = 0; i < 35; i++) {
+    const day = new Date(Date.UTC(2025, 0, i + 1)).toISOString().slice(0, 10)
+    csv.push(`${day},SKU-01,${10 + i % 7},North,Food,40`)
+  }
+  csv.push('2025-01-01,SKU-02,2,North,Drinks,')
+  const uploaded = await request.post('/api/datasets', { data: csv.join('\n'),
+    headers: { 'Content-Type': 'text/csv', 'X-Filename': 'forecast-training.csv' } })
+  expect(uploaded.status()).toBe(201)
+  const draft = await uploaded.json()
+  const validated = await request.post(`/api/datasets/${draft.id}/validate`, { data: { mapping: draft.preview.suggested_mapping } })
+  expect(validated.ok()).toBeTruthy()
+  const review = await validated.json()
+  const activated = await request.post(`/api/datasets/${draft.id}/activate`, {
+    data: { report_id: review.report_id, acknowledge_issues: true },
+  })
+  expect(activated.ok()).toBeTruthy()
+
+  await page.setViewportSize({ width: 390, height: 840 })
+  await page.goto('/model-lab')
+  await expect(page.getByText('forecast-training.csv', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Store All stores' }).click()
+  await page.getByRole('group', { name: 'Store options' }).getByRole('button', { name: 'North', exact: true }).click()
+  await page.getByRole('button', { name: 'Product All products' }).click()
+  await page.getByRole('group', { name: 'Product options' }).getByRole('button', { name: 'SKU-01', exact: true }).click()
+  await page.getByRole('button', { name: 'Train models' }).click()
+  const leaderboard = page.getByRole('region', { name: 'Model metrics' })
+  const seasonal = leaderboard.getByRole('row').filter({ hasText: 'Seasonal naive' })
+  await expect(seasonal.getByText('Validation leader')).toBeVisible({ timeout: 15000 })
+  await expect(leaderboard.getByRole('row').filter({ hasText: 'Random forest' }).getByText('Ineligible')).toBeVisible()
+  await page.getByRole('group', { name: 'Metrics window' }).getByRole('button', { name: 'Holdout test' }).click()
+  await expect(page.getByText('2025-01-29 to 2025-02-04 · 7 shared observed dates')).toBeVisible()
+  await seasonal.getByRole('button', { name: 'Select Seasonal naive' }).click()
+  const forecast = page.getByRole('region', { name: 'Selected model forecast' })
+  await expect(forecast.getByText(/10 units · 2025-02-05/)).toBeVisible()
+  await page.getByText('Inspect backtest observations').click()
+  await expect(page.getByRole('region', { name: 'Backtest observations' }).getByRole('row')).toHaveCount(8)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await page.reload()
+  await page.getByRole('button', { name: 'Open run' }).click()
+  await expect(forecast.getByText(/10 units · 2025-02-05/)).toBeVisible()
+
+  await page.goto('/forecast-studio')
+  await page.getByRole('button', { name: 'Category All categories' }).click()
+  await page.getByRole('group', { name: 'Category options' }).getByRole('button', { name: 'Food', exact: true }).click()
+  await page.getByRole('button', { name: 'Store All stores' }).click()
+  await page.getByRole('group', { name: 'Store options' }).getByRole('button', { name: 'North', exact: true }).click()
+  await page.getByRole('button', { name: 'Product All products' }).click()
+  await page.getByRole('group', { name: 'Product options' }).getByRole('button', { name: 'SKU-01', exact: true }).click()
+  const generate = page.getByRole('button', { name: 'Generate forecast' })
+  await expect(generate).toBeEnabled()
+  await page.getByRole('combobox', { name: 'Forecast horizon' }).selectOption('14')
+  await generate.click()
+  const daily = page.getByRole('region', { name: 'Daily forecast data' })
+  await expect(daily.getByRole('row')).toHaveCount(15)
+  const total = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Total predicted demand' }) })
+  await expect(total).toContainText('182')
+  await page.getByRole('button', { name: 'Save forecast for planning' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Saved for Inventory Risk and Replenishment' })).toBeVisible()
+  await daily.getByRole('button', { name: 'Inspect forecast for 2025-02-12' }).click()
+  await expect(daily.getByText('predicted', { exact: true })).toHaveCount(2)
+  const csvDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download CSV' }).click()
+  const csvPath = await (await csvDownload).path()
+  const exported = await readFile(csvPath, 'utf8')
+  expect(exported).toContain('2025-02-05,1,10,,')
+  expect(exported.trim().split('\n')).toHaveLength(15)
+
+  const svgDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export SVG' }).click()
+  const svgPath = await (await svgDownload).path()
+  const svg = await readFile(svgPath, 'utf8')
+  expect(svg).toContain('StockWise demand forecast')
+  expect(await page.evaluate(value => new DOMParser().parseFromString(value, 'image/svg+xml').documentElement.localName, svg)).toBe('svg')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+
+  const modelPicker = page.getByRole('combobox', { name: 'Saved model' })
+  const naiveOption = await modelPicker.getByRole('option', { name: /^Naive ·/ }).getAttribute('value')
+  await modelPicker.selectOption(naiveOption!)
+  await expect(total).toHaveCount(0)
+  await generate.click()
+  await expect(total).toContainText('224')
+
+  await page.getByRole('button', { name: 'Category Food' }).click()
+  await page.getByRole('group', { name: 'Category options' }).getByRole('button', { name: 'Drinks', exact: true }).click()
+  await expect(total).toHaveCount(0)
+  await page.getByRole('button', { name: 'Product All products' }).click()
+  await page.getByRole('group', { name: 'Product options' }).getByRole('button', { name: 'SKU-02', exact: true }).click()
+  await expect(page.getByText(/This series has 1 observed day/)).toBeVisible()
+  await expect(generate).toBeDisabled()
+
+
+  await page.goto('/inventory-risk')
+  const riskData = page.getByRole('region', { name: 'Inventory risk data' })
+  const stocked = riskData.getByRole('row').filter({ has: page.getByRole('button', { name: 'SKU-01', exact: true }) })
+  await expect(stocked.getByText('Observed', { exact: true })).toBeVisible()
+  await expect(stocked.getByText('Critical', { exact: true })).toBeVisible()
+  await expect(stocked.getByText('2025-02-08', { exact: true })).toBeVisible()
+  await expect(riskData.getByRole('row').filter({ hasText: 'SKU-02' }).getByText('Stock unavailable')).toBeVisible()
+  await page.getByLabel('Stock source').selectOption('observed')
+  await expect(riskData.getByRole('row').filter({ hasText: 'SKU-02' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Days of supply' }).click()
+  await expect(page.getByRole('columnheader', { name: /Days of supply/ })).toHaveAttribute('aria-sort', 'ascending')
+  await stocked.getByRole('button', { name: 'SKU-01' }).click()
+  await expect(riskData.getByText('Lead-time demand', { exact: true })).toBeVisible()
+  await expect(riskData.getByText(/Forecast Studio planning forecast/)).toBeVisible()
+  const riskDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export CSV' }).click()
+  const riskPath = await (await riskDownload).path()
+  const risks = await readFile(riskPath, 'utf8')
+  expect(risks).toContain('"SKU-01","North",40,"observed"')
+  expect(risks).not.toContain('SKU-02')
+
+  await page.getByLabel('Supplier lead time (days)').fill('2')
+  await page.getByRole('button', { name: 'Assess risk' }).click()
+  await expect(stocked.getByText('Buffer unavailable')).toBeVisible()
+  await page.getByLabel('Search results').fill('SKU-02')
+  await expect(stocked).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+
+
+  await page.goto('/insights')
+  await page.getByRole('button', { name: 'Store All stores' }).click()
+  await page.getByRole('group', { name: 'Store options' }).getByRole('button', { name: 'North', exact: true }).click()
+  await page.getByRole('button', { name: 'Product All products' }).click()
+  await page.getByRole('group', { name: 'Product options' }).getByRole('button', { name: 'SKU-01', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Projected stockout risk' })).toBeVisible()
+
+  await page.goto('/replenishment')
+  await page.getByLabel('Supplier lead days').fill('7')
+  await page.getByLabel('Review period (days)').fill('7')
+  await page.getByLabel('Budget (optional)').fill('150')
+  await page.getByRole('button', { name: 'Calculate purchase plan' }).click()
+  const purchase = page.getByRole('region', { name: 'Purchase plan data' })
+  const purchaseRow = purchase.getByRole('row').filter({ has: page.getByRole('button', { name: 'SKU-01', exact: true }) })
+  await expect(purchaseRow.getByText('Needs input', { exact: true })).toBeVisible()
+  await expect(purchaseRow.getByRole('cell', { name: '40 observed', exact: true })).toBeVisible()
+  await page.reload()
+  await page.getByLabel('Supplier lead days').fill('7')
+  await page.getByLabel('Review period (days)').fill('7')
+  await page.getByLabel('Budget (optional)').fill('150')
+  await page.getByRole('button', { name: 'Calculate purchase plan' }).click()
+  await expect(purchaseRow.getByRole('cell', { name: '40 observed', exact: true })).toBeVisible()
+  await purchaseRow.getByRole('button', { name: 'SKU-01' }).click()
+  await page.getByLabel('Manual safety stock').fill('5')
+  await page.getByLabel('Quoted unit cost').fill('2')
+  await page.getByLabel('Pack size').fill('10')
+  await page.getByRole('button', { name: 'Apply plan changes' }).click()
+  await expect(purchaseRow.getByText('Expedite review', { exact: true })).toBeVisible()
+  await expect(purchaseRow.getByText('Outside budget plan', { exact: true })).toBeVisible()
+  const quantity = page.getByLabel('Order quantity for SKU-01 at North')
+  await expect(quantity).toHaveAttribute('placeholder', '0')
+  await quantity.fill('90')
+  await page.getByRole('button', { name: 'Apply plan changes' }).click()
+  await expect(page.getByText(/Manual quantities exceed the budget/)).toBeVisible()
+  const exportPlan = page.getByRole('button', { name: 'Export purchase plan' })
+  await expect(exportPlan).toBeDisabled()
+  await quantity.fill('70')
+  await page.getByRole('button', { name: 'Apply plan changes' }).click()
+  await expect(purchaseRow.getByText('140.00', { exact: true })).toBeVisible()
+  await expect(exportPlan).toBeEnabled()
+  const purchaseDownload = page.waitForEvent('download')
+  await exportPlan.click()
+  const purchasePath = await (await purchaseDownload).path()
+  const orderCsv = await readFile(purchasePath, 'utf8')
+  expect(orderCsv).toContain('"SKU-01","North",40,"observed"')
+  expect(orderCsv).toContain(',100,70,70,2,"configured",140,')
+  expect(orderCsv).not.toContain('SKU-02')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+
+  const seriesScope = page.getByRole('textbox', { name: 'Series scope' })
+  await seriesScope.fill('  sku-01  |  NORTH  ')
+  await expect(purchase).toHaveCount(0)
+  await page.getByRole('button', { name: 'Calculate purchase plan' }).click()
+  await expect(purchase.getByRole('row')).toHaveCount(2)
+  await expect(purchaseRow.getByRole('cell', { name: '40 observed' })).toBeVisible()
+  await expect(quantity).toHaveValue('')
+  await expect(exportPlan).toBeDisabled()
+  await seriesScope.fill('SKU-01 SOUTH')
+  await page.getByRole('button', { name: 'Calculate purchase plan' }).click()
+  await expect(page.getByRole('heading', { name: 'No series match the current scope.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Known order cost' })).toHaveCount(0)
+})
+
+
+
+
+
+
+
+test('Insights ties business findings and signed model contributions to an uploaded series', async ({ page, request }) => {
+  const csv = ['date,sku,units,store']
+  for (let i = 0; i < 56; i++) {
+    const day = new Date(Date.UTC(2025, 0, i + 1)).toISOString().slice(0, 10)
+    csv.push(`${day},INS-01,${i < 28 ? 4 : 8},North`)
+  }
+  const uploaded = await request.post('/api/datasets', { data: csv.join('\n'),
+    headers: { 'Content-Type': 'text/csv', 'X-Filename': 'insight-series.csv' } })
+  expect(uploaded.status()).toBe(201)
+  const draft = await uploaded.json()
+  const validated = await request.post(`/api/datasets/${draft.id}/validate`, { data: { mapping: draft.preview.suggested_mapping } })
+  expect(validated.ok()).toBeTruthy()
+  const reviewed = await validated.json()
+  const activated = await request.post(`/api/datasets/${draft.id}/activate`, {
+    data: { report_id: reviewed.report_id, acknowledge_issues: true },
+  })
+  expect(activated.ok()).toBeTruthy()
+  const training = await request.post('/api/models/runs', {
+    data: { version: draft.version, product: 'INS-01', store: 'North' },
+  })
+  expect(training.status()).toBe(202)
+  const run = await training.json()
+  await expect.poll(async () => (await (await request.get(`/api/models/runs/${run.id}`)).json()).status).toBe('completed')
+
+  await page.setViewportSize({ width: 390, height: 840 })
+  await page.goto('/insights')
+  const business = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Increasing demand' }) })
+  await expect(business.getByText('Observed daily units rose by 100.0% versus the previous 28-calendar-day window.')).toBeVisible()
+  await business.getByText('Evidence, rule, and limitations').click()
+  await expect(business.getByText('Previous units per day')).toBeVisible()
+  await expect(business.getByText(/No cause is established/)).toBeVisible()
+
+  await page.getByRole('button', { name: 'Store All stores' }).click()
+  await page.getByRole('group', { name: 'Store options' }).getByRole('button', { name: 'North', exact: true }).click()
+  await page.getByRole('button', { name: 'Product All products' }).click()
+  await page.getByRole('group', { name: 'Product options' }).getByRole('button', { name: 'INS-01', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Model to explain' }).selectOption(run.id + ':ridge')
+  const local = page.getByRole('region', { name: 'Next-day prediction explained' })
+  await expect(local.getByText('Linear contribution', { exact: true })).toBeVisible()
+  await expect(local.getByText(/Target 2025-02-26 · Cutoff 2025-02-25/)).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Local feature contributions' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Global feature importance data' })).toBeVisible()
+  await page.getByText('Inspect holdout data').click()
+  await expect(page.getByRole('region', { name: 'Holdout evidence' }).getByRole('row')).toHaveCount(12)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+
+  await page.getByRole('combobox', { name: 'Model to explain' }).selectOption(run.id + ':naive')
+  await expect(local.getByText('Deterministic baseline', { exact: true })).toBeVisible()
+  await expect(page.getByText(/no learned feature ranking/)).toBeVisible()
+})
+
+
+
+test('Scenario Planner compares assumptions and preserves named snapshots across reloads', async ({ page, request }) => {
+  const rows = ['date,sku,store,units,inventory,price']
+  for (let day = 0; day < 35; day++) {
+    rows.push(`${new Date(Date.UTC(2025, 0, day + 1)).toISOString().slice(0, 10)},SCN-01,North,${10 + day % 7},40,6`)
+  }
+  const upload = await request.post('/api/datasets', { data: rows.join('\n'),
+    headers: { 'Content-Type': 'text/csv', 'X-Filename': 'scenario-evidence.csv' } })
+  expect(upload.status()).toBe(201)
+  const draft = await upload.json()
+  const validation = await request.post(`/api/datasets/${draft.id}/validate`, { data: { mapping: draft.preview.suggested_mapping } })
+  expect(validation.ok()).toBeTruthy()
+  const reviewed = await validation.json()
+  const activation = await request.post(`/api/datasets/${draft.id}/activate`, {
+    data: { report_id: reviewed.report_id, acknowledge_issues: true },
+  })
+  expect(activation.ok()).toBeTruthy()
+  const training = await request.post('/api/models/runs', { data: { version: draft.version, product: 'SCN-01', store: 'North' } })
+  expect(training.status()).toBe(202)
+  const run = await training.json()
+  await expect.poll(async () => (await (await request.get(`/api/models/runs/${run.id}`)).json()).status).toBe('completed')
+
+  await page.setViewportSize({ width: 390, height: 840 })
+  await page.goto('/scenario-planner')
+  await page.getByLabel('Baseline lead days').fill('7')
+  await page.getByLabel('Baseline review days').fill('7')
+  await page.getByLabel('Baseline safety stock policy').selectOption('manual')
+  await page.getByLabel('Baseline manual safety units').fill('5')
+  await page.getByRole('button', { name: 'Copy baseline policy to modified' }).click()
+  await page.getByLabel('Quoted unit cost (optional)').fill('2')
+  await page.getByLabel('Estimate revenue using observed selling prices').check()
+  await page.getByLabel('Demand adjustment (%)').fill('20')
+  await page.getByLabel('Selling-price discount (%)').fill('10')
+  await page.getByRole('button', { name: 'Run comparison' }).click()
+
+  const current = page.getByRole('region', { name: 'Baseline versus modified' })
+  const demandRow = current.getByRole('row', { name: /Forecast demand/ })
+  await expect(demandRow.getByRole('cell', { name: '385', exact: true })).toBeVisible()
+  await expect(demandRow.getByRole('cell', { name: '+77', exact: true })).toBeVisible()
+  await page.getByLabel('Scenario name').fill('Demand lift')
+  await page.getByRole('button', { name: 'Save scenario' }).click()
+  await expect(page.getByRole('button', { name: 'Open Demand lift' })).toBeVisible()
+  await page.getByLabel('Demand adjustment (%)').fill('-10')
+  await page.getByLabel('Modified budget').fill('0')
+  await page.getByRole('button', { name: 'Run comparison' }).click()
+  await expect(page.getByRole('row', { name: /Planned order/ }).getByRole('cell', { name: '-96' })).toBeVisible()
+  await page.getByLabel('Scenario name').fill('Budget freeze')
+  await page.getByRole('button', { name: 'Save scenario' }).click()
+  await expect(page.getByRole('button', { name: 'Open Budget freeze' })).toBeVisible()
+
+  await page.reload()
+  await page.getByRole('button', { name: 'Open Demand lift' }).click()
+  await expect(page.getByRole('heading', { name: 'Demand lift', exact: true })).toBeVisible()
+  const saved = page.getByRole('region', { name: 'Saved scenarios' })
+  await saved.getByLabel('Saved comparison baseline').selectOption({ label: `Demand lift · v${draft.version}` })
+  await saved.getByLabel('Saved comparison modified').selectOption({ label: `Budget freeze · v${draft.version}` })
+  await saved.getByRole('button', { name: 'Compare saved' }).click()
+  await expect(saved.getByRole('heading', { name: 'Saved scenario comparison' })).toBeVisible()
+  await expect(saved.getByRole('row', { name: /Forecast demand/ }).getByRole('cell', { name: '-115.5' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+test('reviews, activates, replaces and resets separate inventory without changing sales', async ({ page, request }) => {
+  const response = await request.post('/api/datasets', {
+    data: 'date,sku,store,units\n2025-02-04,Apples,North,4\n2025-02-04,Tea,South,6\n',
+    headers: { 'Content-Type': 'text/csv', 'X-Filename': 'inventory-workflow-sales.csv' },
+  })
+  expect(response.ok()).toBeTruthy()
+  const sales = await response.json()
+  const checked = await request.post(`/api/datasets/${sales.id}/validate`, { data: { mapping: sales.preview.suggested_mapping } })
+  const report = await checked.json()
+  expect((await request.post(`/api/datasets/${sales.id}/activate`, {
+    data: { report_id: report.report_id, acknowledge_issues: true },
+  })).ok()).toBeTruthy()
+
+  await page.goto('/data-center#inventory-snapshots')
+  const workspace = page.getByRole('region', { name: 'Inventory snapshots' })
+  await workspace.getByLabel('Inventory CSV', { exact: true }).setInputFiles({
+    name: 'counts.csv', mimeType: 'text/csv', buffer: Buffer.from('sku,store,shelf_count,inventory_date\nApples,North,42,2025-02-04\n'),
+  })
+  await expect(workspace.getByRole('region', { name: 'Inventory CSV preview' })).toBeVisible()
+  await expect(workspace.getByLabel('Inventory Product ID')).toHaveValue('sku')
+  await workspace.getByLabel('Inventory On-hand stock').selectOption('shelf_count')
+  await workspace.getByRole('button', { name: 'Validate and save inventory draft' }).click()
+  await expect(workspace.getByRole('region', { name: 'Validated inventory preview' }).getByText('42')).toBeVisible()
+  expect((await (await request.get('/api/inventory-snapshots')).json()).active).toBeNull()
+  await workspace.getByRole('button', { name: 'Activate inventory', exact: true }).click()
+  const confirm = workspace.getByRole('button', { name: 'Confirm inventory change' })
+  await confirm.click()
+  await expect(workspace.getByRole('status').filter({ hasText: 'Inventory snapshot activated.' })).toBeVisible()
+  await page.goto('/inventory-risk')
+  await expect(page.getByText('Uploaded inventory', { exact: true })).toBeVisible()
+  const apples = page.getByRole('region', { name: 'Inventory risk data' }).getByRole('row').filter({ hasText: 'Apples' })
+  await expect(apples.getByRole('cell', { name: '42 Observed' })).toBeVisible()
+
+  await page.goto('/data-center#inventory-snapshots')
+  await workspace.getByLabel('Inventory input method').selectOption('manual')
+  await workspace.getByLabel('Inventory product and store').selectOption({ label: 'Apples · North' })
+  await workspace.getByRole('button', { name: 'Add inventory row' }).click()
+  await workspace.getByLabel('On-hand units', { exact: true }).fill('18')
+  await workspace.getByRole('button', { name: 'Validate and save inventory draft' }).click()
+  await expect(workspace.getByRole('heading', { name: 'Inventory review · Manually entered inventory' })).toBeVisible()
+  await workspace.getByRole('button', { name: 'Replace active inventory' }).click()
+  await confirm.click()
+  await expect(workspace.getByRole('status').filter({ hasText: 'Inventory snapshot activated.' })).toBeVisible()
+  await page.goto('/replenishment')
+  await page.getByLabel('Supplier lead days').fill('7')
+  await page.getByLabel('Review period (days)').fill('7')
+  await page.getByRole('button', { name: 'Calculate purchase plan' }).click()
+  await expect(page.getByRole('region', { name: 'Purchase plan data' }).getByRole('cell', { name: '18 observed' })).toBeVisible()
+
+  await page.goto('/data-center#inventory-snapshots')
+  await workspace.getByLabel('Inventory input method').selectOption('simulated')
+  await workspace.getByRole('button', { name: 'Generate demo draft' }).click()
+  await expect(workspace.getByRole('heading', { name: 'Inventory review · DEMO/SIMULATED inventory' })).toBeVisible()
+  await workspace.getByRole('button', { name: 'Replace active inventory' }).click()
+  await confirm.click()
+  await expect(workspace.getByRole('status').filter({ hasText: 'Inventory snapshot activated.' })).toBeVisible()
+  await page.goto('/inventory-risk')
+  await expect(page.getByText(/Synthetic stock for demonstration only/)).toBeVisible()
+  await page.reload()
+  await expect(apples.getByText('DEMO/SIMULATED', { exact: true })).toBeVisible()
+  await page.goto('/data-center#inventory-snapshots')
+  await workspace.getByRole('button', { name: 'Reset active inventory' }).click()
+  await confirm.click()
+  await expect(workspace.getByRole('status').filter({ hasText: 'Inventory reset.' })).toBeVisible()
+  expect((await (await request.get('/api/datasets')).json()).active.id).toBe(sales.id)
+})

@@ -1,0 +1,137 @@
+from datetime import date
+import logging
+from pathlib import Path
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Response
+from pydantic import Field
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+
+from .business_insights import business_report, risk_finding
+from .db import ModelRun
+from .demand import Filters
+from .demand_api import get_active, load_index
+from .explainability import explain
+from .feature_api import feature_index
+from .features import HolidayCalendar
+from .forecast_studio_api import SeriesRequest, model_metadata, usable_models
+from .forecasting import day_string, feature_matrix
+from .inventory_risk import HORIZON, evaluate
+from .model_api import load_artifact
+from .supply import forecast_evidence, models_for, supply_context
+
+logger = logging.getLogger(__name__)
+REFERENCE_ROWS = 90
+
+
+class InsightRequest(SeriesRequest):
+    product: str | None = Field(None, min_length=1, max_length=4096)
+    lookback: Literal[90, 180, 365] = 90
+
+
+class ExplanationRequest(SeriesRequest):
+    run_id: UUID
+    model: str = Field(max_length=30)
+
+
+def insights_router(engine: Engine, processed: Path, artifacts: Path) -> APIRouter:
+    router = APIRouter(prefix="/api/insights", tags=["Insights"])
+
+    @router.get("")
+    def catalog(response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        dataset = get_active(engine)
+        if dataset is None:
+            return {"dataset": None}
+        mapping = dataset.mapping or {}
+        return {"dataset": {"version": dataset.version, "filename": dataset.filename,
+                            "store_mapped": "store_id" in mapping, "category_mapped": "category" in mapping}}
+
+    @router.post("")
+    def report(body: InsightRequest, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        dataset = get_active(engine, body.version)
+        sales = load_index(dataset, processed)
+        end = sales.dates[-1]
+        start = date.fromordinal(max(sales.dates[0].toordinal(), end.toordinal() - body.lookback + 1))
+        result = business_report(sales, Filters(start=start, end=end, product=body.product, store=body.store,
+                                                category=body.category), end, dataset.mapping or {})
+        if body.product and (body.store or "store_id" not in (dataset.mapping or {})) and result["summary"]["records"]:
+            ctx = supply_context(dataset, processed)
+            key = body.product, body.store
+            stock = ctx.stock(key, False)
+            if stock["provenance"] == "observed":
+                with Session(engine) as session:
+                    selection = models_for(session, dataset.version, [key]).get(key)
+                forecasts, errors, model, _ = forecast_evidence(ctx, key, selection, artifacts, HORIZON)
+                if model and forecasts:
+                    risk = risk_finding(evaluate(stock, forecasts, errors, ctx.as_of, 7, .95), day_string(ctx.as_of), model)
+                    if risk:
+                        result["findings"].append(risk)
+        return {**result, "start": start, "end": end}
+
+    @router.post("/model")
+    def prediction(body: ExplanationRequest, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        dataset = get_active(engine, body.version)
+        sales = load_index(dataset, processed)
+        store_mapped = "store_id" in (dataset.mapping or {})
+        if store_mapped and not body.store:
+            raise HTTPException(422, "Select the product and store of the trained series.")
+        key = body.product, body.store if store_mapped else None
+        index = feature_index(processed / f"{dataset.report_id}.jsonl")
+        if key not in index.series:
+            raise HTTPException(404, "No observations exist for the selected series.")
+        if body.category and not any(row.store == key[1] for row in sales.matching(
+                Filters(product=key[0], store=key[1], category=body.category))):
+            raise HTTPException(422, "This series has no observations in the selected category.")
+        with Session(engine) as session:
+            run = session.get(ModelRun, str(body.run_id))
+            if not run or run.dataset_version != dataset.version or (run.product, run.store) != key:
+                raise HTTPException(404, "This run is unavailable for the selected active series.")
+            model = next((item for item in usable_models(run) if item["model"] == body.model), None)
+            if model is None:
+                raise HTTPException(422, "This model has no compatible saved artifact.")
+            metadata = model_metadata(run, model)
+            calendar_config = run.result["configuration"]["holiday_calendar"]
+            holdout = model["test_points"]
+            window = run.result["windows"]["test"]
+            score = model["test"]
+            try:
+                payload = load_artifact(artifacts / run.id, run, body.model, model["artifact_version"], dataset.sha256)
+            except (OSError, ValueError, KeyError) as error:
+                logger.warning("Could not verify artifact for explanation %s", run.id, exc_info=True)
+                raise HTTPException(409, "The saved model could not be verified. Train a new run.") from error
+        calendar = (HolidayCalendar(date.fromisoformat(calendar_config["start"]), date.fromisoformat(calendar_config["end"]),
+                                    frozenset(date.fromisoformat(day) for day in calendar_config["holidays"]))
+                    if calendar_config else None)
+        series = index.series[key]
+        cutoff = series.ordered[-1]
+        if cutoff == date.max.toordinal():
+            raise HTTPException(422, "The next day is outside the supported calendar.")
+        reference_dates = series.ordered[-REFERENCE_ROWS:]
+        try:
+            result = explain(payload, feature_matrix(index, key, (cutoff + 1,), calendar),
+                             feature_matrix(index, key, reference_dates, calendar))
+        except Exception as error:
+            logger.exception("Could not explain saved artifact %s/%s", body.run_id, body.model)
+            raise HTTPException(409, "The artifact could not be explained in this runtime. Verify the model dependencies or retrain.") from error
+        recent = [series.days[day].units for day in reference_dates if day > cutoff - 28]
+        recent_mean = sum(recent) / len(recent)
+        observed = [point for point in holdout if point["forecast"] is not None]
+        largest = max(observed, key=lambda point: abs(point["forecast"] - point["actual"]), default=None)
+        if largest is not None:
+            largest = {**largest, "error": largest["forecast"] - largest["actual"]}
+        return {
+            **result, "product": key[0], "store": key[1], "model": metadata,
+            "target_date": day_string(cutoff + 1), "cutoff": day_string(cutoff),
+            "reference": {"start": day_string(reference_dates[0]), "end": day_string(reference_dates[-1]), "count": len(reference_dates)},
+            "context": {"recent_days": len(recent), "recent_mean": recent_mean,
+                        "difference": result["prediction"] - recent_mean if result["prediction"] is not None else None},
+            "holdout": {"window": window, "metrics": score, "points": holdout, "largest_error": largest, "note": model["test_note"]},
+        }
+
+    return router
+

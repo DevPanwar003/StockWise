@@ -1,0 +1,254 @@
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Database, Download, PackagePlus } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { InventorySourceNotice, inventorySourceLabel } from '../InventorySourceNotice'
+import { units, percent, amount } from '../demand-analytics/api'
+import { saveFile } from '../forecast-studio/api'
+import { csvCell } from '../csv'
+import { request, type Dataset, type Inputs, type Plan, type Row } from './api'
+import '../demand-analytics/demand.css'
+import './purchase.css'
+
+const id = (row: Row) => JSON.stringify([row.product, row.store])
+const quantity = (value: number | null) => value === null ? '—' : units(value)
+const money = (cents: number | null) => cents === null ? '—' : amount(cents / 100)
+const fields = [
+  ['unit_cost', 'Quoted unit cost', 0, 100_000, '.01'],
+  ['minimum_order', 'Minimum order', 1, 1_000_000, '1'],
+  ['pack_size', 'Pack size', 1, 1_000_000, '1'],
+  ['max_order', 'Maximum order', 0, 1_000_000, '1'],
+  ['importance', 'Business importance', 1, 5, '1'],
+  ['safety_stock', 'Manual safety stock', 0, 1_000_000, 'any'],
+  ['inbound_units', 'Confirmed inbound units', 1, 1_000_000, '1'],
+  ['inbound_day', 'Inbound arrival day', 1, 60, '1'],
+] as const satisfies readonly [keyof Inputs, string, number, number, string][]
+
+function exportPlan(plan: Plan) {
+  const columns = ['as_of', 'product', 'store', 'stock_units', 'stock_source', 'lead_days', 'review_days',
+    'target_service_level', 'lead_demand', 'review_demand', 'safety_stock', 'reorder_point', 'target_inventory',
+    'confirmed_inbound_by_receipt', 'net_requirement', 'prearrival_shortfall', 'suggested_units',
+    'order_units', 'projected_at_receipt', 'unit_cost', 'cost_source', 'order_cost', 'urgency', 'priority', 'plan_status', 'reason',
+    'forecast_origin', 'model_version', 'inventory_source', 'inbound_source']
+  const rows = plan.rows.filter(row => row.planned_units > 0).map(row => [
+    plan.dataset.as_of, row.product, row.store, row.stock.units, row.stock.provenance, plan.assumptions.lead_days,
+    plan.assumptions.review_days, plan.assumptions.service_level, row.lead_time_demand, row.review_demand, row.safety_stock, row.reorder_point,
+    row.target_inventory, row.eligible_inbound, row.needed_units, row.prearrival_shortfall, row.suggested_units, row.planned_units, row.projected_after_order,
+    row.cost.cents === null ? null : row.cost.cents / 100, row.cost.source,
+    row.planned_cost_cents === null ? null : row.planned_cost_cents / 100,
+    row.urgency, row.priority, row.plan_status, row.reason, row.forecast_model?.origin ?? null, row.forecast_model?.version ?? null,
+    inventorySourceLabel(row.stock.source_kind ?? 'embedded'), row.inbound_source ?? null,
+  ].map(csvCell).join(','))
+  saveFile([columns.join(','), ...rows].join('\r\n') + '\r\n', 'text/csv;charset=utf-8',
+    `stockwise-purchase-plan-${plan.dataset.as_of}.csv`)
+}
+
+function Explanation({ row, edits, change }: { row: Row; edits: Inputs; change: (field: keyof Inputs, value: string) => void }) {
+  return <div className="rp-detail">
+    <div><h3>Recommendation evidence</h3><p>{row.reason}</p>
+      <p>{row.stock.reason} {row.stock.source_date && `Snapshot ${row.stock.source_date} · ${row.stock.source_age_days} days old.`}</p>
+      {row.stock.source_kind && row.stock.source_kind !== 'embedded' && <p>{inventorySourceLabel(row.stock.source_kind)}</p>}
+      {!!row.stock.inbound_units && <p>Snapshot inbound · {quantity(row.stock.inbound_units)} · {row.stock.arrival_date ?? 'arrival unknown'}.
+        {' '}{row.inbound_source === 'planner' ? 'Planner input overrides this value.' : !row.inbound_source ? 'Excluded from the lead-time calculation.' : 'Included in the lead-time calculation.'}</p>}
+      <p>{row.forecast_model?.name ?? 'Saved model unavailable'} · {row.forecast_note}</p>
+      {row.forecast_model && <p>Origin {row.forecast_model.origin} · Version {row.forecast_model.version.slice(0, 12)}</p>}
+      {(!row.forecast_model || row.forecast_model.status === 'stale') && <Link className="da-text-button" to="/forecast-studio">Open Forecast Studio</Link>}
+      <p>{row.buffer_note}</p>
+      <p>Cost · {row.cost.source === 'configured' ? 'Planner-entered quote' : row.cost.source === 'selling_price_proxy'
+        ? `Selling-price proxy from ${row.cost.date}; confirm the supplier quote` : 'No supplier quote or enabled price proxy'}</p>
+    </div>
+    <dl>{([
+      ['Expected lead-time demand', row.lead_time_demand], ['Review demand', row.review_demand],
+      ['Lead-time safety stock', row.lead_safety_stock], ['Protection safety stock', row.safety_stock],
+      ['Reorder point', row.reorder_point], ['Target inventory position', row.target_inventory],
+      ['Target at receipt', row.target_at_receipt], ['Projected stock at receipt before ordering', row.projected_before_receipt],
+      ['Confirmed inbound by receipt', row.eligible_inbound], ['Net requirement before pack rounding', row.needed_units],
+      ['Projected missed units before receipt', row.prearrival_shortfall],
+      ['Projected stock after the planned order arrives', row.projected_after_order],
+    ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{quantity(value)}</dd></div>)}</dl>
+    <div className="rp-detail-full"><h3>Priority score</h3>
+      <p>{row.priority === null ? 'More stock or forecast evidence is needed to calculate priority.' :
+        `${units(row.priority_parts.lead_shortage)} lead-time shortage + ${units(row.priority_parts.time_to_depletion)} depletion timing + ${row.priority_parts.importance} business importance points.`}
+        {edits.importance === undefined || edits.importance === '' ? ' Business importance uses the neutral planning value of 3 out of 5.' : ''}
+      </p>
+      <h3>Product constraints and overrides</h3>
+      <div className="rp-item-fields">{fields.map(([field, label, min, max, step]) => <label key={field}>
+        <span>{label}</span><input type="number" min={min} max={max} step={step} value={edits[field] ?? ''}
+          placeholder="Not configured" onChange={event => change(field, event.target.value)} />
+      </label>)}</div>
+    </div>
+  </div>
+}
+
+function Results({ plan, inputs, dirty, loading, change }: {
+  plan: Plan; inputs: Record<string, Inputs>; dirty: boolean; loading: boolean
+  change: (row: Row, field: keyof Inputs, value: string) => void
+}) {
+  const [opened, setOpened] = useState<string | null>(null)
+  const summary = plan.summary
+  if (plan.limited) return <section className="panel empty"><h2>Narrow the purchase plan</h2>
+    <p>{plan.matching_series} series match. Use the series scope to plan up to {plan.max_series} at once.</p></section>
+  if (!plan.matching_series) return <section className="panel empty"><h2>No series match the current scope.</h2>
+    <p>Enter a product ID, a store ID, or both in product-then-store order. Clear Series scope to include all series.</p></section>
+  if (!summary) return null
+  const anyOrders = plan.rows.some(row => row.planned_units > 0)
+  return <div className="rp-results">
+    <div className="kpi-grid rp-kpis">
+      <article className="panel kpi"><h2>Known order cost</h2><strong className="kpi-value">{money(summary.known_cost_cents)}</strong>
+        <p className="kpi-note">{summary.unpriced_orders} unpriced order lines</p></article>
+      <article className="panel kpi"><h2>Planning budget</h2><strong className="kpi-value">{money(summary.budget_cents)}</strong>
+        <p className="kpi-note">{summary.budget_cents === null ? 'No budget applied' : summary.over_budget ? 'Edits exceed budget' : 'Single planning currency'}</p></article>
+      <article className="panel kpi"><h2>Budget optimization</h2><strong className="kpi-value">{summary.optimization === 'optimal' ? 'Optimal' : summary.optimization === 'not_solved' ? 'Unavailable' : 'Not run'}</strong>
+        <p className="kpi-note">Automatic plan before manual edits</p></article>
+    </div>
+    <section className="panel" aria-labelledby="rp-table">
+      <header className="panel-head"><div><h2 id="rp-table">Prioritized purchase plan</h2>
+        <p>{plan.assumptions.lead_days}-day lead · {plan.assumptions.review_days}-day review · {percent(plan.assumptions.service_level)} service target</p></div>
+        <button className="button rp-export" type="button" disabled={dirty || loading || !summary.export_ready || !anyOrders}
+          onClick={() => exportPlan(plan)}><Download size={15} aria-hidden /> Export purchase plan</button>
+      </header>
+      <p className="da-panel-note">The budget solver selects whole suggested orders to maximize priority-weighted units that cover the receipt target. Unpriced or unaffordable lines are excluded. Edits replace the solver quantities and are checked separately.</p>
+      {dirty && <p className="rp-alert" role="status">Apply changes to recalculate the plan and export current quantities.</p>}
+      {summary.over_budget && <p className="rp-alert" role="alert">Manual quantities exceed the budget. Reduce the quantities or revise the budget.</p>}
+      {summary.budget_cents !== null && summary.unpriced_orders > 0 && <p className="rp-alert" role="alert">Enter quotes for unpriced orders before exporting a budgeted plan.</p>}
+      {summary.edit_errors > 0 && <p className="rp-alert" role="alert">Correct invalid quantities before exporting.</p>}
+      {summary.optimization === 'not_solved' && <p className="rp-alert" role="alert">The solver could not verify an optimal plan. Narrow the scope and try again.</p>}
+      {plan.rows.length ? <div className="table-scroll da-table rp-table" role="region" aria-label="Purchase plan data" tabIndex={0}>
+        <table><thead><tr><th scope="col">Product / store</th><th scope="col">Stock</th><th scope="col">Urgency</th><th scope="col">Priority</th>
+          <th scope="col">Suggested</th><th scope="col">Plan quantity</th><th scope="col">Plan cost</th><th scope="col">Plan decision</th></tr></thead>
+          <tbody>{plan.rows.map(row => <Fragment key={id(row)}>
+            <tr><th scope="row"><button type="button" className="da-text-button" aria-expanded={id(row) === opened}
+              onClick={() => setOpened(id(row) === opened ? null : id(row))}>{row.product}</button><small>{row.store ?? '—'}</small></th>
+              <td>{quantity(row.stock.units)}<small>{row.stock.source_kind === 'simulated' ? 'DEMO/SIMULATED' : row.stock.provenance}</small></td>
+              <td><span className={`rp-urgency ${row.urgency === 'Expedite review' ? 'rp-urgent' : ''}`}>{row.urgency}</span></td>
+              <td>{quantity(row.priority)}</td><td>{quantity(row.suggested_units)}<small>Cost {money(row.estimated_suggested_cost_cents)}</small></td>
+              <td><input type="number" min={0} max={1_000_000} step={1} disabled={row.suggested_units === null && !inputs[id(row)]?.order_units}
+                aria-label={`Order quantity for ${row.product}${row.store ? ' at ' + row.store : ''}`}
+                placeholder={String(row.planned_units)} value={inputs[id(row)]?.order_units ?? ''}
+                onChange={event => change(row, 'order_units', event.target.value)} />
+                {row.edit_error && <small className="rp-invalid">{row.edit_error}</small>}</td>
+              <td>{money(row.planned_cost_cents)}</td><td>{row.plan_status}{row.suggested_units === null && <small>{row.reason}</small>}</td>
+            </tr>
+            {id(row) === opened && <tr><td colSpan={8}><Explanation row={row} edits={inputs[id(row)] ?? {}}
+              change={(field, value) => change(row, field, value)} /></td></tr>}
+          </Fragment>)}</tbody>
+        </table>
+      </div> : <p className="da-panel-note">No series match the current scope.</p>}
+      <div className="rp-apply"><button className="button rp-submit" type="submit" disabled={!dirty || loading}>Apply plan changes</button></div>
+    </section>
+  </div>
+}
+
+export default function Replenishment() {
+  const [dataset, setDataset] = useState<Dataset | null>(null)
+  const [catalogReady, setCatalogReady] = useState(false)
+  const [error, setError] = useState('')
+  const [revision, setRevision] = useState(0)
+  const [scope, setScope] = useState('')
+  const [lead, setLead] = useState('')
+  const [review, setReview] = useState('')
+  const [service, setService] = useState('95')
+  const [budget, setBudget] = useState('')
+  const [estimate, setEstimate] = useState(false)
+  const [proxy, setProxy] = useState(false)
+  const [inputs, setInputs] = useState<Record<string, Inputs>>({})
+  const [loading, setLoading] = useState(false)
+  const [plan, setPlan] = useState<Plan | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const running = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void request<{ dataset: Dataset | null }>(controller.signal).then(data => {
+      if (!controller.signal.aborted) setDataset(data.dataset)
+    }).catch((failure: Error) => { if (!controller.signal.aborted) setError(failure.message) })
+      .finally(() => { if (!controller.signal.aborted) setCatalogReady(true) })
+    return () => controller.abort()
+  }, [revision])
+  useEffect(() => () => running.current?.abort(), [])
+
+  async function calculate(event: FormEvent) {
+    event.preventDefault()
+    if (!dataset || loading) return
+    const controller = new AbortController()
+    running.current = controller
+    setLoading(true)
+    setError('')
+    try {
+      const items = Object.entries(inputs).flatMap(([key, values]) => {
+        const [product, store] = JSON.parse(key)
+        if (Boolean(values.inbound_units) !== Boolean(values.inbound_day)) {
+          throw new Error(`Enter both confirmed inbound units and the arrival day for ${product}${store ? ' at ' + store : ''}.`)
+        }
+        const entries = Object.entries(values).filter(([, value]) => value !== '')
+          .map(([field, value]) => [field, field === 'unit_cost' ? value : Number(value)])
+        return entries.length ? [{ product, store, ...Object.fromEntries(entries) }] : []
+      })
+      const result = await request<Plan>(controller.signal, {
+        version: dataset.version, scope, lead_days: Number(lead), review_days: Number(review),
+        service_level: Number((Number(service) / 100).toFixed(5)), budget: budget || null, estimate_stock: estimate,
+        use_price_proxy: proxy, items,
+      })
+      if (!controller.signal.aborted) { setPlan(result); setDirty(false) }
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Could not calculate the plan.')
+    } finally {
+      if (!controller.signal.aborted) setLoading(false)
+    }
+  }
+
+  return <div className="demand-analytics replenishment">
+    <div className="overview-head da-heading"><div><h1>Replenishment</h1><p>Build a purchase plan from dated stock, saved forecasts, and supplier constraints.</p></div>
+      {dataset && <div className="da-version"><Database size={17} aria-hidden /><div>
+        <strong>Dataset v{dataset.version} · {dataset.as_of}</strong><span title={dataset.filename}>{dataset.filename}</span></div></div>}
+    </div>
+    {!catalogReady && <p className="da-status" role="status">Loading purchase planning data…</p>}
+    {error && <p className="rp-alert" role="alert">{error}
+      {!dataset && <button type="button" className="da-text-button" onClick={() => { setError(''); setCatalogReady(false); setRevision(value => value + 1) }}> Retry</button>}</p>}
+    {catalogReady && !dataset && !error && <section className="panel empty"><span className="empty-icon"><PackagePlus size={24} aria-hidden /></span>
+      <h2>No active dataset</h2><p>Activate a CSV with stock observations and train forecasts before planning orders.</p><Link className="button" to="/data-center">Open Data Center</Link>
+    </section>}
+    {dataset && <form className="rp-form" onSubmit={calculate}>
+      <fieldset disabled={loading}>
+        <section className="panel da-filters" aria-labelledby="rp-settings">
+          <div className="da-filter-heading"><h2 id="rp-settings">Planning assumptions</h2></div>
+          <div className="rp-fields">
+            <label><span>Series scope</span><input value={scope} maxLength={4096} placeholder="e.g. SKU-1001 | STORE-01"
+              aria-describedby="rp-scope-help"
+              onChange={event => { setScope(event.target.value); setInputs({}); setPlan(null); setError(''); setDirty(true) }} /></label>
+            <label><span>Supplier lead days</span><input required type="number" min={1} max={30} value={lead}
+              onChange={event => { setLead(event.target.value); setDirty(true) }} /></label>
+            <label><span>Review period (days)</span><input required type="number" min={1} max={30} value={review}
+              onChange={event => { setReview(event.target.value); setDirty(true) }} /></label>
+            <label><span>Service target (%)</span><input type="number" required min={50} max={99.9} step=".1" value={service}
+              onChange={event => { setService(event.target.value); setDirty(true) }} /></label>
+            <label><span>Budget (optional)</span><input type="number" min={0} max={1_000_000_000} step=".01" value={budget}
+              placeholder="No budget" onChange={event => { setBudget(event.target.value); setDirty(true) }} /></label>
+          </div>
+          <div className="rp-options">
+            <label><input type="checkbox" checked={estimate} disabled={!dataset.inventory_mapped}
+              onChange={event => { setEstimate(event.target.checked); setDirty(true) }} /> Use eligible stock estimates</label>
+            <label><input type="checkbox" checked={proxy} onChange={event => { setProxy(event.target.checked); setDirty(true) }} /> Use observed selling price as a cost proxy</label>
+            <button type="submit" className="button rp-submit">Calculate purchase plan</button>
+          </div>
+          <p className="rp-note" id="rp-scope-help">Enter a product ID, store ID, or both separated by a space or |. Leave blank for all series. Changing scope clears item edits.</p>
+          <p className="rp-note">Orders use whole units and respect configured pack sizes. Leave missing supplier constraints blank. Costs and budget share one unspecified currency.</p>
+          <InventorySourceNotice dataset={dataset} className="rp-note" />
+        </section>
+        {loading && <p className="da-status" role="status">Calculating order quantities and checking constraints…</p>}
+        {plan && <Results plan={plan} inputs={inputs} dirty={dirty} loading={loading}
+          change={(row, field, value) => { setInputs({ ...inputs, [id(row)]: { ...inputs[id(row)], [field]: value } }); setDirty(true) }} />}
+      </fieldset>
+      <details className="panel rp-rules"><summary>How the planner calculates recommendations</summary>
+        <ul>
+          <li>Receipt stock is projected one day at a time. Confirmed inbound arriving by receipt is added before that day’s demand. Shortfalls are missed sales. Net requirement is review demand plus protection safety stock minus projected stock at receipt, floored at zero.</li>
+          <li>Reorder point is lead-demand plus lead-time safety stock. Target inventory position covers lead plus review demand and the protection buffer. Buffers use screened holdout error spread and the configured service target, or an explicit manual value.</li>
+          <li>Priority is a planning heuristic. It awards up to 50 points for relative lead-time shortage, up to 30 for depletion timing, and up to 20 for planner-entered importance.</li>
+          <li>Lead time is fixed. Confirmed inbound requires both a quantity and an arrival day, counted from the day after assessment. Inbound arriving after the planned receipt is excluded. Selling-price proxies are opt-in estimates. Budget feasibility is conditional on supplied costs.</li>
+        </ul>
+      </details>
+    </form>}
+  </div>
+}
+
+
+

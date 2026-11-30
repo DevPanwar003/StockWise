@@ -1,0 +1,52 @@
+import type { InventorySource } from '../InventorySourceNotice'
+
+export interface Dataset extends InventorySource { version: number; filename: string; as_of: string }
+export interface Inputs {
+  unit_cost?: string; minimum_order?: string; pack_size?: string; max_order?: string;
+  importance?: string; safety_stock?: string; order_units?: string; inbound_units?: string; inbound_day?: string
+}
+
+export interface Row {
+  product: string; store: string | null
+  stock: { units: number | null; provenance: string; reason: string; source_date: string | null; source_age_days: number | null
+    source_kind?: string; inbound_units?: number | null; arrival_date?: string | null }
+  inbound_source?: string | null
+  forecast_model: { name: string; version: string; origin: string; status: string } | null; forecast_note: string
+  lead_time_demand: number | null; review_demand: number | null; lead_safety_stock: number | null
+  safety_stock: number | null; buffer_note: string; reorder_point: number | null
+  target_inventory: number | null; target_at_receipt: number | null; projected_before_receipt: number | null
+  prearrival_shortfall: number | null; stockout_days: number | null; needed_units: number | null
+  eligible_inbound: number
+  suggested_units: number | null; estimated_suggested_cost_cents: number | null
+  cost: { cents: number | null; source: 'configured' | 'selling_price_proxy' | 'unavailable'; date: string | null }
+  urgency: string; reason: string; priority: number | null; priority_parts: {
+    lead_shortage: number; time_to_depletion: number; importance: number
+  }; importance: number; planned_units: number; automatic_units: number
+  projected_after_order: number | null; planned_cost_cents: number | null; edit_error: string | null; plan_status: string
+}
+
+export interface Plan {
+  dataset: Dataset; matching_series: number; max_series: number; limited: boolean; rows: Row[]
+  assumptions: { lead_days: number; review_days: number; service_level: number; use_price_proxy: boolean }
+  summary: {
+    budget_cents: number | null; known_cost_cents: number; unpriced_orders: number;
+    edit_errors: number; optimization: 'not_set' | 'optimal' | 'not_solved';
+    over_budget: boolean; export_ready: boolean;
+  } | null
+}
+
+export async function request<T>(signal: AbortSignal, body?: object): Promise<T> {
+  const response = await fetch('/api/replenishment', {
+    signal, method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+  })
+  const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null
+  if (!response.ok || !data) {
+    const detail = data?.detail
+    const message = typeof detail === 'string' ? detail : Array.isArray(detail) && typeof detail[0]?.msg === 'string'
+      ? detail[0].msg : 'The purchase plan could not be calculated. Check your inputs and try again.'
+    throw new Error(message)
+  }
+  return data as T
+}
+

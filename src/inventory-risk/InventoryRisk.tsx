@@ -1,0 +1,242 @@
+import { Fragment, useEffect, useState, type FormEvent } from 'react'
+import { Database, Download, ShieldAlert } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { InventorySourceNotice, inventorySourceLabel, type InventorySource } from '../InventorySourceNotice'
+import { percent, units } from '../demand-analytics/api'
+import { csvCell } from '../csv'
+import { saveFile } from '../forecast-studio/api'
+import type { Metrics } from '../model-lab/api'
+import '../demand-analytics/demand.css'
+import './risk.css'
+
+type Provenance = 'observed' | 'estimated' | 'unavailable'
+type Sort = 'product' | 'store' | 'stock' | 'forecast' | 'supply' | 'risk' | 'date' | 'health'
+interface Row {
+  product: string; store: string | null; category: string | null
+  stock: { units: number | null; provenance: Provenance; source_date: string | null; source_units: number | null; source_age_days: number | null; reason: string; source_kind?: string }
+  forecast_demand: number | null; average_daily_demand: number | null; forecast_days: number
+  days_of_supply: number | null; lead_time_demand: number | null; safety_stock: number | null
+  reorder_point: number | null; overstock_threshold: number | null; stockout_date: string | null
+  stockout_window_complete: boolean
+  risk: string; risk_label: string; risk_reason: string; action: string; health: number | null
+  calibration_days: number; buffer_note: string
+  forecast_model: { name: string; version: string; origin: string; run_id: string; holdout: Metrics | null; status: string } | null
+  forecast_note: string
+}
+
+interface Assumptions { lead_days: number; service_level: number; estimate_stock: boolean; scope: string; horizon: 7 | 14 | 30 }
+interface Report {
+  dataset: ({ version: number; filename: string; as_of: string } & InventorySource) | null
+  rows: Row[]; matching_series: number; limited: boolean; max_series: number; assumptions: Assumptions
+}
+
+const defaults: Assumptions = { lead_days: 7, service_level: .95, estimate_stock: false, scope: '', horizon: 30 }
+const fmt = (value: number | null) => value === null ? '—' : units(value)
+const key = (row: Row) => JSON.stringify([row.product, row.store])
+const sourceLabels = { observed: 'Observed', estimated: 'Estimated', unavailable: 'Unavailable' }
+const urgencyOrder = ['stockout', 'below_reorder', 'near_reorder', 'overstock', 'balanced', 'no_demand',
+  'buffer_unavailable', 'forecast_unavailable', 'stock_unavailable']
+const sortLabels = [
+  ['product', 'Product'], ['store', 'Store'], ['stock', 'Current stock'], ['forecast', 'Predicted demand'],
+  ['supply', 'Days of supply'], ['risk', 'Risk level'], ['date', 'Stockout date'], ['health', 'Health score'],
+] as const
+
+function sortValue(row: Row, field: Sort): string | number | null {
+  switch (field) {
+    case 'stock': return row.stock.units
+    case 'forecast': return row.forecast_demand
+    case 'supply': return row.days_of_supply
+    case 'risk': return urgencyOrder.indexOf(row.risk)
+    case 'date': return row.stockout_date
+    default: return row[field]
+  }
+}
+
+function exportRows(rows: Row[], report: Report) {
+  const columns = ['as_of', 'product', 'store', 'current_stock', 'stock_provenance', 'stock_source_date',
+    'forecast_horizon_days', 'forecast_demand', 'average_daily_demand', 'days_supply', 'lead_days', 'service_level', 'lead_time_demand',
+    'safety_stock', 'reorder_point', 'stockout_date', 'overstock_threshold', 'risk', 'health_score', 'action', 'model_version', 'forecast_origin', 'inventory_source']
+  const records = rows.map(row => [
+    report.dataset!.as_of, row.product, row.store, row.stock.units, row.stock.provenance, row.stock.source_date,
+    report.assumptions.horizon, row.forecast_demand, row.average_daily_demand, row.days_of_supply, report.assumptions.lead_days,
+    report.assumptions.service_level, row.lead_time_demand, row.safety_stock, row.reorder_point, row.stockout_date,
+    row.overstock_threshold, row.risk_label, row.health, row.action, row.forecast_model?.version ?? null, row.forecast_model?.origin ?? null,
+    inventorySourceLabel(row.stock.source_kind ?? 'embedded'),
+  ].map(csvCell).join(','))
+  saveFile([columns.join(','), ...records].join('\r\n') + '\r\n', 'text/csv;charset=utf-8',
+    `stockwise-inventory-risk-${report.dataset!.as_of}.csv`)
+}
+
+function Details({ row, horizon }: { row: Row; horizon: number }) {
+  return <div className="ir-details">
+    <div><h3>Stock evidence</h3><p>{row.stock.reason}</p>
+      {row.stock.source_date && <p>Snapshot {row.stock.source_date} · {row.stock.source_age_days} days old · {fmt(row.stock.source_units)} units</p>}
+      {row.stock.source_kind && row.stock.source_kind !== 'embedded' && <p>{inventorySourceLabel(row.stock.source_kind)}</p>}
+      <h3>Forecast evidence</h3><p>{row.forecast_note} · {row.forecast_days} of {horizon} days predicted.</p>
+      {(!row.forecast_model || row.forecast_model.status === 'stale') && <Link className="da-text-button" to="/forecast-studio">Open Forecast Studio</Link>}
+      {row.forecast_model && <p>{row.forecast_model.name} · Origin {row.forecast_model.origin} ·
+        Version <code title={row.forecast_model.version}>{row.forecast_model.version.slice(0, 12)}</code>
+        {row.forecast_model.holdout ? ` · One-day holdout MAE ${units(row.forecast_model.holdout.mae)}` : ' · Holdout score unavailable'}</p>}
+    </div>
+    <dl className="ir-values">{[
+      ['Average demand/day', row.average_daily_demand], ['Lead-time demand', row.lead_time_demand],
+      ['Safety stock', row.safety_stock], ['Reorder point', row.reorder_point], ['Overstock threshold', row.overstock_threshold],
+    ].map(([label, value]) => <div key={String(label)}><dt>{label}</dt><dd>{fmt(value as number | null)}</dd></div>)}</dl>
+    <div><h3>Why this classification</h3><p>{row.risk_reason}</p><p>{row.buffer_note} · {row.calibration_days} holdout errors.</p><p>{row.action}</p></div>
+  </div>
+}
+
+function RiskTable({ report }: { report: Report }) {
+  const [search, setSearch] = useState('')
+  const [risk, setRisk] = useState('')
+  const [source, setSource] = useState('')
+  const [product, setProduct] = useState('')
+  const [store, setStore] = useState('')
+  const [sort, setSort] = useState<Sort>('product')
+  const [reverse, setReverse] = useState(false)
+  const [opened, setOpened] = useState<string | null>(null)
+  const labels = [...new Set(report.rows.map(row => row.risk_label))].sort()
+  const needle = search.trim().toLowerCase()
+  const products = [...new Set(report.rows.map(row => row.product))].sort()
+  const stores = [...new Set(report.rows.flatMap(row => row.store === null ? [] : [row.store]))].sort()
+  const matches = report.rows.filter(row => (!risk || row.risk_label === risk) && (!source || row.stock.provenance === source)
+    && (!product || row.product === product) && (!store || row.store === store)
+    && [row.product, row.store, row.category].some(value => value?.toLowerCase().includes(needle)))
+    .sort((a, b) => {
+      const left = sortValue(a, sort), right = sortValue(b, sort)
+      if (left === null || right === null) return left === right ? 0 : left === null ? 1 : -1
+      const order = typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right))
+      return reverse ? -order : order
+    })
+
+  return <section className="panel" aria-labelledby="ir-table">
+    <header className="panel-head"><div><h2 id="ir-table">Inventory risk table</h2>
+      <p>{matches.length} of {report.rows.length} assessed series · {report.assumptions.lead_days}-day lead time · {percent(report.assumptions.service_level)} target service level</p></div>
+      <button type="button" className="button ir-export" disabled={!matches.length} onClick={() => exportRows(matches, report)}>
+        <Download size={15} aria-hidden /> Export CSV</button></header>
+    <div className="ir-refine">
+      <label><span>Search results</span><input value={search} placeholder="Product, store, or category" onChange={event => setSearch(event.target.value)} /></label>
+      <label><span>Product</span><select value={product} onChange={event => setProduct(event.target.value)}>
+        <option value="">All products</option>{products.map(item => <option key={item}>{item}</option>)}</select></label>
+      {stores.length > 0 && <label><span>Store</span><select value={store} onChange={event => setStore(event.target.value)}>
+        <option value="">All stores</option>{stores.map(item => <option key={item}>{item}</option>)}</select></label>}
+      <label><span>Risk level</span><select value={risk} onChange={event => setRisk(event.target.value)}>
+        <option value="">All risk levels</option>{labels.map(label => <option key={label}>{label}</option>)}</select></label>
+      <label><span>Stock source</span><select value={source} onChange={event => setSource(event.target.value)}>
+        <option value="">All stock sources</option>{Object.entries(sourceLabels).map(([id, label]) => <option value={id} key={id}>{label}</option>)}</select></label>
+    </div>
+    {matches.length ? <div className="table-scroll da-table ir-table" role="region" aria-label="Inventory risk data" tabIndex={0}>
+      <table><thead><tr>{sortLabels.map(([id, label]) => <th scope="col" key={id}
+        aria-sort={sort === id ? reverse ? 'descending' : 'ascending' : undefined}>
+        <button type="button" onClick={() => { setReverse(sort === id ? !reverse : false); setSort(id) }}>{label}</button>
+      </th>)}<th scope="col">Recommended action</th></tr></thead>
+        <tbody>{matches.map(row => <Fragment key={key(row)}>
+          <tr><th scope="row"><button type="button" className="da-text-button" aria-expanded={opened === key(row)}
+            onClick={() => setOpened(opened === key(row) ? null : key(row))}>{row.product}</button></th>
+            <td>{row.store ?? '—'}</td><td><strong>{fmt(row.stock.units)}</strong><small>{row.stock.source_kind === 'simulated'
+              ? 'DEMO/SIMULATED' : sourceLabels[row.stock.provenance]}</small></td>
+            <td>{row.forecast_demand === null ? 'Unavailable' : fmt(row.forecast_demand)}<small>{report.assumptions.horizon} days</small></td>
+            <td>{row.average_daily_demand === 0 && row.stock.units !== null ? 'No demand' : fmt(row.days_of_supply)}</td>
+            <td><span className={`ir-pill ir-${row.risk}`}>{row.risk_label}</span></td><td>{row.stockout_date ??
+              (row.stock.units !== null && row.stockout_window_complete ? 'No depletion in window' : 'Unknown')}</td>
+            <td>{row.health === null ? '—' : String(Math.round(row.health)) + '/100'}</td><td>{row.action}</td></tr>
+          {opened === key(row) && <tr><td colSpan={9}><Details row={row} horizon={report.assumptions.horizon} /></td></tr>}
+        </Fragment>)}</tbody>
+      </table>
+    </div> : <p className="da-panel-note">No rows match your current filters.</p>}
+    <p className="da-panel-note">Select a product to inspect stock and model evidence.</p>
+  </section>
+}
+
+export default function InventoryRisk() {
+  const [draft, setDraft] = useState(defaults)
+  const [request, setRequest] = useState(defaults)
+  const [report, setReport] = useState<Report | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [revision, setRevision] = useState(0)
+  const dataset = report?.dataset
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void (async () => {
+      try {
+        const response = await fetch('/api/inventory-risk', { method: 'POST', signal: controller.signal,
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request) })
+        const data = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null
+        if (!response.ok || !data) throw new Error(typeof data?.detail === 'string' ? data.detail : 'Inventory risk could not be assessed. Check the inputs and try again.')
+        if (!controller.signal.aborted) setReport(data)
+      } catch (failure) {
+        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Inventory risk could not be assessed.')
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    })()
+    return () => controller.abort()
+  }, [request, revision])
+
+  function assess(event: FormEvent) {
+    event.preventDefault()
+    setError('')
+    setLoading(true)
+    setRequest({ ...draft })
+    setRevision(value => value + 1)
+  }
+
+  return <div className="demand-analytics inventory-risk">
+    <div className="overview-head da-heading"><div><h1>Inventory Risk</h1><p>Assess stockout and overstock exposure using observed inventory and saved forecasts.</p></div>
+      {dataset && <div className="da-version"><Database size={17} aria-hidden /><div>
+        <strong>Dataset v{dataset.version} · As of {dataset.as_of}</strong><span title={dataset.filename}>{dataset.filename}</span>
+      </div></div>}
+    </div>
+    {dataset && <section className="panel da-filters" aria-labelledby="ir-assumptions">
+      <div className="da-filter-heading"><h2 id="ir-assumptions">Assessment assumptions</h2></div>
+      <form className="ir-form" onSubmit={assess}>
+        <label><span>Series scope</span><input maxLength={4096} value={draft.scope} placeholder="All products and stores"
+          onChange={event => setDraft({ ...draft, scope: event.target.value })} /></label>
+        <label><span>Supplier lead time (days)</span><input type="number" required min={1} max={30}
+          value={Number.isNaN(draft.lead_days) ? '' : draft.lead_days} onChange={event => setDraft({ ...draft, lead_days: event.target.valueAsNumber })} /></label>
+        <label><span>Target service level (%)</span><input type="number" required min={50} max={99.9} step={.1}
+          value={Number.isNaN(draft.service_level) ? '' : Number((draft.service_level * 100).toFixed(1))}
+          onChange={event => setDraft({ ...draft, service_level: event.target.valueAsNumber / 100 })} /></label>
+        <label><span>Forecast horizon</span><select value={draft.horizon} onChange={event =>
+          setDraft({ ...draft, horizon: Number(event.target.value) as Assumptions['horizon'] })}>
+          <option value={7}>7 days</option><option value={14}>14 days</option><option value={30}>30 days</option>
+        </select></label>
+        <button type="submit" className="button ir-run" disabled={loading}>Assess risk</button>
+        <label className="ir-estimate"><input type="checkbox" disabled={!dataset.inventory_mapped} checked={draft.estimate_stock && dataset.inventory_mapped}
+          onChange={event => setDraft({ ...draft, estimate_stock: event.target.checked })} /> Estimate stock from recent snapshots when possible</label>
+      </form>
+      <p className="ir-note">Assumptions apply to every series. Assessment uses the later of the sales cutoff and the active stock snapshot date.</p>
+      <InventorySourceNotice dataset={dataset} className="ir-note" />
+    </section>}
+    {loading && <p className="da-status" role="status">Assessing inventory risk…</p>}
+    {error && <div className="panel da-status da-error" role="alert">{error}
+      <button type="button" className="da-text-button" onClick={() => { setError(''); setLoading(true); setRevision(value => value + 1) }}> Retry</button></div>}
+    {!loading && !error && report && !dataset && <section className="panel empty">
+      <span className="empty-icon"><ShieldAlert size={24} aria-hidden /></span><h2>No active dataset</h2>
+      <p>Activate a CSV with inventory snapshots and train forecasts for the series you want to assess.</p>
+      <Link className="button" to="/data-center">Open Data Center</Link>
+    </section>}
+    {!loading && !error && dataset && report && (report.limited ? <section className="panel empty">
+      <h2>Narrow the assessment</h2><p>{report.matching_series} series match. Enter a product or store in Series scope to assess up to {report.max_series} at once.</p>
+    </section> : <>
+      <div className="ir-summary" aria-label="Assessment summary">
+        {[['Critical', report.rows.filter(row => row.risk === 'stockout').length],
+          ['Overstock', report.rows.filter(row => row.risk === 'overstock').length],
+          ['Stock unavailable', report.rows.filter(row => row.stock.units === null).length]].map(([label, count]) =>
+          <div className="panel" key={label}><span>{label}</span><strong>{count}</strong></div>)}
+      </div>
+      <RiskTable report={report} />
+    </>)}
+    {dataset && <details className="panel ir-method"><summary>Calculation rules and assumptions</summary>
+      <dl><div><dt>Stock provenance</dt><dd>Same-day consistent snapshots are observed. Estimated stock subtracts observed sales from a snapshot up to seven days old and assumes no inventory movements other than those sales. Missing or conflicting evidence stays unavailable.</dd></div>
+        <div><dt>Demand and coverage</dt><dd>Sum daily forecasts over lead time and over the selected horizon. Days of supply divides stock by average daily demand over the horizon. Stockout is the first date cumulative demand reaches stock.</dd></div>
+        <div><dt>Safety stock and reorder point</dt><dd>Safety stock uses the normal service quantile × holdout error standard deviation × square root of lead days. It requires at least 14 complete consecutive one-day errors and screens for bias and dependence. The reorder point adds lead-time demand and safety stock.</dd></div>
+        <div><dt>Risk and health</dt><dd>Depletion within lead time is Critical. Stock at or below reorder point is High. Stock above demand over the longer of the forecast horizon and lead time plus safety stock is Overstock. Stock within one forecast day above reorder point is Medium. Health falls in proportion to the distance outside the reorder and overstock bounds.</dd></div>
+        <div><dt>Limits</dt><dd>The service target is an assumption, and one-day holdout errors are a proxy for lead-time uncertainty. The assessment has no inbound orders or transfer data.</dd></div>
+      </dl></details>}
+  </div>
+}
+
+

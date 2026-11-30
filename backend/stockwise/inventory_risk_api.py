@@ -1,0 +1,50 @@
+from pathlib import Path
+from typing import Literal
+
+from fastapi import APIRouter, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+
+from .demand_api import get_active
+from .inventory_risk import HORIZON, evaluate
+from .supply import MAX_SERIES, forecast_evidence, models_for, supply_context
+
+
+class Assessment(BaseModel):
+    version: int | None = Field(None, ge=1)
+    lead_days: int = Field(7, ge=1, le=HORIZON)
+    service_level: float = Field(.95, ge=.5, le=.999)
+    estimate_stock: bool = False
+    horizon: Literal[7, 14, 30] = HORIZON
+    scope: str = Field("", max_length=4096)
+
+
+def assess_router(engine: Engine, processed: Path, artifacts: Path) -> APIRouter:
+    router = APIRouter(prefix="/api/inventory-risk", tags=["Inventory Risk"])
+
+    @router.post("")
+    def assessment(body: Assessment, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        dataset = get_active(engine, body.version)
+        if dataset is None:
+            return {"dataset": None, "rows": [], "matching_series": 0, "limited": False}
+        ctx = supply_context(dataset, processed, inventory_engine=engine)
+        keys = ctx.keys(body.scope)
+        context = {"dataset": ctx.metadata(), "matching_series": len(keys), "limited": len(keys) > MAX_SERIES,
+                   "max_series": MAX_SERIES, "assumptions": body.model_dump(exclude={"version"})}
+        if len(keys) > MAX_SERIES:
+            return {**context, "rows": []}
+        with Session(engine) as session:
+            choices = models_for(session, dataset.version, keys, prefer_planning=True)
+        rows = []
+        for key in keys:
+            stock = ctx.stock(key, body.estimate_stock)
+            predictions, errors, evidence, note = forecast_evidence(
+                ctx, key, choices.get(key), artifacts, max(body.horizon, body.lead_days))
+            risk = evaluate(stock, predictions, errors, ctx.as_of, body.lead_days, body.service_level, body.horizon)
+            rows.append({**risk, "product": key[0], "store": key[1], "category": ctx.inventory.categories.get(key),
+                         "forecast_model": evidence, "forecast_note": note})
+        return {**context, "rows": rows}
+
+    return router

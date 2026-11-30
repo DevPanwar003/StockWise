@@ -1,0 +1,20 @@
+# Dependency versions exercised in the release verification environment.
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+click==8.5.1
+greenlet==3.5.6
+h11==0.16.0
+idna==3.20
+joblib==1.6.0
+Mako==1.4.3
+MarkupSafe==3.0.4
+narwhals==2.29.0
+opentelemetry-api==1.45.2
+psycopg-binary==3.3.9
+pydantic==2.14.4
+pydantic-core==2.50.5
+starlette==1.10.0
+threadpoolctl==3.8.0
+typing-extensions==4.16.0
+typing-inspection==0.4.5

@@ -1,0 +1,292 @@
+import hashlib
+import os
+from shutil import copyfile
+import unicodedata
+from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import unquote
+from uuid import UUID, uuid4
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field, StrictStr
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+
+from .config import Settings
+from .release import configure_release
+from .csv_data import ALIASES, DataError, check_mapping, preview
+from .db import DatasetVersion, WorkspaceDataset, database_engine, timestamp, utc_now
+from .profiling import profile
+from .demand_api import demand_router
+from .statistical_api import statistical_router
+from .feature_api import feature_router
+from .model_api import model_router, recover_interrupted_runs
+from .forecast_studio_api import forecast_router
+from .inventory_risk_api import assess_router
+from .inventory_snapshot_api import inventory_snapshot_router
+from .replenishment_api import replenishment_router
+from .insights_api import insights_router
+from .scenario_api import scenario_router
+
+
+class MappingRequest(BaseModel):
+    mapping: dict[StrictStr, StrictStr] = Field(max_length=len(ALIASES))
+
+
+class ActivateRequest(BaseModel):
+    report_id: UUID
+    acknowledge_issues: bool = False
+
+
+def filename_label(encoded: str) -> str:
+    try:
+        name = unquote(encoded, errors="strict").replace("\\", "/").rsplit("/", 1)[-1]
+    except UnicodeError as exc:
+        raise HTTPException(422, "Filename is not valid UTF-8.") from exc
+    name = "".join(char for char in name if not unicodedata.category(char).startswith("C")).strip()
+    if len(name) > 200 or not name.lower().endswith(".csv") or len(name) < 5:
+        raise HTTPException(422, "Choose a .csv file with a filename of at most 200 characters.")
+    return name
+
+
+def summary(dataset: DatasetVersion, active_version: int | None) -> dict:
+    return {
+        "id": dataset.id, "version": dataset.version, "filename": dataset.filename,
+        "bytes": dataset.bytes, "sha256": dataset.sha256, "uploaded_at": timestamp(dataset.uploaded_at),
+        "activated_at": timestamp(dataset.activated_at),
+        "is_active": active_version == dataset.version,
+        "status": "confirmed" if dataset.activated_at else "reviewed" if dataset.report else "draft",
+        "row_count": dataset.report["row_count"] if dataset.report else None,
+    }
+
+
+def details(dataset: DatasetVersion, active_version: int | None) -> dict:
+    return {
+        **summary(dataset, active_version), "preview": dataset.preview, "mapping": dataset.mapping,
+        "report": dataset.report, "report_id": dataset.report_id,
+    }
+
+
+def get_dataset(session: Session, dataset_id: UUID) -> DatasetVersion:
+    dataset = session.scalar(select(DatasetVersion).where(DatasetVersion.id == str(dataset_id)))
+    if dataset is None:
+        raise HTTPException(404, "Dataset version was not found.")
+    return dataset
+
+
+def pointer(session: Session) -> WorkspaceDataset:
+    workspace = session.get(WorkspaceDataset, 1)
+    if workspace is None:
+        raise RuntimeError("Run Alembic migrations before starting the API.")
+    return workspace
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings.from_environment()
+    engine = database_engine(settings.database_url)
+    raw = settings.storage / "raw"
+    processed = settings.storage / "processed"
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        raw.mkdir(parents=True, exist_ok=True)
+        processed.mkdir(parents=True, exist_ok=True)
+        if not settings.read_only:
+            await run_in_threadpool(recover_interrupted_runs, engine)
+        yield
+        engine.dispose()
+
+    api = FastAPI(title="StockWise Dataset API", lifespan=lifespan,
+                  docs_url=None if settings.read_only else "/docs",
+                  redoc_url=None if settings.read_only else "/redoc",
+                  openapi_url=None if settings.read_only else "/openapi.json")
+    configure_release(api, engine, settings.storage, settings.read_only)
+
+    @api.get("/api/datasets")
+    def datasets(offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
+        with Session(engine) as session:
+            active_version = pointer(session).active_version
+            active = session.get(DatasetVersion, active_version) if active_version is not None else None
+            versions = list(session.scalars(
+                select(DatasetVersion).order_by(DatasetVersion.version.desc()).offset(offset).limit(limit + 1)
+            ))
+            return {
+                "active": summary(active, active_version) if active else None,
+                "versions": [summary(dataset, active_version) for dataset in versions[:limit]],
+                "next_offset": offset + limit if len(versions) > limit else None,
+                "max_upload_bytes": settings.max_bytes,
+            }
+
+    @api.get("/api/datasets/{dataset_id}")
+    def read_dataset(dataset_id: UUID):
+        with Session(engine) as session:
+            return details(get_dataset(session, dataset_id), pointer(session).active_version)
+
+    @api.get("/api/datasets/{dataset_id}/original")
+    def download_original(dataset_id: UUID):
+        with Session(engine) as session:
+            dataset = get_dataset(session, dataset_id)
+            return FileResponse(
+                raw / f"{dataset_id}.csv", filename=dataset.filename, media_type="application/octet-stream",
+                headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"},
+            )
+
+    def save_upload(stage: Path, target: Path, dataset_id: UUID, filename: str, size: int, checksum: str,
+                    original_mapping: dict | None = None) -> dict:
+        first_rows = preview(stage)
+        first_rows["suggested_mapping"].update(original_mapping or {})
+        with Session(engine) as session:
+            dataset = DatasetVersion(
+                id=str(dataset_id), filename=filename, bytes=size, sha256=checksum, preview=first_rows,
+            )
+            session.add(dataset)
+            session.flush()
+            result = details(dataset, None)
+            os.replace(stage, target)
+            try:
+                session.commit()
+            except Exception:
+                target.unlink(missing_ok=True)
+                raise
+            return result
+
+    @api.post("/api/datasets", status_code=201)
+    async def upload(request: Request):
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "text/csv":
+            raise HTTPException(415, "Send the original CSV as text/csv.")
+        filename = filename_label(request.headers.get("x-filename", ""))
+        dataset_id = uuid4()
+        stage = raw / f"{dataset_id}.part"
+        target = raw / f"{dataset_id}.csv"
+        digest = hashlib.sha256()
+        size = 0
+        limit_message = f"The CSV exceeds the {settings.max_bytes:,}-byte upload limit."
+        content_length = request.headers.get("content-length")
+        if content_length is not None and content_length.isdecimal() and (len(content_length) > 12 or int(content_length) > settings.max_bytes):
+            raise HTTPException(413, limit_message)
+        try:
+            with stage.open("xb") as stream:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > settings.max_bytes:
+                        raise HTTPException(413, limit_message)
+                    digest.update(chunk)
+                    stream.write(chunk)
+            if not size:
+                raise HTTPException(422, "The CSV is empty.")
+            return await run_in_threadpool(save_upload, stage, target, dataset_id, filename, size, digest.hexdigest())
+        except DataError as error:
+            raise HTTPException(422, str(error)) from error
+        finally:
+            stage.unlink(missing_ok=True)
+
+    @api.post("/api/datasets/{dataset_id}/remap", status_code=201)
+    def remap(dataset_id: UUID):
+        with Session(engine) as session:
+            source = get_dataset(session, dataset_id)
+            filename, size, checksum = source.filename, source.bytes, source.sha256
+            original_mapping = source.mapping or {}
+        new_id = uuid4()
+        stage = raw / f"{new_id}.part"
+        try:
+            copyfile(raw / f"{dataset_id}.csv", stage)
+            return save_upload(stage, raw / f"{new_id}.csv", new_id, filename, size, checksum, original_mapping)
+        finally:
+            stage.unlink(missing_ok=True)
+
+    @api.post("/api/datasets/{dataset_id}/validate")
+    def validate(dataset_id: UUID, body: MappingRequest):
+        with Session(engine) as session:
+            dataset = get_dataset(session, dataset_id)
+            if dataset.activated_at:
+                raise HTTPException(409, "Confirmed versions are immutable. Upload another CSV to make changes.")
+            previous_report_id = dataset.report_id
+            columns = dataset.preview["columns"]
+        report_id = str(uuid4())
+        stage = processed / f"{report_id}.part"
+        target = processed / f"{report_id}.jsonl"
+        try:
+            check_mapping(body.mapping, columns)
+            report = profile(raw / f"{dataset_id}.csv", stage, body.mapping)
+            with Session(engine) as session:
+                changed = session.execute(
+                    update(DatasetVersion).where(
+                        DatasetVersion.id == str(dataset_id),
+                        DatasetVersion.activated_at.is_(None),
+                        DatasetVersion.report_id == previous_report_id,
+                    ).values(mapping=body.mapping, report=report, report_id=report_id)
+                )
+                if changed.rowcount != 1:
+                    raise HTTPException(409, "This version changed during validation. Reopen it and try again.")
+                dataset = get_dataset(session, dataset_id)
+                result = details(dataset, pointer(session).active_version)
+                os.replace(stage, target)
+                try:
+                    session.commit()
+                except Exception:
+                    target.unlink(missing_ok=True)
+                    raise
+                return result
+        except DataError as error:
+            raise HTTPException(422, str(error)) from error
+        finally:
+            stage.unlink(missing_ok=True)
+
+    @api.post("/api/datasets/{dataset_id}/activate")
+    def activate(dataset_id: UUID, body: ActivateRequest):
+        with Session(engine) as session:
+            # Lock the workspace pointer across activations, including on SQLite.
+            session.execute(update(WorkspaceDataset).where(WorkspaceDataset.id == 1).values(
+                active_version=WorkspaceDataset.active_version))
+            workspace = pointer(session)
+            dataset = get_dataset(session, dataset_id)
+            if not dataset.report or dataset.report_id != str(body.report_id):
+                raise HTTPException(409, "Validate the current mapping before confirming this dataset.")
+            if not dataset.report["usable_rows"]:
+                raise HTTPException(422, "At least one record must have a valid date, product ID and units sold.")
+            if dataset.report["issues"] and not body.acknowledge_issues:
+                raise HTTPException(422, "Acknowledge the quality findings before activation.")
+            if not (processed / f"{dataset.report_id}.jsonl").is_file():
+                raise RuntimeError("The validated dataset artifact is missing.")
+            changed = session.execute(
+                update(DatasetVersion).where(
+                    DatasetVersion.id == str(dataset_id), DatasetVersion.report_id == str(body.report_id),
+                ).values(activated_at=dataset.activated_at or utc_now())
+            )
+            if changed.rowcount != 1:
+                raise HTTPException(409, "The quality report changed. Reopen the dataset and review it.")
+            workspace.active_version = dataset.version
+            result = details(dataset, dataset.version)
+            session.commit()
+            return result
+
+    api.include_router(demand_router(engine, processed))
+    api.include_router(inventory_snapshot_router(engine, processed, settings.read_only))
+    api.include_router(statistical_router(engine, processed))
+    api.include_router(feature_router(engine, processed, settings.holiday_calendar))
+    api.include_router(model_router(engine, processed, settings.storage / "models", settings.holiday_calendar, settings.read_only))
+    api.include_router(forecast_router(engine, processed, settings.storage / "models"))
+    api.include_router(assess_router(engine, processed, settings.storage / "models"))
+    api.include_router(replenishment_router(engine, processed, settings.storage / "models"))
+    api.include_router(insights_router(engine, processed, settings.storage / "models"))
+    api.include_router(scenario_router(engine, processed, settings.storage / "models", settings.read_only))
+    return api
+
+
+app = create_app()
+
+
+
+
+
+
+
+
+
+
+
+
+
+
