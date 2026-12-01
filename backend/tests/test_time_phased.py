@@ -9,7 +9,7 @@ from stockwise.replenishment import finalize, product_policy
 from tests.test_inventory_snapshots import API as SNAPSHOTS, activate_sales, selection  # noqa: F401
 from tests.test_ingestion import client, settings  # noqa: F401
 
-COST = {"cents": 100}
+COST = {"cents": 100, "source": "configured"}
 AS_OF = date(2025, 1, 1).toordinal()
 
 
@@ -53,8 +53,8 @@ def test_existing_no_inbound_and_actual_allocations():
     assert row["planned_projection"] == {"review_unmet_units": 2, "ending_stock": 0, "safety_stock_deficit": 5}
     excluded = policy(50, [10]*15, 5, 10, inbound_day=8, inbound_units=80)
     finalize([excluded], 1999)
-    assert excluded["planned_units"] == 0
-    assert excluded["planned_projection"]["review_unmet_units"] == 20
+    assert excluded["planned_units"] == 19
+    assert excluded["planned_projection"]["review_unmet_units"] == 1
 
 
 @pytest.mark.parametrize(("stock", "forecast", "empty", "depletion", "unmet"), [

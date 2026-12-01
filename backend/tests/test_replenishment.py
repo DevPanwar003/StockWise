@@ -117,7 +117,7 @@ def test_purchase_plan_api_reuses_active_stock_and_model(client):
     assert proxy == {"cents": 600, "source": "selling_price_proxy", "date": "2025-02-04"}
     item = {**body["items"][0], "unit_cost": "2.00"}
     limited = client.post(API, json={**body, "budget": "150", "items": [item]}).json()
-    assert limited["summary"]["optimization"] == "optimal" and limited["rows"][0]["planned_units"] == 0
+    assert limited["summary"]["optimization"] == "optimal" and limited["rows"][0]["planned_units"] == 70
     edited = client.post(API, json={**body, "budget": "150", "items": [{**item, "order_units": 70}]}).json()
     assert edited["summary"]["known_cost_cents"] == 14_000 and edited["summary"]["export_ready"]
     assert edited["rows"][0]["plan_status"] == "Manual edit"

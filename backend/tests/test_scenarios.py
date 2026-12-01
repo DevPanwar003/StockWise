@@ -15,7 +15,7 @@ POLICY = {"lead_days": 2, "review_days": 3, "service_level": .95,
 
 
 def entity(stock=20, price=2, cost=100, forecast=None, errors=()):
-    return {"product": "A", "store": "N", "stock": {"units": stock}, "cost": {"cents": cost},
+    return {"product": "A", "store": "N", "stock": {"units": stock}, "cost": {"cents": cost, "source": "configured" if cost is not None else "unavailable"},
             "model": None, "forecast_note": "fixture", "selling_price": price, "price_date": None,
             "forecast": [10.] * 30 if forecast is None else forecast, "errors": errors}
 

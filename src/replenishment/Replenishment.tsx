@@ -80,9 +80,9 @@ function Explanation({ row, edits, change }: { row: Row; edits: Inputs; change: 
   </div>
 }
 
-function Results({ plan, inputs, dirty, loading, exportState, onExport, change }: {
+function Results({ plan, inputs, dirty, loading, exportState, onExport, change, previousAuto }: {
   plan: Plan; inputs: Record<string, Inputs>; dirty: boolean; loading: boolean
-  exportState: ExportState; onExport: () => void
+  exportState: ExportState; onExport: () => void; previousAuto: Record<string, number>
   change: (row: Row, field: keyof Inputs, value: string) => void
 }) {
   const [opened, setOpened] = useState<string | null>(null)
@@ -95,12 +95,12 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change }
   const anyOrders = plan.rows.some(row => row.planned_units > 0)
   return <div className="rp-results">
     <div className="kpi-grid rp-kpis">
-      <article className="panel kpi"><h2>Known order cost</h2><strong className="kpi-value">{money(summary.known_cost_cents)}</strong>
-        <p className="kpi-note">{summary.unpriced_orders} unpriced order lines</p></article>
+      <article className="panel kpi"><h2>Priced order cost</h2><strong className="kpi-value">{money(summary.known_cost_cents)}</strong>
+        <p className="kpi-note">Supplier quotes {money(summary.quoted_cost_cents)} · Selling-price estimates {money(summary.proxy_cost_cents)} · {summary.unpriced_orders} unpriced order lines</p></article>
       <article className="panel kpi"><h2>Planning budget</h2><strong className="kpi-value">{money(summary.budget_cents)}</strong>
-        <p className="kpi-note">{summary.budget_cents === null ? 'No budget applied' : summary.over_budget ? 'Edits exceed budget' : 'Single planning currency'}</p></article>
-      <article className="panel kpi"><h2>Budget optimization</h2><strong className="kpi-value">{summary.optimization === 'optimal' ? 'Optimal' : summary.optimization === 'not_solved' ? 'Unavailable' : 'Not run'}</strong>
-        <p className="kpi-note">Automatic plan before manual edits</p></article>
+        <p className="kpi-note">{summary.budget_cents === null ? 'No budget applied' : summary.over_budget ? 'Edits exceed budget' : summary.budget_basis === 'unverified' ? 'Remaining budget unknown' : `${money(summary.budget_remaining_cents)} remaining · ${money(summary.manual_reserved_cents)} reserved for manual orders`}</p></article>
+      <article className="panel kpi"><h2>Budget optimization</h2><strong className="kpi-value">{{ optimal: 'Optimal', feasible: 'Feasible', not_solved: 'Unavailable', commitment_blocked: 'Commitments blocked', not_set: 'Not run' }[summary.optimization]}</strong>
+        <p className="kpi-note">Automatic allocation after manual commitments</p></article>
     </div>
     <section className="panel" aria-labelledby="rp-table">
       <header className="panel-head"><div><h2 id="rp-table">Prioritized purchase plan</h2>
@@ -109,18 +109,20 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change }
           disabled={dirty || loading || exportState === 'checking' || (exportState === 'stale' || exportState === 'unverifiable') || !plan.evidence || !summary.export_ready || !anyOrders}
           onClick={onExport}><Download size={15} aria-hidden /> {exportState === 'checking' ? 'Checking evidence…' : 'Export purchase plan'}</button>
       </header>
-      <p className="da-panel-note">The budget solver selects whole suggested orders to maximize priority-weighted units that cover the time-phased requirement. Unpriced or unaffordable lines are excluded. Edits replace the solver quantities and are checked separately.</p>
+      <p className="da-panel-note">Manual commitments reserve budget first. The solver allocates affordable packs to reduce projected review shortages and ending safety-stock deficits. Clear a manual quantity to return the series to automatic allocation.</p>
       {plan.evidence && <p className="da-panel-note">Calculated {new Date(plan.evidence.calculated_at).toLocaleString()} · Dataset v{plan.dataset.version} · As of {plan.dataset.as_of}. Export verifies that evidence still matches. This does not update inventory observation dates.</p>}
       {exportState === 'checking' && <p className="rp-alert" role="status">Checking plan evidence and preparing the CSV…</p>}
       {exportState === 'exported' && <p className="rp-alert" role="status">Verified purchase plan exported.</p>}
       {dirty && <p className="rp-alert" role="status">Apply changes to recalculate the plan and export current quantities.</p>}
+      {summary.budget_basis === 'estimated' && <p className="rp-alert" role="status">Budget compliance is estimated using enabled selling-price proxies. Confirm supplier quotes before purchasing.</p>}
+      {summary.optimization === 'feasible' && <p className="rp-alert" role="status">The allocation passed budget and supplier checks. The solver did not prove optimality.</p>}
       {summary.over_budget && <p className="rp-alert" role="alert">Manual quantities exceed the budget. Reduce the quantities or revise the budget.</p>}
       {summary.budget_cents !== null && summary.unpriced_orders > 0 && <p className="rp-alert" role="alert">Enter quotes for unpriced orders before exporting a budgeted plan.</p>}
       {summary.edit_errors > 0 && <p className="rp-alert" role="alert">Correct invalid quantities before exporting.</p>}
-      {summary.optimization === 'not_solved' && <p className="rp-alert" role="alert">The solver could not verify an optimal plan. Narrow the scope and try again.</p>}
+      {summary.optimization === 'not_solved' && <p className="rp-alert" role="alert">The solver could not verify an automatic allocation. Narrow the scope and try again.</p>}
       {plan.rows.length ? <div className="table-scroll da-table rp-table" role="region" aria-label="Purchase plan data" tabIndex={0}>
         <table><thead><tr><th scope="col">Product / store</th><th scope="col">Stock</th><th scope="col">Inventory urgency</th><th scope="col">Priority</th>
-          <th scope="col">Suggested</th><th scope="col">Plan quantity</th><th scope="col">Plan cost</th><th scope="col">Plan decision</th></tr></thead>
+          <th scope="col">Unrestricted suggestion</th><th scope="col">Plan quantity</th><th scope="col">Plan cost</th><th scope="col">Plan decision</th></tr></thead>
           <tbody>{plan.rows.map(row => <Fragment key={id(row)}>
             <tr><th scope="row"><button type="button" className="da-text-button" aria-expanded={id(row) === opened}
               onClick={() => setOpened(id(row) === opened ? null : id(row))}>{row.product}</button><small>{row.store ?? '—'}</small></th>
@@ -131,8 +133,11 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change }
                 aria-label={`Order quantity for ${row.product}${row.store ? ' at ' + row.store : ''}`}
                 placeholder={String(row.planned_units)} value={inputs[id(row)]?.order_units ?? ''}
                 onChange={event => change(row, 'order_units', event.target.value)} />
+                <small>Final {quantity(row.planned_units)} · Automatic {quantity(row.automatic_units)}{row.manual_units !== null && ` · Manual ${quantity(row.manual_units)}`}</small>
+                {previousAuto[id(row)] !== undefined && previousAuto[id(row)] !== row.automatic_units && <small>Automatic allocation changed from {quantity(previousAuto[id(row)])} to {quantity(row.automatic_units)}</small>}
                 {row.edit_error && <small className="rp-invalid">{row.edit_error}</small>}</td>
               <td>{money(row.planned_cost_cents)}</td><td><span>{row.plan_status}</span>{(row.suggested_units === null || row.purchase_feasibility === 'supplier_limited' || row.purchase_feasibility === 'planning_limit') && <small>{row.reason}</small>}
+                {!!row.budget_shortfall_units && <small>{quantity(row.budget_shortfall_units)} units below unrestricted suggestion</small>}
                 {!!row.planned_projection?.review_unmet_units && <small>{quantity(row.planned_projection.review_unmet_units)} units of review demand projected unmet</small>}</td>
             </tr>
             {id(row) === opened && <tr><td colSpan={8}><Explanation row={row} edits={inputs[id(row)] ?? {}}
@@ -161,6 +166,7 @@ export default function Replenishment() {
   const [loading, setLoading] = useState(false)
   const [plan, setPlan] = useState<Plan | null>(null)
   const [dirty, setDirty] = useState(false)
+  const [previousAuto, setPreviousAuto] = useState<Record<string, number>>({})
   const running = useRef<AbortController | null>(null)
   const calculatedInputs = useRef<object | null>(null)
   const [exportState, setExportState] = useState<ExportState>('idle')
@@ -201,6 +207,7 @@ export default function Replenishment() {
       if (!controller.signal.aborted) {
         calculatedInputs.current = submitted
         setDataset(result.dataset)
+        setPreviousAuto(Object.fromEntries((plan?.rows ?? []).map(row => [id(row), row.automatic_units])))
         setPlan(result)
         setDirty(false)
         setExportState('idle')
@@ -295,7 +302,7 @@ export default function Replenishment() {
           <InventorySourceNotice dataset={dataset} className="rp-note" />
         </section>
         {loading && <p className="da-status" role="status">Calculating order quantities and checking constraints…</p>}
-        {plan && <Results plan={plan} inputs={inputs} dirty={dirty} loading={loading} exportState={exportState} onExport={() => void exportCurrent()}
+        {plan && <Results plan={plan} inputs={inputs} dirty={dirty} loading={loading} exportState={exportState} previousAuto={previousAuto} onExport={() => void exportCurrent()}
           change={(row, field, value) => { setInputs({ ...inputs, [id(row)]: { ...inputs[id(row)], [field]: value } }); setDirty(true) }} />}
       </fieldset>
       <details className="panel rp-rules"><summary>How the planner calculates recommendations</summary>

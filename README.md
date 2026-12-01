@@ -120,7 +120,7 @@ To trace inventory on the API host, run `python -m stockwise.inventory_diagnosti
 
 Demo counts are synthetic and labeled in the UI and exports. The generator cycles through approximate half-day, six-day, 18-day, and 50-day stock coverage using each series’ recent observed demand. Forecasts can produce different outcomes from those design targets. Inbound without a date is shown but excluded from orders. Dated inbound contributes before demand on its scheduled day within the lead or review window. A newly planned order is received after lead-time demand and before review demand starts. Undated and due or overdue shipments are excluded until verified. A planner-entered inbound override replaces the snapshot shipment for that row.
 
-In Replenishment, **Series scope** accepts a product ID, a store ID, or a pair in product-then-store order such as `SKU-1001 | STORE-01`. Matching ignores case and extra whitespace when the pair is unambiguous. Leave the field blank to include all series within the planning limit.
+In Replenishment, **Series scope** accepts a product ID, a store ID, or a pair in product-then-store order such as `SKU-1001 | STORE-01`. Matching ignores case and extra whitespace when the pair is unambiguous. Leave the field blank to include all series within the planning limit. A manual quantity reserves budget before the planner reallocates eligible packs. Enter zero to cancel an order or clear the field to restore automatic allocation. Budget totals show supplier quotes and any opt-in selling-price estimates separately.
 5. Open **Insights** for evidence-linked findings and saved-model attributions. Use **Scenario Planner** to save and compare baseline and modified policies.
 
 ## ML workflow and evaluation

@@ -7,7 +7,7 @@ import re
 import unicodedata
 from datetime import datetime, timezone
 
-POLICY = "time-phased-calibration-v2"
+POLICY = "time-phased-pack-allocation-v3"
 COMPONENTS = ("dataset", "inventory", "inputs", "model", "forecast", "result")
 
 
@@ -67,9 +67,11 @@ def purchase_csv(plan, receipt):
         "forecast_model", "forecast_run_id", "plan_evidence_id", "replenishment_policy_version",
         "lead_buffer_method", "lead_buffer_horizon", "lead_buffer_evidence", "lead_buffer_usable_blocks",
         "protection_buffer_method", "protection_buffer_horizon", "protection_buffer_evidence",
-        "protection_buffer_usable_blocks",
+        "protection_buffer_usable_blocks", "automatic_units", "manual_units", "budget_shortfall_units",
+        "solver_status", "budget_basis", "quoted_cost_cents", "proxy_cost_cents", "budget_remaining_cents",
     )
     dataset, assumptions = plan["dataset"], plan["assumptions"]
+    summary = plan["summary"]
     snapshot = dataset.get("inventory_snapshot") or {}
     lines = [",".join(columns)]
     labels = {"uploaded": "Uploaded inventory", "manual": "Manually entered inventory",
@@ -97,7 +99,9 @@ def purchase_csv(plan, receipt):
             receipt["id"], receipt["policy"],
             lead.get("method"), lead.get("horizon"), lead.get("evidence_digest"), lead.get("usable_blocks"),
             protection.get("method"), protection.get("horizon"), protection.get("evidence_digest"),
-            protection.get("usable_blocks"),
+            protection.get("usable_blocks"), row["automatic_units"], row["manual_units"], row["budget_shortfall_units"],
+            summary["optimization"], summary["budget_basis"], summary["quoted_cost_cents"], summary["proxy_cost_cents"],
+            summary["budget_remaining_cents"],
         )
         lines.append(",".join(map(csv_cell, cells)))
     return "\r\n".join(lines) + "\r\n"

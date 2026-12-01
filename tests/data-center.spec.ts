@@ -380,10 +380,10 @@ test('Saved models drive forecasts, risk, and a budget-checked purchase plan', a
   await page.getByLabel('Pack size').fill('10')
   await page.getByRole('button', { name: 'Apply plan changes' }).click()
   await expect(purchaseRow.getByText('Expedite review', { exact: true })).toBeVisible()
-  await expect(purchaseRow.getByText('Outside budget plan', { exact: true })).toBeVisible()
+  await expect(purchaseRow.getByText('Partial budget allocation', { exact: true })).toBeVisible()
   await expect(page.getByText('Protection period · 14 days · Manual safety stock')).toBeVisible()
   const quantity = page.getByLabel('Order quantity for SKU-01 at North')
-  await expect(quantity).toHaveAttribute('placeholder', '0')
+  await expect(quantity).toHaveAttribute('placeholder', '70')
   await quantity.fill('90')
   await page.getByRole('button', { name: 'Apply plan changes' }).click()
   await expect(page.getByText(/Manual quantities exceed the budget/)).toBeVisible()
@@ -423,7 +423,7 @@ test('Saved models drive forecasts, risk, and a budget-checked purchase plan', a
   await seriesScope.fill('SKU-01 SOUTH')
   await page.getByRole('button', { name: 'Calculate purchase plan' }).click()
   await expect(page.getByRole('heading', { name: 'No series match the current scope.' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Known order cost' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Priced order cost' })).toHaveCount(0)
 
   await seriesScope.fill('SKU-01 North')
   await page.getByLabel('Budget (optional)').fill('')
@@ -489,6 +489,61 @@ test('Saved models drive forecasts, risk, and a budget-checked purchase plan', a
 
 
 
+
+test('Manual purchase cancellation releases budget and clearing it restores allocation', async ({ page, request }) => {
+  const rows = ['date,sku,store,units,inventory,price']
+  for (let day = 1; day <= 35; day++) {
+    const date = new Date(Date.UTC(2025, 0, day)).toISOString().slice(0, 10)
+    rows.push(`${date},PACK-A,North,${8 + day % 7},0,1`, `${date},PACK-B,North,${8 + day % 7},0,1`)
+  }
+  const uploaded = await request.post('/api/datasets', { data: rows.join('\n'),
+    headers: { 'Content-Type': 'text/csv', 'X-Filename': 'pack-allocation.csv' } })
+  expect(uploaded.status()).toBe(201)
+  const draft = await uploaded.json()
+  const validated = await request.post(`/api/datasets/${draft.id}/validate`, { data: { mapping: draft.preview.suggested_mapping } })
+  expect(validated.ok()).toBeTruthy()
+  expect((await request.post(`/api/datasets/${draft.id}/activate`, {
+    data: { report_id: (await validated.json()).report_id, acknowledge_issues: true },
+  })).ok()).toBeTruthy()
+  for (const product of ['PACK-A', 'PACK-B']) {
+    const response = await request.post('/api/models/runs', { data: { version: draft.version, product, store: 'North' } })
+    expect(response.status()).toBe(202)
+    const id = (await response.json()).id
+    await expect.poll(async () => (await (await request.get(`/api/models/runs/${id}`)).json()).status).toBe('completed')
+    expect((await request.post(`/api/models/runs/${id}/selection`, { data: { model: 'seasonal_naive' } })).ok()).toBeTruthy()
+  }
+  await page.goto('/replenishment')
+  await page.getByLabel('Supplier lead days').fill('7')
+  await page.getByLabel('Review period (days)').fill('7')
+  await page.getByLabel('Budget (optional)').fill('25')
+  await page.getByRole('checkbox', { name: 'Use observed selling price as a cost proxy' }).check()
+  await page.getByRole('button', { name: 'Calculate purchase plan' }).click()
+  const apply = page.getByRole('button', { name: 'Apply plan changes' })
+  for (const product of ['PACK-A', 'PACK-B']) {
+    await page.getByRole('button', { name: product, exact: true }).click()
+    await page.getByLabel('Manual safety stock').fill('0')
+    await page.getByLabel('Business importance').fill(product === 'PACK-A' ? '5' : '1')
+    await apply.click()
+    await expect(apply).toBeDisabled()
+  }
+  const first = page.getByLabel('Order quantity for PACK-A at North')
+  const second = page.getByLabel('Order quantity for PACK-B at North')
+  const csv = page.getByRole('button', { name: 'Export purchase plan' })
+  await expect(first).toHaveAttribute('placeholder', '25')
+  await expect(second).toHaveAttribute('placeholder', '0')
+  await expect(page.getByText(/Budget compliance is estimated/)).toBeVisible()
+  await first.fill('0')
+  await expect(csv).toBeDisabled()
+  await apply.click()
+  await expect(second).toHaveAttribute('placeholder', '25')
+  await expect(page.getByText('Automatic allocation changed from 0 to 25')).toBeVisible()
+  await expect(first).toHaveValue('0')
+  await expect(csv).toBeEnabled()
+  await first.fill('')
+  await apply.click()
+  await expect(first).toHaveAttribute('placeholder', '25')
+  await expect(second).toHaveAttribute('placeholder', '0')
+})
 
 test('Insights ties business findings and signed model contributions to an uploaded series', async ({ page, request }) => {
   const csv = ['date,sku,units,store']

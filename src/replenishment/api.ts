@@ -30,6 +30,7 @@ export interface Row {
   urgency: string; reason: string; priority: number | null; priority_parts: {
     lead_shortage: number; time_to_depletion: number; importance: number
   }; importance: number; planned_units: number; automatic_units: number
+  manual_units: number | null; budget_shortfall_units: number | null
   projected_after_order: number | null; planned_cost_cents: number | null; edit_error: string | null; plan_status: string
 }
 
@@ -53,7 +54,9 @@ export interface Plan {
   assumptions: { lead_days: number; review_days: number; service_level: number; use_price_proxy: boolean }
   summary: {
     budget_cents: number | null; known_cost_cents: number; unpriced_orders: number;
-    edit_errors: number; optimization: 'not_set' | 'optimal' | 'not_solved';
+    quoted_cost_cents: number; proxy_cost_cents: number; manual_reserved_cents: number; budget_remaining_cents: number | null;
+    budget_basis: 'not_set' | 'unverified' | 'estimated' | 'quoted';
+    edit_errors: number; optimization: 'not_set' | 'optimal' | 'feasible' | 'not_solved' | 'commitment_blocked';
     over_budget: boolean; export_ready: boolean;
   } | null
 }

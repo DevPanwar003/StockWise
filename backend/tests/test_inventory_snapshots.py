@@ -66,7 +66,8 @@ def test_uploaded_snapshot_joins_sales_and_supplies_confirmed_inbound(client):
     assert plan["inbound_source"] == "uploaded" and plan["reorder_point"] == 96
     assert plan["needed_units"] == 96 and plan["planned_units"] == 100
     budget = client.post("/api/replenishment", json={**request, "budget": 100}).json()["rows"][0]
-    assert budget["planned_units"] == 0
+    assert budget["planned_units"] == 50
+    assert budget["planned_projection"]["review_unmet_units"] == 41
     only = {**request, "items": []}
     missing_forecast = client.post("/api/replenishment", json={**only, "scope": "A S"}).json()["rows"][0]
     assert missing_forecast["stock"]["units"] == 28 and missing_forecast["forecast_model"] is None

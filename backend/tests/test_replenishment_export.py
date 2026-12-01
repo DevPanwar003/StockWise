@@ -112,6 +112,22 @@ def test_saved_forecast_replacement_and_content_changes(client, settings, traine
     assert_stale(export(client, body, updated), "forecast_changed")
 
 
+def test_budget_reallocation_changes_signed_inputs_and_csv(client, trained):
+    base, _, _ = trained
+    body = {**base, "budget": "150"}
+    original = calculate(client, body)
+    changed = {**body, "items": [{**body["items"][0], "order_units": 60}]}
+    revised = calculate(client, changed)
+    assert original["evidence"]["id"] != revised["evidence"]["id"]
+    assert_stale(export(client, changed, original), "inputs_changed")
+    response = export(client, changed, revised)
+    assert response.status_code == 200, response.text
+    row = next(csv.DictReader(StringIO(response.text)))
+    assert row["manual_units"] == row["order_units"] == "60"
+    assert row["automatic_units"] == "0" and row["budget_basis"] == "quoted"
+    assert row["budget_remaining_cents"] == "3000"
+
+
 def test_unverifiable_artifact_blocks_csv(client, settings, trained):
     body, _, forecast = trained
     plan = calculate(client, body)

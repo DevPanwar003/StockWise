@@ -58,7 +58,7 @@ def side(entities, policy, demand_pct=0., lift_pct=0., discount_pct=0.):
                                         policy["service_level"], manual, entity["cost"])
         rows.append(recommendation)
     budget = policy["budget"]
-    portfolio = finalize(rows, money_cents(budget) if budget is not None else None)
+    portfolio = finalize(rows, money_cents(budget) if budget is not None else None, partial=False)
     for entity, points, row in zip(entities, forecasts, rows):
         order = row["planned_units"] if row["suggested_units"] is not None and portfolio["optimization"] != "not_solved" else None
         discount_price = (entity["selling_price"] * (1 - discount_pct / 100)
