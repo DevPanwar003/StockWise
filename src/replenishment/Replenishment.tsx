@@ -8,6 +8,8 @@ import { ReplenishmentError, request, verifiedCsv, type Dataset, type ExactScope
 import '../demand-analytics/demand.css'
 import './purchase.css'
 
+import { InventoryPolicy } from '../insights/InventoryPolicy'
+
 const id = (row: Row) => JSON.stringify([row.product, row.store])
 const quantity = (value: number | null) => value === null ? '—' : units(value)
 const money = (cents: number | null) => cents === null ? '—' : amount(cents / 100)
@@ -24,7 +26,7 @@ const fields = [
 
 type ExportState = 'idle' | 'checking' | 'stale' | 'unverifiable' | 'failed' | 'exported'
 
-function Explanation({ row, edits, change }: { row: Row; edits: Inputs; change: (field: keyof Inputs, value: string) => void }) {
+function Explanation({ row, edits, change, version, leadDays }: { row: Row; edits: Inputs; version: number; leadDays: number; change: (field: keyof Inputs, value: string) => void }) {
   return <div className="rp-detail">
     <div><h3>Recommendation evidence</h3><p>{row.reason}</p>
       <p>{row.stock.reason} {row.stock.source_date && `Snapshot ${row.stock.source_date} · ${row.stock.source_age_days} days old.`}</p>
@@ -76,6 +78,9 @@ function Explanation({ row, edits, change }: { row: Row; edits: Inputs; change: 
         <span>{label}</span><input type="number" min={min} max={max} step={step} value={edits[field] ?? ''}
           placeholder="Not configured" onChange={event => change(field, event.target.value)} />
       </label>)}</div>
+      <InventoryPolicy leadDays={leadDays} scope={{ version, target_product: row.product, target_store: row.store,
+        supplier: { product: row.product, store: row.store, unit_cost: edits.unit_cost || undefined,
+          pack_size: edits.pack_size || undefined, minimum_order: edits.minimum_order || undefined, max_order: edits.max_order || undefined } }} />
     </div>
   </div>
 }
@@ -140,7 +145,7 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change, 
                 {!!row.budget_shortfall_units && <small>{quantity(row.budget_shortfall_units)} units below unrestricted suggestion</small>}
                 {!!row.planned_projection?.review_unmet_units && <small>{quantity(row.planned_projection.review_unmet_units)} units of review demand projected unmet</small>}</td>
             </tr>
-            {id(row) === opened && <tr><td colSpan={8}><Explanation row={row} edits={inputs[id(row)] ?? {}}
+            {id(row) === opened && <tr><td colSpan={8}><Explanation row={row} version={plan.dataset.version} leadDays={plan.assumptions.lead_days} edits={inputs[id(row)] ?? {}}
               change={(field, value) => change(row, field, value)} /></td></tr>}
           </Fragment>)}</tbody>
         </table>

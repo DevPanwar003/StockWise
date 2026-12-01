@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import date
 import logging
 from pathlib import Path
@@ -9,6 +10,7 @@ from pydantic import Field
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from .automatic_selection import profile_demand
 from .business_insights import business_report, risk_finding
 from .db import ModelRun
 from .demand import Filters
@@ -18,9 +20,11 @@ from .feature_api import feature_index
 from .features import HolidayCalendar
 from .forecast_studio_api import SeriesRequest, model_metadata, usable_models
 from .forecasting import day_string, feature_matrix
-from .inventory_classification import Basis, PurchaseCost, Thresholds, classify
+from .inventory_classification import Basis, Identifier, PurchaseCost, Thresholds, classify
+from .inventory_policy import PolicyDefaults, ReviewDays, recommend_policy, review_days
 from .inventory_risk import HORIZON, evaluate
 from .model_api import load_artifact
+from .replenishment_api import ItemSettings
 from .supply import forecast_evidence, models_for, supply_context
 
 logger = logging.getLogger(__name__)
@@ -38,9 +42,27 @@ class ClassificationRequest(InsightRequest):
     costs: list[PurchaseCost] = Field(default_factory=list, max_length=1000)
 
 
+class PolicyRequest(ClassificationRequest):
+    target_product: Identifier
+    target_store: Identifier | None = None
+    lead_days: ReviewDays | None = None
+    supplier: ItemSettings | None = None
+    defaults: PolicyDefaults = Field(default_factory=PolicyDefaults)
+
+
 class ExplanationRequest(SeriesRequest):
     run_id: UUID
     model: str = Field(max_length=30)
+
+
+def classification_report(body: ClassificationRequest, sales):
+    end = sales.dates[-1]
+    start = date.fromordinal(max(sales.dates[0].toordinal(), end.toordinal() - body.lookback + 1))
+    costs = {(item.product, item.store): item.unit_cost for item in body.costs}
+    if len(costs) != len(body.costs):
+        raise HTTPException(422, "Enter one purchase cost per exact product and store.")
+    filters = Filters(start=start, end=end, product=body.product, store=body.store, category=body.category)
+    return classify(sales, filters, body.basis, costs, body.thresholds)
 
 
 def insights_router(engine: Engine, processed: Path, artifacts: Path) -> APIRouter:
@@ -84,14 +106,41 @@ def insights_router(engine: Engine, processed: Path, artifacts: Path) -> APIRout
         response.headers["Cache-Control"] = "no-store"
         dataset = get_active(engine, body.version)
         sales = load_index(dataset, processed)
-        end = sales.dates[-1]
-        start = date.fromordinal(max(sales.dates[0].toordinal(), end.toordinal() - body.lookback + 1))
-        costs = {(item.product, item.store): item.unit_cost for item in body.costs}
-        if len(costs) != len(body.costs):
-            raise HTTPException(422, "Enter one purchase cost per exact product and store.")
-        filters = Filters(start=start, end=end, product=body.product, store=body.store, category=body.category)
-        return classify(sales, filters, body.basis, costs, body.thresholds)
+        return classification_report(body, sales)
 
+    @router.post("/inventory-policy")
+    def inventory_policy(body: PolicyRequest, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        dataset = get_active(engine, body.version)
+        sales = load_index(dataset, processed)
+        report = classification_report(body, sales)
+        key = body.target_product, body.target_store
+        row = next((item for item in report["rows"] if (item["product"], item["store"]) == key), None)
+        if row is None:
+            raise HTTPException(404, "No observations match the exact product and store in this classification scope.")
+        if body.supplier and (body.supplier.product, body.supplier.store) != key:
+            raise HTTPException(422, "Supplier settings must belong to this exact product and store.")
+        settings = body.supplier.model_dump(exclude_none=True) if body.supplier else {}
+        if "unit_cost" not in settings:
+            settings["unit_cost"] = next((item.unit_cost for item in body.costs if (item.product, item.store) == key), None)
+        observations = defaultdict(float)
+        for sale in sales.matching(Filters(start=report["start"], end=report["end"], product=key[0], store=key[1],
+                                           category=body.category)):
+            if sale.store == key[1]:
+                observations[sale.day.toordinal()] += sale.units
+        profile = profile_demand(tuple(observations), tuple(observations.values()))
+        ctx = supply_context(dataset, processed, inventory_engine=engine)
+        with Session(engine) as session:
+            selection = models_for(session, dataset.version, [key], prefer_planning=True).get(key)
+            drift = []
+            if selection:
+                run, choice, _ = selection
+                signals = {**(run.result or {}).get("monitoring", {}), **(choice or {}).get("monitoring", {})}
+                drift = sorted(name for name, signal in signals.items() if signal.get("status") == "detected")
+            span = (body.lead_days or 0) + review_days(row, body.defaults, drift)
+            predictions, _, model, note = forecast_evidence(ctx, key, selection, artifacts, span)
+        return {**recommend_policy(row, profile, body.defaults, predictions, model, drift, body.lead_days, settings),
+                "forecast_note": note, "basis": report["basis"], "start": report["start"], "end": report["end"]}
 
     @router.post("/model")
     def prediction(body: ExplanationRequest, response: Response):

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { percent, units, type Filters } from '../demand-analytics/api'
 
+import { InventoryPolicy } from './InventoryPolicy'
+
 const abcGrades = ['A', 'B', 'C'] as const
 const xyzGrades = ['X', 'Y', 'Z'] as const
 const settings = [
@@ -151,6 +153,8 @@ export function InventoryClassification({ version, filters, lookback, revision }
             {costs[identity(row)] && <button type="button" className="da-text-button" onClick={() => {
               const next = { ...costs }; delete next[identity(row)]; setCosts(next); setCost('')
             }}>Remove cost</button>}</form>}
+          <InventoryPolicy key={identity(row)} scope={{ version, ...filters, lookback, basis, thresholds,
+            costs: basis === 'purchase_cost' ? Object.values(costs) : [], target_product: row.product, target_store: row.store }} />
         </section>}
       </>}
     </>}

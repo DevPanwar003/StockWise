@@ -33,6 +33,12 @@ def required_packs(units: float, pack: int) -> int:
     return math.ceil(ratio)
 
 
+def supplier_order_bounds(pack, minimum, maximum):
+    lower = ((minimum or 1) + pack - 1) // pack * pack
+    upper = ((maximum if maximum is not None else ORDER_LIMIT) // pack) * pack
+    return lower, upper
+
+
 def product_policy(stock, forecast, errors, lead, review, service, settings, cost, *, calibration=None):
     if (type(lead) is not int or type(review) is not int or not 1 <= lead <= 30 or not 1 <= review <= 30
             or not valid_units(service) or not .5 <= service <= .999):
@@ -137,8 +143,7 @@ def product_policy(stock, forecast, errors, lead, review, service, settings, cos
         reason = ("Projected stock and confirmed receipts meet review demand and ending safety stock."
                   if review_inbound else "Projected stock at receipt already meets the receipt target.")
     else:
-        lower = ((minimum or 1) + pack - 1) // pack * pack
-        upper = ((maximum if maximum is not None else ORDER_LIMIT) // pack) * pack
+        lower, upper = supplier_order_bounds(pack, minimum, maximum)
         if lower > upper:
             feasibility = "supplier_restricted"
             reason = ("The supplier maximum prohibits orders." if maximum == 0 else
