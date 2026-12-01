@@ -18,6 +18,7 @@ from .feature_api import feature_index
 from .features import HolidayCalendar
 from .forecast_studio_api import SeriesRequest, model_metadata, usable_models
 from .forecasting import day_string, feature_matrix
+from .inventory_classification import Basis, PurchaseCost, Thresholds, classify
 from .inventory_risk import HORIZON, evaluate
 from .model_api import load_artifact
 from .supply import forecast_evidence, models_for, supply_context
@@ -29,6 +30,12 @@ REFERENCE_ROWS = 90
 class InsightRequest(SeriesRequest):
     product: str | None = Field(None, min_length=1, max_length=4096)
     lookback: Literal[90, 180, 365] = 90
+
+
+class ClassificationRequest(InsightRequest):
+    basis: Basis = "revenue"
+    thresholds: Thresholds = Field(default_factory=Thresholds)
+    costs: list[PurchaseCost] = Field(default_factory=list, max_length=1000)
 
 
 class ExplanationRequest(SeriesRequest):
@@ -71,6 +78,20 @@ def insights_router(engine: Engine, processed: Path, artifacts: Path) -> APIRout
                     if risk:
                         result["findings"].append(risk)
         return {**result, "start": start, "end": end}
+
+    @router.post("/classification")
+    def classification(body: ClassificationRequest, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        dataset = get_active(engine, body.version)
+        sales = load_index(dataset, processed)
+        end = sales.dates[-1]
+        start = date.fromordinal(max(sales.dates[0].toordinal(), end.toordinal() - body.lookback + 1))
+        costs = {(item.product, item.store): item.unit_cost for item in body.costs}
+        if len(costs) != len(body.costs):
+            raise HTTPException(422, "Enter one purchase cost per exact product and store.")
+        filters = Filters(start=start, end=end, product=body.product, store=body.store, category=body.category)
+        return classify(sales, filters, body.basis, costs, body.thresholds)
+
 
     @router.post("/model")
     def prediction(body: ExplanationRequest, response: Response):

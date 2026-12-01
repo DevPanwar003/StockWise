@@ -646,6 +646,17 @@ test('Insights ties business findings and signed model contributions to an uploa
   await expect(business.getByText('Previous units per day')).toBeVisible()
   await expect(business.getByText(/No cause is established/)).toBeVisible()
 
+  const classification = page.getByRole('region', { name: 'ABC–XYZ inventory classification' })
+  await classification.getByRole('combobox', { name: 'ABC value basis' }).selectOption('purchase_cost')
+  await expect(classification.getByText(/1 with missing value evidence/)).toBeVisible()
+  await classification.getByRole('button', { name: 'INS-01', exact: true }).click()
+  await classification.getByRole('spinbutton', { name: 'Purchase unit cost' }).fill('2')
+  await classification.getByRole('button', { name: 'Apply cost' }).click()
+  await expect(classification.getByText(/Total 672/)).toBeVisible()
+  await classification.getByRole('region', { name: 'ABC–XYZ matrix' }).getByRole('button', { name: /100/ }).click()
+  await expect(classification.getByText('AX series', { exact: true })).toBeVisible()
+
+
   await page.getByRole('button', { name: 'Store All stores' }).click()
   await page.getByRole('group', { name: 'Store options' }).getByRole('button', { name: 'North', exact: true }).click()
   await page.getByRole('button', { name: 'Product All products' }).click()

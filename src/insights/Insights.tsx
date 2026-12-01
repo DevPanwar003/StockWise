@@ -5,6 +5,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { compact, dayLabel, percent, units, type Filters } from '../demand-analytics/api'
 import { FacetFilter } from '../demand-analytics/FacetFilter'
 import { modelKey, request as forecastRequest, type Choices, type Dataset, type Model } from '../forecast-studio/api'
+import { InventoryClassification } from './InventoryClassification'
 import type { Metrics, Point, Window } from '../model-lab/api'
 import '../demand-analytics/demand.css'
 import './insights.css'
@@ -251,6 +252,7 @@ export default function Insights() {
             : <p className="panel da-status">{report.summary.records ? 'No findings met the evidence thresholds for this scope.' : 'No sales records match the selected scope.'}</p>}
         </>}
       </section>
+      <InventoryClassification key={dataset.version} version={dataset.version} filters={filters} lookback={days} revision={revision} />
       <section className="panel" aria-labelledby="ins-model">
         <header className="panel-head"><div><h2 id="ins-model">Model explainability</h2><p>Inspect the saved model’s exact next-day prediction and historical reliance.</p></div>
           {choices?.models.length ? <label className="ins-picker"><span className="sr-only">Model to explain</span>
