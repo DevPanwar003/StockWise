@@ -5,7 +5,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { compact, percent, units, type Filters } from '../demand-analytics/api'
 import { FacetFilter } from '../demand-analytics/FacetFilter'
 import { useReadOnly } from '../capabilities'
-import { get, runPath, type Catalog, type Forecast, type Model, type Result, type Run, type RunSummary } from './api'
+import { get, runPath, type Catalog, type Forecast, type Model, type Result, type RollingBacktest, type Run, type RunSummary } from './api'
 import '../demand-analytics/demand.css'
 import './model-lab.css'
 
@@ -21,7 +21,7 @@ function Leaderboard({ result, selected, busy, onSelect }: {
     (a.validation?.mae ?? Infinity) - (b.validation?.mae ?? Infinity)
       || (a.validation?.rmse ?? Infinity) - (b.validation?.rmse ?? Infinity))
   return <section className="panel" aria-labelledby="ml-leaderboard">
-    <header className="panel-head"><div><h2 id="ml-leaderboard">Model leaderboard</h2>
+    <header className="panel-head"><div><h2 id="ml-leaderboard">{result.backtest ? 'One-day diagnostics' : 'Model leaderboard'}</h2>
       <p>{timing ? `${timing.start} to ${timing.end} · ${units(timing.observations)} shared observed dates` : 'More observed days are needed to create chronological splits.'}</p></div>
       <div className="ml-switch" role="group" aria-label="Metrics window">
         <button type="button" aria-pressed={metricWindow === 'validation'} onClick={() => setMetricWindow('validation')}>Validation</button>
@@ -35,7 +35,7 @@ function Leaderboard({ result, selected, busy, onSelect }: {
           const m = model[metricWindow]
           return <tr key={model.model}>
             <th scope="row"><strong>{model.name}</strong>
-              {result.recommended === model.model && <span className="ml-leader">Validation leader</span>}
+              {!result.backtest && result.recommended === model.model && <span className="ml-leader">Validation leader</span>}
               {selected === model.model && <span className="ml-selected">Selected</span>}
             </th>
             <td><strong>{model.status === 'trained' ? (model.artifact_version ? 'Trained' : 'Validation complete') : model.status === 'failed' ? 'Failed' : 'Ineligible'}</strong>
@@ -49,7 +49,7 @@ function Leaderboard({ result, selected, busy, onSelect }: {
         })}</tbody>
       </table>
     </div>
-    <p className="da-panel-note">Recommendation uses minimum validation MAE, then RMSE. At least two models need complete validation scores and a tie has no sole leader. Holdout scores are reported separately.</p>
+    <p className="da-panel-note">{result.backtest ? 'These diagnostics update history between one-day predictions. The rolling backtest supplies the recommendation for this run.' : 'Recommendation uses validation MAE, then RMSE. Holdout scores are reported separately.'}</p>
     <p className="da-panel-note">Bias is forecast minus actual, averaged in units. WAPE is unavailable for zero total actual demand or an unrepresentable ratio. Fit time includes the validation, test, and deployment fits attempted.</p>
   </section>
 }
@@ -96,6 +96,36 @@ function Backtest({ models, selected, recommended }: { models: Model[]; selected
   </section>
 }
 
+function RollingResults({ report }: { report: RollingBacktest }) {
+  const [phase, setPhase] = useState<'validation' | 'test'>('validation')
+  const windows = report.windows[phase]
+  return <section className="panel" aria-labelledby="ml-rolling">
+    <header className="panel-head"><div><h2 id="ml-rolling">{report.horizon}-day rolling backtest</h2>
+      <p>{windows.length ? windows.map(window => `${window.start} to ${window.end}`).join(' · ') : 'No complete shared windows in this period.'}</p></div>
+      <div className="ml-switch" role="group" aria-label="Rolling backtest period">
+        <button type="button" aria-pressed={phase === 'validation'} onClick={() => setPhase('validation')}>Model selection</button>
+        <button type="button" aria-pressed={phase === 'test'} onClick={() => setPhase('test')}>Final holdout</button>
+      </div>
+    </header>
+    <div className="table-scroll da-table ml-table" role="region" aria-label="Rolling backtest metrics" tabIndex={0}>
+      <table><thead><tr>{['Model', 'Evidence', 'MAE', 'RMSE', 'WAPE', 'MASE', 'Signed bias', 'Days'].map(name =>
+        <th key={name} scope="col">{name}</th>)}</tr></thead>
+        <tbody>{report.models.map(model => {
+          const score = model[phase]
+          return <tr key={model.model}><th scope="row">{model.name}
+            {report.recommended === model.model && <span className="ml-leader">Selection leader</span>}</th>
+            <td>{score ? 'Complete' : model[phase === 'test' ? 'test_note' : 'validation_note']}</td>
+            <td>{fmt(score?.mae)}</td><td>{fmt(score?.rmse)}</td><td>{score?.wape == null ? '—' : percent(score.wape)}</td>
+            <td>{fmt(score?.mase)}</td><td>{fmt(score?.bias)}</td><td>{fmt(score?.observations)}</td>
+          </tr>
+        })}</tbody>
+      </table>
+    </div>
+    <p className="da-panel-note">Selection uses complete shared validation windows, ranked by MAE then RMSE, with both baselines required. Final holdout scores do not change the recommendation.</p>
+    <p className="da-panel-note">Bias is forecast minus actual. WAPE requires positive total demand. MASE uses training-only one-day naive errors and is unavailable when a scale is zero or missing.</p>
+  </section>
+}
+
 function Configuration({ result }: { result: Result }) {
   return <section className="panel" aria-labelledby="ml-configuration">
     <header className="panel-head"><div><h2 id="ml-configuration">Run configuration</h2><p>{units(result.observations)} observed days passed to the chronological splitter.</p></div></header>
@@ -125,6 +155,7 @@ export default function ModelLab() {
   const [error, setError] = useState('')
   const [filters, setFilters] = useState<Filters>({})
   const [seed, setSeed] = useState('42')
+  const [horizon, setHorizon] = useState('')
   const [run, setRun] = useState<Run | null>(null)
   const [opened, setOpened] = useState<string | null>(null)
   const [pollRevision, setPollRevision] = useState(0)
@@ -208,7 +239,7 @@ export default function ModelLab() {
     setRunError('')
     try {
       const value = await get<RunSummary>('/runs', undefined, {
-        version: dataset.version, product: filters.product, store: filters.store, seed: Number(seed),
+        version: dataset.version, product: filters.product, store: filters.store, seed: Number(seed), backtest_horizon: horizon ? Number(horizon) : null,
       })
       open(value.id, value)
       setCatalogRevision(revision => revision + 1)
@@ -256,9 +287,12 @@ export default function ModelLab() {
           <FacetFilter key={`product-${dataset.version}`} dimension="product" label="Product" version={dataset.version} filters={filters}
             enabled onChange={product => setFilters({ ...filters, product })} />
           <label><span>Random seed</span><input type="number" required min={0} max={2147483647} value={seed} onChange={event => setSeed(event.target.value)} /></label>
+          <label><span>Evaluation horizon</span><select value={horizon} onChange={event => setHorizon(event.target.value)}>
+            <option value="">One-day diagnostics</option>{[7, 14, 30].map(days => <option key={days} value={days}>{days} days</option>)}
+          </select></label>
           <button type="submit" className="button ml-train" disabled={Boolean(isTraining)}><Play size={15} aria-hidden /> Train models</button>
         </form>
-        <p className="ml-method">Chronological split · approximately 60% training, 20% validation, 20% holdout. Forecast origins advance one day at a time as observations become available.</p>
+        <p className="ml-method">Chronological split · approximately 60% training, 20% validation, 20% holdout. Rolling backtests use up to three selection windows and two final holdout windows. Each forecast starts from the history available at its origin.</p>
       </section>}
       {runError && <p className="da-status da-error" role="alert">{runError}
         {opened && <button type="button" className="da-text-button" onClick={() => setPollRevision(value => value + 1)}> Reload run</button>}</p>}
@@ -278,7 +312,8 @@ export default function ModelLab() {
         {activeRun.status === 'failed' && <p className="panel da-status da-error" role="alert">{activeRun.error}</p>}
         {activeRun.result && <>
           <Configuration result={activeRun.result} />
-          <Leaderboard key={activeRun.id} result={activeRun.result} selected={activeRun.selected_model} busy={choosing || readOnly} onSelect={model => void pick(model)} />
+          {activeRun.result.backtest && <RollingResults key={`rolling-${activeRun.id}`} report={activeRun.result.backtest} />}
+          <Leaderboard key={`leaderboard-${activeRun.id}`} result={activeRun.result} selected={activeRun.selected_model} busy={choosing || readOnly} onSelect={model => void pick(model)} />
           {activeRun.selected_model && <section className="panel" aria-labelledby="ml-forecast">
             <header className="panel-head"><div><h2 id="ml-forecast">Selected model forecast</h2>
               <p>{activeRun.result.models.find(item => item.model === activeRun.selected_model)?.name} · next calendar day after the latest observation</p></div></header>
@@ -286,7 +321,7 @@ export default function ModelLab() {
             {forecastError && <p className="da-panel-note" role="alert">{forecastError}</p>}
             {forecast && <p className="ml-forecast-value"><strong>{fmt(forecast.forecast)}</strong> {forecast.forecast === null ? 'Required history unavailable' : 'units'} · {forecast.date}</p>}
           </section>}
-          <Backtest key={activeRun.id} models={activeRun.result.models} selected={activeRun.selected_model} recommended={activeRun.result.recommended} />
+          <Backtest key={`observations-${activeRun.id}`} models={activeRun.result.models} selected={activeRun.selected_model} recommended={activeRun.result.recommended} />
         </>}
       </div>}
     </>}

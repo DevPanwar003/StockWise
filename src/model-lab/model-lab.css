@@ -1,6 +1,6 @@
-.ml-form { display: grid; grid-template-columns: 1fr 1.2fr minmax(115px, .65fr) auto; align-items: end; gap: 9px; }
+.ml-form { display: grid; grid-template-columns: 1fr 1.2fr minmax(115px, .65fr) minmax(125px, .8fr) auto; align-items: end; gap: 9px; }
 .ml-form > label { display: grid; gap: 4px; min-width: 0; font-weight: 600; font-size: .8125rem; }
-.ml-form > label input, .ml-backtest-controls select { width: 100%; min-height: 36px; min-width: 0; border: 1px solid var(--border); background: var(--canvas); border-radius: 7px; padding: 5px 8px; }
+.ml-form > label input, .ml-form > label select, .ml-backtest-controls select { width: 100%; min-height: 36px; min-width: 0; border: 1px solid var(--border); background: var(--canvas); border-radius: 7px; padding: 5px 8px; }
 .ml-form .ml-train { margin: 0; min-height: 36px; color: var(--accent); background: var(--accent-bg); font-weight: 650; white-space: nowrap; }
 .ml-method { margin-top: 8px; color: var(--muted); font-size: .8125rem; }
 .ml-results { display: grid; gap: 14px; min-width: 0; }

@@ -240,7 +240,8 @@ def recommend(results: list[dict]) -> str | None:
     return first["model"]
 
 
-def train(index: FeatureIndex, key: Key, seed: int, holidays: HolidayCalendar | None, save, log_failure) -> dict:
+def train(index: FeatureIndex, key: Key, seed: int, holidays: HolidayCalendar | None, save, log_failure,
+          *, backtest_horizon: int | None = None) -> dict:
     series = index.series[key]
     days = series.ordered[-MAX_TRAINING_HISTORY:]
     results = [dict(model=model.key, name=model.name, config=model.config, status="ineligible", reason=None,
@@ -307,6 +308,11 @@ def train(index: FeatureIndex, key: Key, seed: int, holidays: HolidayCalendar | 
                 row["reason"] = f"Final fit or artifact save failed ({type(error).__name__})."
         row["training_seconds"] = training_seconds
     outcome["recommended"] = recommend(results)
+    if backtest_horizon is not None:
+        from .backtesting import backtest
+
+        report = backtest(index, key, days, x, y, split, backtest_horizon, seed, holidays, log_failure)
+        outcome.update(backtest=report, recommended=report["recommended"])
     return outcome
 
 

@@ -19,7 +19,17 @@ export interface Model {
   validation_points: Point[]; test_points: Point[]; artifact_version: string | null; config: Record<string, unknown>
 }
 
+export interface RollingBacktest {
+  horizon: 7 | 14 | 30
+  windows: Record<'validation' | 'test', { origin: string; start: string; end: string }[]>
+  models: { model: string; name: string; validation: RollingMetrics | null; test: RollingMetrics | null;
+    validation_note: string | null; test_note: string | null }[]
+  recommended: string | null
+}
+type RollingMetrics = Metrics & { mase: number | null }
+
 export interface Result {
+  backtest?: RollingBacktest
   configuration: {
     pipeline_version: string; seed: number; history_limit: number; features: string[]
     numpy: string; scikit_learn: string; scipy: string; xgboost: string | null

@@ -51,6 +51,12 @@ Each estimator must forecast every shared validation date to enter the compariso
 
 The `model_runs` migration records run status, dataset version, configuration, results, fit duration, and explicit model selection. Server-generated run IDs scope JSON artifacts, stored by atomic rename with SHA-256 checksums. Ridge uses numeric coefficients, Random Forest uses tree arrays, and XGBoost uses its native JSON format. Artifact loading verifies run, source, seed, pipeline format, and digest before prediction. No artifact upload or executable deserialization is involved. Selected-model forecasts recreate feature inputs using the stored holiday calendar snapshot.
 
+### Rolling-origin Model Lab backtests
+
+An optional `backtest_horizon` of 7, 14 or 30 days scores fixed-origin recursive forecasts on up to three disjoint selection windows and two disjoint holdout windows inside the existing chronological partitions. Shared windows require complete observed targets and enough calendar history for both baselines. Each fit and preprocessing step sees only its origin's history. Later origins can use observations that have arrived by then. Missing days leave windows unavailable.
+
+Selection uses complete validation MAE and then RMSE, with both baselines required. Holdout scores cannot change the recommendation. Bias is forecast minus actual. WAPE uses total observed demand. MASE averages errors scaled by the origin's training-only consecutive-day naive MAE, with unavailable results for missing or zero scales. The one-day diagnostics, artifact format and Phase 1 calibration fields remain available.
+
 ## Forecast Studio
 
 `POST /api/forecasts/models` lists compatible trained artifacts for the exact active product and store series. `POST /api/forecasts` verifies the model checksum, source dataset, pipeline version, and series. It loads the training calendar snapshot and produces fixed-origin predictions. Existing one-day learners retain their feature order and preprocessing. A recursive overlay supplies only earlier predictions for demand lags and rolling windows after the cutoff. Price, discount, and promotion come from the last eligible observed day. The overlay never reads new actuals once the horizon begins. XGBoost loads the native booster once per forecast request.

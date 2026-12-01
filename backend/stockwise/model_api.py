@@ -6,6 +6,7 @@ import os
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from threading import BoundedSemaphore
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Response
@@ -28,6 +29,7 @@ class TrainRequest(BaseModel):
     product: str = Field(min_length=1, max_length=4096)
     store: str | None = Field(None, max_length=4096)
     seed: int = Field(42, ge=0, le=2_147_483_647)
+    backtest_horizon: Literal[7, 14, 30] | None = None
 
 
 class SelectRequest(BaseModel):
@@ -101,7 +103,7 @@ def model_router(engine: Engine, processed: Path, artifacts: Path, calendar_path
             raise HTTPException(404, "This model run is unavailable for the active dataset.")
         return run
 
-    def training_task(run_id, dataset_version, checksum, path, key, seed):
+    def training_task(run_id, dataset_version, checksum, path, key, seed, horizon):
         directory = artifacts / run_id
         def persist(model, payload):
             return save_artifact(directory, run_id, dataset_version, checksum, seed, model, payload)
@@ -111,7 +113,7 @@ def model_router(engine: Engine, processed: Path, artifacts: Path, calendar_path
 
         try:
             directory.mkdir(parents=True, exist_ok=False)
-            result = train(feature_index(path), key, seed, holidays, persist, log_failure)
+            result = train(feature_index(path), key, seed, holidays, persist, log_failure, backtest_horizon=horizon)
             values = {"status": "completed", "result": result, "finished_at": utc_now()}
         except Exception:
             logger.exception("Forecast run %s failed", run_id)
@@ -168,7 +170,7 @@ def model_router(engine: Engine, processed: Path, artifacts: Path, calendar_path
                 session.flush()
                 result = run_summary(run)
                 session.commit()
-            background.add_task(training_task, result["id"], dataset.version, dataset.sha256, path, key, body.seed)
+            background.add_task(training_task, result["id"], dataset.version, dataset.sha256, path, key, body.seed, body.backtest_horizon)
             return result
         except Exception:
             capacity.release()
