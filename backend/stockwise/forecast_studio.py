@@ -5,6 +5,7 @@ from statistics import fmean, stdev
 
 from scipy import stats
 
+from .advanced_forecasting import ADVANCED_MODELS
 from .feature_registry import LAGS
 from .features import FeatureIndex, HolidayCalendar, Key, generate
 from .forecasting import day_string, feature_row, load_booster, predict
@@ -59,7 +60,7 @@ def project(index: FeatureIndex, key: Key, cutoff: int, horizon: int, payload: d
         day = cutoff + lead
         row = generate(index, key, day, cutoff, True, calendar, projected=later)
         features = row["features"]
-        estimate = predict(payload, feature_row(features), booster=booster)[0]
+        estimate = predict(payload, feature_row(features), booster=booster, lead=lead)[0]
         if estimate is not None:
             later[day] = estimate
         low, high = interval_bounds(estimate, lead, payload.get("alpha", 0.), calibration)
@@ -88,6 +89,8 @@ def project(index: FeatureIndex, key: Key, cutoff: int, horizon: int, payload: d
         warnings.append("At least one prediction exceeds the highest observed demand in the last 28 calendar days.")
     if payload["kind"] in {"ridge", "forest", "xgboost", "moving_average", "naive", "seasonal_naive"}:
         warnings.append("Later steps can depend on earlier predictions. One-day holdout scores do not measure errors over this horizon.")
+    elif payload["kind"] in ADVANCED_MODELS:
+        warnings.append("This forecast projects the model state at the origin. Its one-day holdout does not establish multi-day accuracy.")
     else:
         warnings.append("The exponential-smoothing level stays fixed after the cutoff. Its one-day holdout does not establish multi-day accuracy.")
     return {

@@ -12,6 +12,7 @@ from scipy.optimize import minimize_scalar
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import Ridge
 
+from .advanced_forecasting import ADVANCED_MODELS, fit_state, predict_state
 from .features import FeatureIndex, HolidayCalendar, Key, generate
 
 MAX_TRAINING_HISTORY = 3000
@@ -39,6 +40,11 @@ MODELS = (
     Model("seasonal_naive", "Seasonal naive", 7, {"lag": PERIOD}),
     Model("moving_average", "Moving average", 7, {"window": PERIOD}),
     Model("ses", "Simple exponential smoothing", 28, {"alpha_bounds": [0.01, 0.99]}),
+    Model("holt", "Holt", 14, {"alpha": .2, "beta": .1}),
+    Model("holt_winters", "Holt-Winters (weekly additive)", 28, {"alpha": .2, "beta": .1, "gamma": .2, "period": PERIOD}),
+    Model("croston", "Croston", 14, {"alpha": .2}),
+    Model("sba", "SBA", 14, {"alpha": .2}),
+    Model("tsb", "TSB", 14, {"alpha": .2, "beta": .1}),
     Model("ridge", "Ridge regression", 30, {"alpha": 1.0}),
     Model("forest", "Random forest", 60, {"n_estimators": 64, "max_depth": 6, "min_samples_leaf": 3, "n_jobs": 1}),
     Model("xgboost", "XGBoost", 100, {"n_estimators": 80, "max_depth": 4, "learning_rate": .08,
@@ -118,6 +124,10 @@ def smooth(actual, alpha: float, state=None):
 
 def fit(model: Model, x, y, seed: int) -> dict:
     key = model.key
+    if key in ADVANCED_MODELS:
+        if len(y) < model.min_train:
+            raise ValueError("Insufficient observations for the configured model.")
+        return fit_state(key, model.config, y)
     if key in BASELINE_FEATURES:
         return {"kind": key, "feature": BASELINE_FEATURES[key]}
     if key == "ses":
@@ -179,11 +189,13 @@ def load_booster(payload: dict):
     return booster
 
 
-def predict(payload: dict, x: np.ndarray, actual=None, *, booster=None):
-    """Only SES consumes successive actuals, after forecasting their respective days."""
+def predict(payload: dict, x: np.ndarray, actual=None, *, booster=None, lead=1):
+    """State models consume actuals only in one-day diagnostics, after issuing each prediction."""
     kind = payload["kind"]
     if kind in BASELINE_FEATURES:
         values = x[:, FEATURES.index(payload["feature"])]
+    elif kind in ADVANCED_MODELS:
+        values = predict_state(payload, len(x), actual, lead)
     elif kind == "ses":
         values = (smooth(actual, payload["alpha"], payload["state"])[0]
                   if actual is not None else [payload["state"]] * len(x))
@@ -211,6 +223,8 @@ def eligibility(model: Model, dates: tuple[int, ...], split: Split, x, y) -> str
         return "XGBoost is optional and is not installed."
     if model.key in {"forest", "xgboost", "ridge"} and np.all(y[:split.train_end] == y[0]):
         return "Training demand is constant; the regression model adds no useful demand signal."
+    if model.key in ADVANCED_MODELS and any(b - a != 1 for a, b in zip(dates[:split.validation_end - 1], dates[1:split.validation_end])):
+        return "This model requires consecutive daily observations through the validation window."
     if model.key == "ses" and any(b - a != 1 for a, b in zip(dates[:split.train_end - 1], dates[1:split.train_end])):
         return "Exponential smoothing requires consecutive daily training observations."
     if model.key in BASELINE_FEATURES:
@@ -265,6 +279,7 @@ def train(index: FeatureIndex, key: Key, seed: int, holidays: HolidayCalendar | 
     x = feature_matrix(index, key, days, holidays)
     y = np.asarray([series.days[day].units for day in days], dtype=float)
     next_x = feature_matrix(index, key, (days[-1] + 1,), holidays) if days[-1] < date.max.toordinal() else None
+    advanced_history_complete = all(b - a == 1 for a, b in zip(days, days[1:]))
     for model, row in zip(MODELS, results):
         problem = eligibility(model, days, split, x, y)
         if problem:
@@ -291,14 +306,21 @@ def train(index: FeatureIndex, key: Key, seed: int, holidays: HolidayCalendar | 
             # Test availability can never change the validation leaderboard or recommendation.
             row["status"] = "trained"
             try:
-                refitted = fit_prefix(right)
-                row["test"], row["test_points"] = evaluate(refitted, x[right:], y[right:], days[right:])
-                if row["test"] is None:
-                    row["test_note"] = "Required inputs were missing on one or more test dates."
+                if model.key in ADVANCED_MODELS and not advanced_history_complete:
+                    row["test_note"] = "Daily observations contain gaps through the test window."
+                else:
+                    refitted = fit_prefix(right)
+                    row["test"], row["test_points"] = evaluate(refitted, x[right:], y[right:], days[right:])
+                    if row["test"] is None:
+                        row["test_note"] = "Required inputs were missing on one or more test dates."
             except Exception as error:
                 log_failure(model.key, "test", error)
                 row["test_note"] = f"Holdout test failed ({type(error).__name__})."
             try:
+                if model.key in ADVANCED_MODELS and not advanced_history_complete:
+                    row["reason"] = "Deployment fit is unavailable because daily observations contain gaps."
+                    row["training_seconds"] = training_seconds
+                    continue
                 final = fit_prefix(len(days))
                 if next_x is not None:
                     row["next_day"] = {"date": day_string(days[-1] + 1), "forecast": predict(final, next_x)[0]}

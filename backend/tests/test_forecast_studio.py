@@ -93,7 +93,7 @@ def test_forecast_api_uses_saved_series_model_and_horizon(client, settings):
     assert client.post(API + "/models", json={**scope, "category": "D"}).status_code == 422
     run = client.post("/api/models/runs", json=scope).json()
     choices = client.post(API + "/models", json=scope).json()["models"]
-    assert {item["model"] for item in choices} == {"naive", "moving_average", "seasonal_naive"}
+    assert {item["model"] for item in choices} == {"naive", "moving_average", "seasonal_naive", "holt", "croston", "sba", "tsb"}
     query = {**scope, "run_id": run["id"], "model": "seasonal_naive", "horizon": 14, "history_days": 30}
     response = client.post(API, json=query)
     assert response.status_code == 200, response.text

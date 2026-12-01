@@ -13,6 +13,7 @@ from .feature_api import feature_index
 from .features import FeatureIndex, HolidayCalendar, Key
 from .forecast_studio import project
 from .forecast_studio_api import usable_models
+from .advanced_forecasting import ADVANCED_MODELS
 from .forecasting import BASELINE_FEATURES, day_string
 from .inventory_risk import Inventory, MAX_FORECAST_AGE, inventory_index, stock_at
 from .inventory_timeline import valid_units
@@ -198,7 +199,8 @@ def forecast_evidence(ctx: SupplyContext, key: Key, selection, artifacts: Path, 
         calendar = (HolidayCalendar(date.fromisoformat(calendar_config["start"]), date.fromisoformat(calendar_config["end"]),
                                     frozenset(date.fromisoformat(item) for item in calendar_config["holidays"]))
                     if calendar_config else None)
-        errors = model["test_points"]
+        # Legacy uncertainty consumers have no verified error policy for these new models.
+        errors = [] if payload["kind"] in ADVANCED_MODELS else model["test_points"]
         existing = saved.values if saved else []
         values = list(existing)
         required = gap + horizon
