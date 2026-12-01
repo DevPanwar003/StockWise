@@ -66,6 +66,7 @@ Use Python 3.12 and Node.js 22.12 or later. On Windows, use PowerShell 7. Run th
 ```powershell
 Set-Location backend
 py -3.12 -m venv .venv
+& ./.venv/Scripts/python.exe -m pip install --upgrade --no-deps pip==26.3
 & ./.venv/Scripts/python.exe -m pip install -r requirements-dev.txt
 & ./.venv/Scripts/python.exe -m pip check
 

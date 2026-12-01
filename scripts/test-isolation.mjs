@@ -48,3 +48,9 @@ test('workspace cleanup refuses a replaced directory and preserves another sessi
     await other.cleanup()
   }
 })
+
+
+test('frontend Docker context excludes generated credential and local database inputs', async () => {
+  const ignored = (await readFile(new URL('../.dockerignore', import.meta.url), 'utf8')).split(/\r?\n/)
+  for (const entry of ['.secrets', '.env.*', 'backend/var', '*.pem', '*.key']) assert.ok(ignored.includes(entry), entry)
+})

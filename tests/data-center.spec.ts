@@ -482,6 +482,22 @@ test('Saved models drive forecasts, risk, and a budget-checked purchase plan', a
   await expect(page.getByRole('alert').filter({ hasText: 'Selected model evidence changed' })).toBeVisible()
   await expect(exportPlan).toBeDisabled()
   expect(downloads).toBe(0)
+  await page.getByRole('button', { name: 'Recalculate plan' }).click()
+  await expect(exportPlan).toBeEnabled()
+  await page.route('**/api/replenishment/export', async route => {
+    const payload = route.request().postDataJSON()
+    // A different signing key and an altered signature both yield the server's unverifiable response.
+    payload.evidence.signature = '0'.repeat(64)
+    await route.continue({ postData: JSON.stringify(payload) })
+  })
+  await exportPlan.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'The plan receipt cannot be verified' })).toBeVisible()
+  await expect(exportPlan).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Recalculate plan' })).toBeEnabled()
+  expect(downloads).toBe(0)
+  await page.unroute('**/api/replenishment/export')
+  await page.getByRole('button', { name: 'Recalculate plan' }).click()
+  await expect(exportPlan).toBeEnabled()
 })
 
 

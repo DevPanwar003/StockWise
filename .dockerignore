@@ -7,3 +7,8 @@ __pycache__
 .env
 secrets
 test-results
+.env.*
+.secrets
+backend/var
+*.pem
+*.key
