@@ -44,7 +44,7 @@ The frontend is React, TypeScript, Vite, Tailwind CSS, and Recharts. The backend
 
 ## Quick start with Docker Compose
 
-Requires Docker Engine with Compose v2 and Node.js 22.12+ for the setup, seeding, and smoke scripts. From `stockwise/`:
+Requires Docker Engine with Compose v2 and Node.js 22.12+ for the setup, seeding, and smoke scripts. From the repository root:
 
 ```sh
 node scripts/setup-secrets.mjs
@@ -59,30 +59,49 @@ Optional settings live in `.env`, which you can create from [the template](.env.
 
 ## Local development
 
-Requires Node.js 22.12+ and Python 3.12+. Use two terminals from the repository root.
+Use Python 3.12 and Node.js 22.12 or later. On Windows, use PowerShell 7. Run the commands from the cloned repository root. The frontend, Vite, and Playwright configuration are at that root. Python code, Alembic configuration, and pinned requirements are in `backend/`. The project needs no sibling checkout.
 
 **Backend (PowerShell)**
 
 ```powershell
-cd stockwise/backend
-python -m venv .venv
-.venv/Scripts/python.exe -m pip install --upgrade pip==26.3
-.venv/Scripts/python.exe -m pip install -r requirements-dev.txt
-.venv/Scripts/python.exe -m alembic upgrade head
-.venv/Scripts/python.exe -m uvicorn stockwise.api:app --host 127.0.0.1 --port 8000
+Set-Location backend
+py -3.12 -m venv .venv
+& ./.venv/Scripts/python.exe -m pip install -r requirements-dev.txt
+& ./.venv/Scripts/python.exe -m pip check
+
+# In this terminal, discard inherited StockWise settings and target a new SQLite database.
+Get-ChildItem Env:STOCKWISE_* | Remove-Item
+$demo = [IO.Directory]::CreateTempSubdirectory('stockwise-demo-')
+$env:STOCKWISE_STORAGE = $demo.FullName
+$db = (Join-Path $demo.FullName 'stockwise.db').Replace('\', '/')
+$env:STOCKWISE_DATABASE_URL = "sqlite:///$db"
+if (Test-Path -LiteralPath $db) { throw 'Expected a new demo database.' }
+& ./.venv/Scripts/python.exe -m alembic upgrade head
+if ($LASTEXITCODE) { throw 'Demo migration failed.' }
+& ./.venv/Scripts/python.exe -m uvicorn stockwise.api:app --host 127.0.0.1 --port 8000
 ```
 
-On macOS and Linux use `.venv/bin/python`. Install `requirements-xgboost.txt` in the same environment to enable optional XGBoost.
+If the Windows launcher is unavailable, use the full path to your Python 3.12 executable in place of `py -3.12`. On macOS and Linux create the environment with `python3.12 -m venv .venv` and use `.venv/bin/python`. Optional XGBoost uses `requirements-xgboost.txt`. Keep the temporary demo directory for the session and stop the server with Ctrl+C. Running this block again creates a separate workspace.
 
-**Frontend**
+**Frontend and synthetic demo**
 
-```sh
-cd stockwise
-npm ci
-npm run dev
+In a second PowerShell terminal at the repository root:
+
+```powershell
+npm.cmd ci
+$env:STOCKWISE_API_TARGET = 'http://127.0.0.1:8000'
+npm.cmd run dev -- --strictPort
 ```
 
-Open [the Vite app](http://127.0.0.1:5174/). Vite proxies `/api` to the backend. To populate a fresh development workspace, run `node scripts/demo-data.mjs http://127.0.0.1:5174` from `stockwise/`. The command `node scripts/demo-data.mjs --csv` writes the synthetic source CSV to standard output.
+Open [Vite development UI](http://127.0.0.1:5174/). Vite proxies `/api` to port 8000. The production preview uses port 4174 and the same proxy setting. Use a different loopback port and update the proxy if 8000 is occupied. Do not seed an existing server on an occupied port.
+
+In a third terminal at the repository root, after verifying the new demo server is running:
+
+```powershell
+node scripts/demo-data.mjs http://127.0.0.1:5174
+```
+
+The seeder uploads synthetic demand with embedded inventory, activates the CSV, and trains and selects models for three series. It refuses a workspace containing other datasets. In Forecast Studio choose `Coffee-01` at `North`. Inventory Risk shows its synthetic inventory from the CSV. In Replenishment select the exact series, enter lead and review days, and use an explicit manual buffer if automatic calibration is unavailable. The CSV-only command `node scripts/demo-data.mjs --csv` writes the synthetic source to standard output. For a separate labelled simulated snapshot, use Data Center’s inventory snapshot workflow and confirm activation in this demo workspace.
 
 ## Environment variables
 
@@ -120,7 +139,7 @@ To trace inventory on the API host, run `python -m stockwise.inventory_diagnosti
 
 Demo counts are synthetic and labeled in the UI and exports. The generator cycles through approximate half-day, six-day, 18-day, and 50-day stock coverage using each series’ recent observed demand. Forecasts can produce different outcomes from those design targets. Inbound without a date is shown but excluded from orders. Dated inbound contributes before demand on its scheduled day within the lead or review window. A newly planned order is received after lead-time demand and before review demand starts. Undated and due or overdue shipments are excluded until verified. A planner-entered inbound override replaces the snapshot shipment for that row.
 
-In Replenishment, **Series scope** accepts a product ID, a store ID, or a pair in product-then-store order such as `SKU-1001 | STORE-01`. Matching ignores case and extra whitespace when the pair is unambiguous. Leave the field blank to include all series within the planning limit. A manual quantity reserves budget before the planner reallocates eligible packs. Enter zero to cancel an order or clear the field to restore automatic allocation. Budget totals show supplier quotes and any opt-in selling-price estimates separately.
+In Replenishment, **Search** accepts unambiguous product, store, and combined input such as `SKU-1001 | STORE-01`. It also supports normalized substring discovery. If a literal ID competes with a pair, or normalized IDs collide, choose an exact scope from the candidates. Exact product, exact store, and exact product/store modes preserve case, punctuation, Unicode spelling, and leading zeros. Blank search covers all series within the planning limit. A manual quantity reserves budget before the planner reallocates eligible packs. Enter zero to cancel an order or clear the field to restore automatic allocation. Budget totals show supplier quotes and any opt-in selling-price estimates separately.
 5. Open **Insights** for evidence-linked findings and saved-model attributions. Use **Scenario Planner** to save and compare baseline and modified policies.
 
 ## ML workflow and evaluation
@@ -131,6 +150,8 @@ The deployment artifact refits on eligible history. Multi-day forecasts use recu
 
 ## Checks
 
+The local verification covers the disposable SQLite workflow. PostgreSQL and Docker runtime verification require a separate authorized environment. The signed export receipt is process-local, so a restart or a request served by a different worker requires recalculating the plan. The optimizer is limited to 100 series. A feasible allocation passed the budget and supplier checks but may lack a proven cost or benefit optimum. An unavailable allocation blocks export.
+
 From the checkout's `backend` directory, run `.venv/Scripts/python.exe -m pytest -q` on Windows or `.venv/bin/python -m pytest -q` on macOS or Linux. From the checkout root:
 
 ```sh
@@ -139,7 +160,7 @@ npm exec playwright install chromium
 npm test
 ```
 
-Playwright creates a fresh temporary SQLite workspace, listens on ephemeral loopback ports, and migrates only the isolated database before checking the production frontend build. Set STOCKWISE_TEST_PYTHON to an existing Python interpreter with the pinned test dependencies if backend/.venv is unavailable. Run node --test scripts/test-isolation.mjs from the checkout root to verify launcher environment and cleanup safeguards. To benchmark generated workloads, run `python -m scripts.benchmark` from `stockwise/backend` in the backend environment. See [release verification](docs/RELEASE.md) for measured runs and advisory checks.
+Playwright creates a fresh temporary SQLite workspace, listens on ephemeral loopback ports, and migrates only the isolated database before checking the production frontend build. The launcher resolves `backend/.venv` from the checkout location. `STOCKWISE_TEST_PYTHON` is an optional explicit override. `STOCKWISE_BROWSER_CHANNEL=chrome` uses installed Chrome. Otherwise install Playwright Chromium with `npx playwright install chromium` when needed. Run node --test scripts/test-isolation.mjs from the checkout root to verify launcher environment and cleanup safeguards. To benchmark generated workloads, run `python -m scripts.benchmark` from `backend/` in the backend environment. See [release verification](docs/RELEASE.md) for measured runs and advisory checks.
 
 ## Screenshots and portfolio
 

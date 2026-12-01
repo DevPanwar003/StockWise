@@ -2,7 +2,7 @@
 
 ## Local production stack
 
-Run from `stockwise/` with Docker Engine and Compose v2:
+Run from the repository root with Docker Engine and Compose v2:
 
 ```sh
 node scripts/setup-secrets.mjs

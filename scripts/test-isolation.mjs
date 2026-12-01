@@ -1,8 +1,24 @@
 import assert from 'node:assert/strict'
 import { mkdir, rename, writeFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tmpdir } from 'node:os'
 import { test } from 'node:test'
-import { createWorkspace, testEnvironment } from '../tests/start-preview.ts'
+import { checkoutPaths, createWorkspace, testEnvironment } from '../tests/start-preview.ts'
+
+test('browser launcher resolves its own checkout from an unrelated working directory', () => {
+  const original = process.cwd()
+  const root = fileURLToPath(new URL('../', import.meta.url))
+  try {
+    process.chdir(tmpdir())
+    const paths = checkoutPaths()
+    assert.equal(paths.root, root)
+    assert.equal(join(paths.backend, 'requirements-dev.txt'), join(root, 'backend', 'requirements-dev.txt'))
+    assert.equal(paths.localPython, join(root, 'backend', '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'))
+  } finally {
+    process.chdir(original)
+  }
+})
 
 test('test child never inherits database, secrets, calendar or workspace settings', () => {
   const env = testEnvironment({

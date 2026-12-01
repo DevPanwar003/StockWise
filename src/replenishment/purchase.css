@@ -1,7 +1,9 @@
 .rp-form, .rp-form > fieldset, .rp-results { display: grid; gap: 14px; min-width: 0; }
 .rp-fields { display: grid; grid-template-columns: 1.3fr repeat(4, minmax(0, 1fr)); gap: 8px; align-items: end; }
 .rp-fields label, .rp-item-fields label { display: grid; min-width: 0; gap: 4px; font-size: .8125rem; font-weight: 600; }
-.rp-fields input, .rp-item-fields input, .rp-table input { min-width: 0; width: 100%; min-height: 34px; border: 1px solid var(--border); border-radius: 7px; background: var(--canvas); color: var(--text); padding: 5px 7px; }
+.rp-fields input, .rp-fields select, .rp-item-fields input, .rp-table input { min-width: 0; width: 100%; min-height: 34px; border: 1px solid var(--border); border-radius: 7px; background: var(--canvas); color: var(--text); padding: 5px 7px; }
+.rp-scope-choices { display: grid; gap: 5px; margin-top: 8px; }
+.rp-scope-choices button { text-align: left; overflow-wrap: anywhere; }
 .rp-options { display: flex; align-items: center; gap: 8px 13px; flex-wrap: wrap; margin-top: 9px; }
 .rp-options label { display: inline-flex; align-items: center; gap: 6px; font-size: .8125rem; }
 .rp-options input { accent-color: var(--accent); }

@@ -545,6 +545,59 @@ test('Manual purchase cancellation releases budget and clearing it restores allo
   await expect(second).toHaveAttribute('placeholder', '0')
 })
 
+test('Ambiguous purchase search offers exact choice and drops obsolete responses', async ({ page, request }) => {
+  const uploaded = await request.post('/api/datasets', {
+    data: 'date,sku,store,units,inventory\n2025-01-01,A B,X,1,10\n2025-01-01,A,B,1,12\n',
+    headers: { 'Content-Type': 'text/csv', 'X-Filename': 'literal-scope.csv' },
+  })
+  expect(uploaded.status()).toBe(201)
+  const draft = await uploaded.json()
+  const validated = await request.post(`/api/datasets/${draft.id}/validate`, { data: { mapping: draft.preview.suggested_mapping } })
+  expect(validated.ok()).toBeTruthy()
+  expect((await request.post(`/api/datasets/${draft.id}/activate`, {
+    data: { report_id: (await validated.json()).report_id, acknowledge_issues: true },
+  })).ok()).toBeTruthy()
+
+  await page.goto('/replenishment')
+  await page.getByLabel('Supplier lead days').fill('1')
+  await page.getByLabel('Review period (days)').fill('2')
+  await page.getByLabel('Series scope').fill('A B')
+  const calculate = page.getByRole('button', { name: 'Calculate purchase plan' })
+  await calculate.click()
+  await expect(page.getByRole('alert')).toContainText('multiple interpretations')
+  const choices = page.getByRole('list', { name: 'Exact scope choices' })
+  await expect(choices.getByRole('button')).toHaveCount(2)
+  await choices.getByRole('button', { name: 'Product “A B”', exact: true }).click()
+  await calculate.click()
+  const result = page.getByRole('region', { name: 'Purchase plan data' })
+  await expect(result.getByRole('cell', { name: '10 observed' })).toBeVisible()
+
+  let release!: () => void
+  const hold = new Promise<void>(resolve => { release = resolve })
+  let captured!: () => void
+  const capture = new Promise<void>(resolve => { captured = resolve })
+  await page.route('**/api/replenishment', async route => {
+    const payload = route.request().postDataJSON()
+    if (payload.selection?.product !== 'A B') return route.continue()
+    const response = await route.fetch()
+    captured()
+    await hold
+    await route.fulfill({ response }).catch(() => {})
+  })
+  await calculate.click()
+  await capture
+  await page.getByLabel('Scope mode').selectOption('pair')
+  await page.getByLabel('Exact product ID').fill('A')
+  await page.getByLabel('Exact store ID').fill('B')
+  await expect(result).toHaveCount(0)
+  await calculate.click()
+  await expect(result.getByRole('cell', { name: '12 observed' })).toBeVisible()
+  release()
+  await page.unrouteAll({ behavior: 'wait' })
+  await expect(result.getByRole('cell', { name: '12 observed' })).toBeVisible()
+  await expect(result.getByRole('cell', { name: '10 observed' })).toHaveCount(0)
+})
+
 test('Insights ties business findings and signed model contributions to an uploaded series', async ({ page, request }) => {
   const csv = ['date,sku,units,store']
   for (let i = 0; i < 56; i++) {

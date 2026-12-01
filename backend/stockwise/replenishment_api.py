@@ -1,8 +1,5 @@
 import hmac
-import re
 import secrets
-import unicodedata
-from collections.abc import Iterator
 from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
@@ -14,48 +11,12 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from .demand_api import get_active
-from .features import Key
 from .forecasting import day_string
 from .inventory_timeline import snapshot_receipt, valid_units
 from .replenishment import MAX_UNIT_COST, ORDER_LIMIT, finalize, money_cents, product_policy
 from .replenishment_export import COMPONENTS, POLICY, digest, issue_receipt, purchase_csv, sign
+from .replenishment_scope import ExactScope, matching_plan_keys
 from .supply import MAX_SERIES, forecast_evidence, models_for, supply_context
-
-
-PAIR_SEPARATOR = re.compile(r"\s*[,/|;:·]\s*|\s+[-–—]\s+|\s+")
-
-
-def normalize_identifier(value: str) -> str:
-    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
-
-
-def scope_pairs(value: str) -> Iterator[tuple[str, str]]:
-    for separator in PAIR_SEPARATOR.finditer(value):
-        yield value[:separator.start()], value[separator.end():]
-
-
-def matching_plan_keys(keys: list[Key], scope: str) -> list[Key]:
-    query = normalize_identifier(scope)
-    if not query:
-        return keys
-    # Prefer explicitly spelled IDs if the dataset contains variants that normalize alike.
-    raw_matches = set(keys).intersection(scope_pairs(scope.strip()))
-    if len(raw_matches) > 1:
-        raise HTTPException(422, "This scope identifies multiple pairs. Enter the exact product ID and store ID separated by |.")
-    if raw_matches:
-        return [key for key in keys if key in raw_matches]
-    normalized = [(key, normalize_identifier(key[0]), normalize_identifier(key[1]) if key[1] is not None else None)
-                  for key in keys]
-    pair_matches = {(product, store) for _, product, store in normalized}.intersection(scope_pairs(query))
-    if pair_matches:
-        matches = [key for key, product, store in normalized if (product, store) in pair_matches]
-        if len(matches) > 1:
-            raise HTTPException(422, "This scope identifies multiple pairs. Enter the exact product ID and store ID separated by |.")
-        return matches
-    exact_ids = [key for key, product, store in normalized if query in (product, store)]
-    if exact_ids:
-        return exact_ids
-    return [key for key, product, store in normalized if query in product or (store is not None and query in store)]
 
 
 def numeric_input(value):
@@ -93,7 +54,8 @@ class ItemSettings(BaseModel):
 class PlanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: int = Field(ge=1)
-    scope: str = Field("", max_length=4096)
+    scope: str = Field("", strict=True, max_length=4096)
+    selection: ExactScope | None = None
     lead_days: int = Field(ge=1, le=30)
     review_days: int = Field(ge=1, le=30)
     service_level: float = Field(ge=.5, le=.999)
@@ -107,6 +69,8 @@ class PlanRequest(BaseModel):
 
     @model_validator(mode="after")
     def unique_series(self):
+        if self.selection is not None and self.scope.strip():
+            raise ValueError("Use either scope search or an exact selection.")
         if len({(row.product, row.store) for row in self.items}) != len(self.items):
             raise ValueError("Each product and store may have only one settings entry.")
         return self
@@ -187,7 +151,7 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path) -> AP
         if dataset is None or dataset.version != body.version:
             raise conflict("dataset_changed", "The active sales dataset changed. Refresh and recalculate the purchase plan.")
         ctx = supply_context(dataset, processed, inventory_engine=engine, reader=reader)
-        keys = matching_plan_keys(ctx.keys(""), body.scope)
+        keys = matching_plan_keys(ctx.keys(""), body.scope, body.selection)
         overview = {"dataset": ctx.metadata(), "matching_series": len(keys), "max_series": MAX_SERIES,
                     "assumptions": body.model_dump(mode="json", exclude={"items", "version"})}
         if len(keys) > MAX_SERIES:

@@ -61,8 +61,15 @@ export interface Plan {
   } | null
 }
 
+export interface ExactScope {
+  kind: 'product' | 'store' | 'pair'
+  product: string | null
+  store: string | null
+}
+
 export class ReplenishmentError extends Error {
-  constructor(message: string, readonly status: number, readonly code?: string) { super(message) }
+  constructor(message: string, readonly status: number, readonly code?: string,
+    readonly candidates: ExactScope[] = [], readonly candidateCount = 0) { super(message) }
 }
 
 async function failure(response: Response) {
@@ -71,7 +78,7 @@ async function failure(response: Response) {
   const message = typeof detail === 'string' ? detail : Array.isArray(detail) && typeof detail[0]?.msg === 'string'
     ? detail[0].msg : typeof detail?.message === 'string' ? detail.message
       : 'The purchase plan request failed. Check the connection and try again.'
-  return new ReplenishmentError(message, response.status, detail?.code)
+  return new ReplenishmentError(message, response.status, detail?.code, detail?.candidates, detail?.candidate_count)
 }
 
 export async function request<T>(signal: AbortSignal, body?: object): Promise<T> {

@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { InventorySourceNotice, inventorySourceLabel } from '../InventorySourceNotice'
 import { units, percent, amount } from '../demand-analytics/api'
 import { saveFile } from '../forecast-studio/api'
-import { ReplenishmentError, request, verifiedCsv, type Dataset, type Inputs, type Plan, type Row } from './api'
+import { ReplenishmentError, request, verifiedCsv, type Dataset, type ExactScope, type Inputs, type Plan, type Row } from './api'
 import '../demand-analytics/demand.css'
 import './purchase.css'
 
@@ -90,7 +90,7 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change, 
   if (plan.limited) return <section className="panel empty"><h2>Narrow the purchase plan</h2>
     <p>{plan.matching_series} series match. Use the series scope to plan up to {plan.max_series} at once.</p></section>
   if (!plan.matching_series) return <section className="panel empty"><h2>No series match the current scope.</h2>
-    <p>Enter a product ID, a store ID, or both in product-then-store order. Clear Series scope to include all series.</p></section>
+    <p>Check the exact IDs or try a broader search. A blank search includes all series.</p></section>
   if (!summary) return null
   const anyOrders = plan.rows.some(row => row.planned_units > 0)
   return <div className="rp-results">
@@ -156,6 +156,8 @@ export default function Replenishment() {
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
   const [scope, setScope] = useState('')
+  const [selection, setSelection] = useState<ExactScope | null>(null)
+  const [ambiguity, setAmbiguity] = useState<ReplenishmentError | null>(null)
   const [lead, setLead] = useState('')
   const [review, setReview] = useState('')
   const [service, setService] = useState('95')
@@ -181,12 +183,29 @@ export default function Replenishment() {
   }, [revision])
   useEffect(() => () => running.current?.abort(), [])
 
+  function changeScope(query: string, exact: ExactScope | null) {
+    running.current?.abort()
+    running.current = null
+    setLoading(false)
+    setScope(query)
+    setSelection(exact)
+    setAmbiguity(null)
+    setInputs({})
+    setPlan(null)
+    setPreviousAuto({})
+    calculatedInputs.current = null
+    setExportState('idle')
+    setError('')
+    setDirty(true)
+  }
+
   async function calculate(event: FormEvent) {
     event.preventDefault()
     if (!dataset || !catalogReady || running.current) return
     const controller = new AbortController()
     running.current = controller
     setLoading(true)
+    setAmbiguity(null)
     setError('')
     try {
       const items = Object.entries(inputs).flatMap(([key, values]) => {
@@ -199,12 +218,12 @@ export default function Replenishment() {
         return entries.length ? [{ product, store, ...Object.fromEntries(entries) }] : []
       })
       const submitted = {
-        version: dataset.version, scope, lead_days: Number(lead), review_days: Number(review),
+        version: dataset.version, scope: selection ? '' : scope, selection, lead_days: Number(lead), review_days: Number(review),
         service_level: Number((Number(service) / 100).toFixed(5)), budget: budget || null, estimate_stock: estimate,
         use_price_proxy: proxy, items,
       }
       const result = await request<Plan>(controller.signal, submitted)
-      if (!controller.signal.aborted) {
+      if (running.current === controller && !controller.signal.aborted) {
         calculatedInputs.current = submitted
         setDataset(result.dataset)
         setPreviousAuto(Object.fromEntries((plan?.rows ?? []).map(row => [id(row), row.automatic_units])))
@@ -213,12 +232,15 @@ export default function Replenishment() {
         setExportState('idle')
       }
     } catch (failure) {
-      if (!controller.signal.aborted) {
+      if (running.current === controller && !controller.signal.aborted) {
+        if (failure instanceof ReplenishmentError && failure.code === 'scope_ambiguous') setAmbiguity(failure)
         setError(failure instanceof Error ? failure.message : 'Could not calculate the plan.')
         if (failure instanceof ReplenishmentError && failure.code === 'dataset_changed') {
           setPlan(null)
           calculatedInputs.current = null
           setInputs({})
+          setSelection(null)
+          setScope('')
           setDirty(true)
           setCatalogReady(false)
           setRevision(value => value + 1)
@@ -275,13 +297,45 @@ export default function Replenishment() {
       <h2>No active dataset</h2><p>Activate a CSV with stock observations and train forecasts before planning orders.</p><Link className="button" to="/data-center">Open Data Center</Link>
     </section>}
     {dataset && <form className="rp-form" onSubmit={calculate}>
+      <fieldset disabled={!catalogReady || exportState === 'checking'}>
+        <section className="panel da-filters" aria-labelledby="rp-scope">
+          <div className="da-filter-heading"><h2 id="rp-scope">Purchase scope</h2></div>
+          <div className="rp-fields">
+            <label><span>Scope mode</span><select value={selection?.kind ?? 'search'}
+              onChange={event => {
+                const kind = event.target.value as ExactScope['kind'] | 'search'
+                changeScope('', kind === 'search' ? null : { kind, product: null, store: null })
+              }}>
+              <option value="search">Search</option><option value="product">Exact product</option>
+              <option value="store">Exact store</option><option value="pair">Exact product and store</option>
+            </select></label>
+            {!selection && <label><span>Series scope</span><input value={scope} maxLength={4096}
+              placeholder="e.g. SKU-1001 | STORE-01" aria-describedby="rp-scope-help"
+              onChange={event => changeScope(event.target.value, null)} /></label>}
+            {selection && selection.kind !== 'store' && <label><span>Exact product ID</span>
+              <input required value={selection.product ?? ''} maxLength={4096}
+                onChange={event => changeScope('', { ...selection, product: event.target.value })} /></label>}
+            {selection && selection.kind !== 'product' && <label><span>Exact store ID</span>
+              <input required={selection.kind === 'store'} value={selection.store ?? ''} maxLength={4096}
+                placeholder={selection.kind === 'pair' ? 'Blank for a series without a store' : undefined}
+                onChange={event => changeScope('', { ...selection, store: event.target.value || null })} /></label>}
+          </div>
+          <p className="rp-note" id="rp-scope-help">Search by product, store, or both. Blank search includes all series. Exact modes preserve case, punctuation, and leading zeros. Changing scope clears item edits.</p>
+          {ambiguity && <ul className="rp-scope-choices" aria-label="Exact scope choices">
+            {ambiguity.candidates.map(candidate => <li key={JSON.stringify(candidate)}>
+              <button type="button" className="da-text-button" onClick={() => changeScope('', candidate)}>
+                {candidate.kind === 'product' ? `Product “${candidate.product}”` : candidate.kind === 'store'
+                  ? `Store “${candidate.store}”` : `Product “${candidate.product}” · Store “${candidate.store}”`}
+              </button>
+            </li>)}
+            {ambiguity.candidateCount > ambiguity.candidates.length && <li>Showing {ambiguity.candidates.length} of {ambiguity.candidateCount} choices. Enter an exact ID to select another.</li>}
+          </ul>}
+        </section>
+      </fieldset>
       <fieldset disabled={!catalogReady || loading || exportState === 'checking'}>
         <section className="panel da-filters" aria-labelledby="rp-settings">
           <div className="da-filter-heading"><h2 id="rp-settings">Planning assumptions</h2></div>
           <div className="rp-fields">
-            <label><span>Series scope</span><input value={scope} maxLength={4096} placeholder="e.g. SKU-1001 | STORE-01"
-              aria-describedby="rp-scope-help"
-              onChange={event => { setScope(event.target.value); setInputs({}); setPlan(null); calculatedInputs.current = null; setExportState('idle'); setError(''); setDirty(true) }} /></label>
             <label><span>Supplier lead days</span><input required type="number" min={1} max={30} value={lead}
               onChange={event => { setLead(event.target.value); setDirty(true) }} /></label>
             <label><span>Review period (days)</span><input required type="number" min={1} max={30} value={review}
@@ -297,7 +351,6 @@ export default function Replenishment() {
             <label><input type="checkbox" checked={proxy} onChange={event => { setProxy(event.target.checked); setDirty(true) }} /> Use observed selling price as a cost proxy</label>
             <button type="submit" className="button rp-submit">{(exportState === 'stale' || exportState === 'unverifiable') ? 'Recalculate plan' : 'Calculate purchase plan'}</button>
           </div>
-          <p className="rp-note" id="rp-scope-help">Enter a product ID, store ID, or both separated by a space or |. Leave blank for all series. Changing scope clears item edits.</p>
           <p className="rp-note">Orders use whole units and respect configured pack sizes. Leave missing supplier constraints blank. Costs and budget share one unspecified currency.</p>
           <InventorySourceNotice dataset={dataset} className="rp-note" />
         </section>

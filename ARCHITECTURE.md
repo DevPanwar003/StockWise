@@ -91,6 +91,10 @@ Purchase plans carry a deterministic SHA-256 evidence ID and a server-authentica
 
 CSV export recalculates the submitted inputs and compares the receipt within one SQLite read transaction or a PostgreSQL REPEATABLE READ transaction. The CSV is generated from that same result. Artifact reads verify the content digest. This provides consistency as of the export transaction snapshot. It does not freeze the workspace after that snapshot or guarantee that active stock was physically counted recently. Receipts are signed with a process-local key, so restarting the API or switching workers requires recalculation. No purchase plans or signing secrets are persisted.
 
+### Purchase scope and identifier identity
+
+Purchase-plan requests accept a legacy text `scope` or an exact `selection` with a product, store, or pair kind. The resolver surfaces literal and combined interpretations when both exist. Exact spelling takes precedence within a kind. Normalized text is used for discovery. Normalized collisions require a choice, and the original tuple remains authoritative for stock, forecast, item settings, and allocation. Receipt input fingerprints include the exact mode and identifiers. CSV metadata records the requested scope. Inventory Risk uses its separate substring filter and has no combined-scope parser.
+
 ### Safety-stock calibration
 
 Inventory Risk uses an exact lead-time buffer. Replenishment estimates lead-time and lead-plus-review buffers separately. A planner-entered buffer, including zero, overrides both replenishment estimates. Reorder point adds the lead-time buffer to lead-time demand. The protection buffer is an ending-stock target in the existing dated receipt simulation. Inventory Risk reuses its lead-time buffer in the separate overstock heuristic.

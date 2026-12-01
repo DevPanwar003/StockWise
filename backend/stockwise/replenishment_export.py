@@ -7,7 +7,7 @@ import re
 import unicodedata
 from datetime import datetime, timezone
 
-POLICY = "time-phased-pack-allocation-v3"
+POLICY = "time-phased-exact-scope-v4"
 COMPONENTS = ("dataset", "inventory", "inputs", "model", "forecast", "result")
 
 
@@ -69,8 +69,10 @@ def purchase_csv(plan, receipt):
         "protection_buffer_method", "protection_buffer_horizon", "protection_buffer_evidence",
         "protection_buffer_usable_blocks", "automatic_units", "manual_units", "budget_shortfall_units",
         "solver_status", "budget_basis", "quoted_cost_cents", "proxy_cost_cents", "budget_remaining_cents",
+        "scope_mode", "scope_product", "scope_store", "scope_query",
     )
     dataset, assumptions = plan["dataset"], plan["assumptions"]
+    selection = assumptions.get("selection") or {}
     summary = plan["summary"]
     snapshot = dataset.get("inventory_snapshot") or {}
     lines = [",".join(columns)]
@@ -101,7 +103,8 @@ def purchase_csv(plan, receipt):
             protection.get("method"), protection.get("horizon"), protection.get("evidence_digest"),
             protection.get("usable_blocks"), row["automatic_units"], row["manual_units"], row["budget_shortfall_units"],
             summary["optimization"], summary["budget_basis"], summary["quoted_cost_cents"], summary["proxy_cost_cents"],
-            summary["budget_remaining_cents"],
+            summary["budget_remaining_cents"], selection.get("kind", "search"), selection.get("product"),
+            selection.get("store"), assumptions["scope"] or None,
         )
         lines.append(",".join(map(csv_cell, cells)))
     return "\r\n".join(lines) + "\r\n"

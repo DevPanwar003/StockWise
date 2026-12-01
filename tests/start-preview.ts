@@ -53,10 +53,15 @@ function apiAddress(child: ChildProcess) {
   })
 }
 
-export default async function startPreview() {
+export function checkoutPaths() {
   const backend = fileURLToPath(new URL('../backend/', import.meta.url))
   const root = fileURLToPath(new URL('../', import.meta.url))
   const localPython = join(backend, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
+  return { backend, root, localPython }
+}
+
+export default async function startPreview() {
+  const { backend, root, localPython } = checkoutPaths()
   const python = process.env.STOCKWISE_TEST_PYTHON || localPython
   delete process.env.STOCKWISE_TEST_URL
   if (python === localPython && !existsSync(localPython)) throw new Error('Create backend/.venv first. See the StockWise README.')
