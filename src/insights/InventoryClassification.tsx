@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { percent, units, type Filters } from '../demand-analytics/api'
 
 import { InventoryPolicy } from './InventoryPolicy'
+import { StockReview } from './StockReview'
 
 const abcGrades = ['A', 'B', 'C'] as const
 const xyzGrades = ['X', 'Y', 'Z'] as const
@@ -43,6 +44,7 @@ const pageSize = 20
 export function InventoryClassification({ version, filters, lookback, revision }: {
   version: number; filters: Filters; lookback: number; revision: number
 }) {
+  const [reviewOpen, setReviewOpen] = useState(false)
   const [basis, setBasis] = useState<Basis>('revenue')
   const [draft, setDraft] = useState(defaults)
   const [thresholds, setThresholds] = useState(defaults)
@@ -79,7 +81,7 @@ export function InventoryClassification({ version, filters, lookback, revision }
     return () => controller.abort()
   }, [version, filters, lookback, revision, basis, thresholds, costs])
 
-  return <section className="panel ins-results" aria-labelledby="ins-abc-xyz">
+  return <><section className="panel ins-results" aria-labelledby="ins-abc-xyz">
     <header className="panel-head"><div><h2 id="ins-abc-xyz">ABC–XYZ inventory classification</h2>
       <p>Rank exact product–store series by observed value and daily demand variability.</p></div>
       <label className="ins-picker"><span className="sr-only">ABC value basis</span>
@@ -159,4 +161,9 @@ export function InventoryClassification({ version, filters, lookback, revision }
       </>}
     </>}
   </section>
+    <details className="panel da-table-details" onToggle={event => setReviewOpen(event.currentTarget.open)}>
+      <summary>Open dead-stock and overstock review</summary>
+      {reviewOpen && <StockReview version={version} filters={filters} lookback={lookback} revision={revision} costs={costs} />}
+    </details>
+  </>
 }

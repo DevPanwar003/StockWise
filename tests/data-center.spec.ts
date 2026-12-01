@@ -655,6 +655,11 @@ test('Insights ties business findings and signed model contributions to an uploa
   await expect(classification.getByText(/Total 672/)).toBeVisible()
   await classification.getByRole('region', { name: 'ABC–XYZ matrix' }).getByRole('button', { name: /100/ }).click()
   await expect(classification.getByText('AX series', { exact: true })).toBeVisible()
+  await page.getByText('Open dead-stock and overstock review', { exact: true }).click()
+  const stockReview = page.getByRole('region', { name: 'Dead stock and overstock' })
+  await expect(stockReview.getByText('Stock unavailable', { exact: false })).toBeVisible()
+  await stockReview.getByRole('button', { name: 'INS-01', exact: true }).click()
+  await expect(stockReview.getByRole('region', { name: 'Stock review evidence' }).getByText(/Purchase cost.*per unit, entered quote/)).toBeVisible()
 
 
   await page.getByRole('button', { name: 'Store All stores' }).click()

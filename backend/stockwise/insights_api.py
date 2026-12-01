@@ -25,6 +25,8 @@ from .inventory_policy import PolicyDefaults, ReviewDays, recommend_policy, revi
 from .inventory_risk import HORIZON, evaluate
 from .model_api import load_artifact
 from .replenishment_api import ItemSettings
+from .inventory_timeline import valid_units
+from .stock_review import StockThresholds, assess_stock
 from .supply import forecast_evidence, models_for, supply_context
 
 logger = logging.getLogger(__name__)
@@ -48,6 +50,12 @@ class PolicyRequest(ClassificationRequest):
     lead_days: ReviewDays | None = None
     supplier: ItemSettings | None = None
     defaults: PolicyDefaults = Field(default_factory=PolicyDefaults)
+
+
+class StockReviewRequest(InsightRequest):
+    thresholds: StockThresholds = Field(default_factory=StockThresholds)
+    costs: list[PurchaseCost] = Field(default_factory=list, max_length=1000)
+    offset: int = Field(0, ge=0)
 
 
 class ExplanationRequest(SeriesRequest):
@@ -141,6 +149,47 @@ def insights_router(engine: Engine, processed: Path, artifacts: Path) -> APIRout
             predictions, _, model, note = forecast_evidence(ctx, key, selection, artifacts, span)
         return {**recommend_policy(row, profile, body.defaults, predictions, model, drift, body.lead_days, settings),
                 "forecast_note": note, "basis": report["basis"], "start": report["start"], "end": report["end"]}
+
+    @router.post("/stock-review")
+    def stock_review(body: StockReviewRequest, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        dataset = get_active(engine, body.version)
+        ctx = supply_context(dataset, processed, inventory_engine=engine)
+        ordered = ctx.keys("")
+        snapshot_only = set(ctx.snapshot_rows or {}).difference(ordered)
+        ordered.extend(sorted(snapshot_only, key=lambda key: (key[0], key[1] or "")))
+        keys = [key for key in ordered if (body.product is None or key[0] == body.product)
+                and (body.store is None or key[1] == body.store)]
+        if body.category is not None:
+            sales = load_index(dataset, processed)
+            category_keys = {(row.product, row.store) for row in sales.matching(
+                Filters(product=body.product, store=body.store, category=body.category))}
+            keys = [key for key in keys if key in category_keys]
+        costs = {(item.product, item.store): item.unit_cost for item in body.costs}
+        if len(costs) != len(body.costs):
+            raise HTTPException(422, "Enter one purchase cost per exact product and store.")
+
+        page_size = 20
+        page = keys[body.offset:body.offset + page_size]
+        start = max(1, ctx.as_of - body.lookback + 1)
+        rows = []
+        with Session(engine) as session:
+            selected = models_for(session, dataset.version, page, prefer_planning=True)
+            for key in page:
+                series = ctx.index.series.get(key)
+                invalid = ctx.inventory.invalid_demand_days.get(key, set())
+                observed = {day: series.days[day].units for day in range(start, ctx.as_of + 1)
+                            if series is not None and day in series.days and day not in invalid
+                            and valid_units(series.days[day].units)}
+                values, _, model, note = forecast_evidence(
+                    ctx, key, selected.get(key), artifacts, body.thresholds.forecast_days,
+                )
+                result = assess_stock(ctx.stock(key, False), observed, ctx.as_of, body.lookback,
+                                      body.thresholds, values, model, costs.get(key))
+                rows.append({"product": key[0], "store": key[1], **result, "forecast_note": note})
+        return {"start": day_string(start), "as_of": day_string(ctx.as_of), "rows": rows,
+                "total_series": len(keys), "offset": body.offset,
+                "next_offset": body.offset + page_size if body.offset + page_size < len(keys) else None}
 
     @router.post("/model")
     def prediction(body: ExplanationRequest, response: Response):
