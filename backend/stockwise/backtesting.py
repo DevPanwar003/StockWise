@@ -3,6 +3,7 @@ import math
 from bisect import bisect_right
 from itertools import chain
 
+from .automatic_selection import auto_select, profile_demand
 from .forecast_studio import project
 from .forecasting import BASELINE_FEATURES, MODELS, PERIOD, Split, day_string, eligibility, fit, metrics, recommend
 
@@ -71,33 +72,37 @@ def backtest(index, key, days, x, y, split, horizon, seed, holidays, log_failure
     def evaluate_phase(model, phase):
         folds = inputs[phase]
         if not folds:
-            return None, "No complete shared horizon with seasonal history fits this partition."
+            return None, "No complete shared horizon with seasonal history fits this partition.", []
         stateless = fit(model, (), (), seed) if model.key in BASELINE_FEATURES else None
         outcomes = []
         try:
             for origin, end, actual, scale in folds:
                 problem = eligibility(model, days[:end], Split(end, end), x[:end], y[:end])
                 if problem:
-                    return None, f"Origin {day_string(origin)}: {problem}"
+                    return None, f"Origin {day_string(origin)}: {problem}", []
                 payload = stateless if stateless is not None else fit(model, x[:end], y[:end], seed)
                 points = project(index, key, origin, horizon, payload, holidays, [], include_intervals=False)["points"]
                 forecast = [point["forecast"] for point in points]
                 if any(value is None for value in forecast):
-                    return None, f"Forecast is incomplete at origin {day_string(origin)}."
+                    return None, f"Forecast is incomplete at origin {day_string(origin)}.", []
                 outcomes.append((actual, forecast, scale))
-            return scores(outcomes), None
+            return scores(outcomes), None, [scores([outcome])["mae"] for outcome in outcomes] if phase == "validation" else []
         except Exception as error:
             log_failure(model.key, f"rolling backtest {phase}", error)
-            return None, f"Evaluation failed ({type(error).__name__})."
+            return None, f"Evaluation failed ({type(error).__name__}).", []
 
     for model in MODELS:
-        score, reason = evaluate_phase(model, "validation")
+        score, reason, folds = evaluate_phase(model, "validation")
         report["models"].append({"model": model.key, "name": model.name,
                                  "status": "trained" if score is not None else "ineligible",
-                                 "validation": score, "validation_note": reason})
+                                 "validation": score, "validation_note": reason, "validation_fold_mae": folds})
     if all(any(row["model"] == baseline and row["validation"] is not None for row in report["models"])
            for baseline in ("naive", "seasonal_naive")):
         report["recommended"] = recommend(report["models"])
+    training = split.train_end
+    profile = profile_demand(days[:training], y[:training])
+    events = sum(value > 0 for _, _, actual, _ in inputs["validation"] for value in actual)
+    report["auto"] = auto_select(profile, report["models"], len(partitions["validation"]), events)
     for model, row in zip(MODELS, report["models"]):
-        row["test"], row["test_note"] = evaluate_phase(model, "test")
+        row["test"], row["test_note"], _ = evaluate_phase(model, "test")
     return report

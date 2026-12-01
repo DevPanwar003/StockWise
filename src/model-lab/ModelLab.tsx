@@ -96,9 +96,10 @@ function Backtest({ models, selected, recommended }: { models: Model[]; selected
   </section>
 }
 
-function RollingResults({ report }: { report: RollingBacktest }) {
+function RollingResults({ report, available, busy, onSelect }: { report: RollingBacktest; available: string[]; busy: boolean; onSelect: (model: string) => void }) {
   const [phase, setPhase] = useState<'validation' | 'test'>('validation')
   const windows = report.windows[phase]
+  const auto = report.auto
   return <section className="panel" aria-labelledby="ml-rolling">
     <header className="panel-head"><div><h2 id="ml-rolling">{report.horizon}-day rolling backtest</h2>
       <p>{windows.length ? windows.map(window => `${window.start} to ${window.end}`).join(' · ') : 'No complete shared windows in this period.'}</p></div>
@@ -107,6 +108,14 @@ function RollingResults({ report }: { report: RollingBacktest }) {
         <button type="button" aria-pressed={phase === 'test'} onClick={() => setPhase('test')}>Final holdout</button>
       </div>
     </header>
+    {auto && <div className="da-panel-note">
+      <strong>Auto Select · {auto.status.replaceAll('_', ' ')}{auto.model && ` · ${report.models.find(row => row.model === auto.model)?.name ?? auto.model}`}</strong>
+      <p>{auto.reason} {auto.windows} validation windows.</p>
+      {auto.profile && <p>{auto.profile.pattern.replaceAll('_', ' ')} · {auto.profile.history_days} training days · {percent(auto.profile.zero_frequency)} zero demand · ADI {fmt(auto.profile.adi)} · CV² {fmt(auto.profile.cv2)} · weekly trend {auto.profile.weekly_trend == null ? '—' : percent(auto.profile.weekly_trend)} · seasonal correlation {fmt(auto.profile.seasonality_lag7)}</p>}
+      {auto.model && available.includes(auto.model) && <button type="button" className="button ml-select" disabled={busy}
+        onClick={() => onSelect(auto.model!)}>Apply Auto Select</button>}
+      {auto.model && !available.includes(auto.model) && <p>The recommended model has no saved artifact for this run.</p>}
+    </div>}
     <div className="table-scroll da-table ml-table" role="region" aria-label="Rolling backtest metrics" tabIndex={0}>
       <table><thead><tr>{['Model', 'Evidence', 'MAE', 'RMSE', 'WAPE', 'MASE', 'Signed bias', 'Days'].map(name =>
         <th key={name} scope="col">{name}</th>)}</tr></thead>
@@ -312,7 +321,9 @@ export default function ModelLab() {
         {activeRun.status === 'failed' && <p className="panel da-status da-error" role="alert">{activeRun.error}</p>}
         {activeRun.result && <>
           <Configuration result={activeRun.result} />
-          {activeRun.result.backtest && <RollingResults key={`rolling-${activeRun.id}`} report={activeRun.result.backtest} />}
+          {activeRun.result.backtest && <RollingResults key={`rolling-${activeRun.id}`} report={activeRun.result.backtest}
+            available={activeRun.result.models.filter(model => model.artifact_version).map(model => model.model)}
+            busy={choosing || readOnly} onSelect={model => void pick(model)} />}
           <Leaderboard key={`leaderboard-${activeRun.id}`} result={activeRun.result} selected={activeRun.selected_model} busy={choosing || readOnly} onSelect={model => void pick(model)} />
           {activeRun.selected_model && <section className="panel" aria-labelledby="ml-forecast">
             <header className="panel-head"><div><h2 id="ml-forecast">Selected model forecast</h2>

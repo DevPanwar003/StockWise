@@ -1,11 +1,11 @@
-import type { Metrics, Window } from '../model-lab/api'
+import type { AutoSelection, Metrics, Window } from '../model-lab/api'
 
 export interface Dataset { version: number; filename: string; store_mapped: boolean; category_mapped: boolean }
 export interface Model {
   run_id: string; model: string; name: string; artifact_version: string; pipeline_version: string
   trained_at: string; recommended: boolean; selected: boolean
 }
-export interface Choices { models: Model[]; observed_days: number; cutoff: string; minimum_training_days: number }
+export interface Choices { auto?: Record<number, Omit<AutoSelection, "model"> & { choice: Model | null }>; models: Model[]; observed_days: number; cutoff: string; minimum_training_days: number }
 export interface Point {
   date: string; lead: number; forecast: number | null; lower: number | null; upper: number | null
   lags: { lag: number; value: number | null; source: 'unavailable' | 'observed' | 'predicted' }[]

@@ -19,7 +19,18 @@ export interface Model {
   validation_points: Point[]; test_points: Point[]; artifact_version: string | null; config: Record<string, unknown>
 }
 
+export interface AutoSelection {
+  status: 'selected' | 'uncertain' | 'fallback' | 'insufficient_evidence'
+  model: string | null
+  reason: string
+  windows: number
+  validation: Metrics | null
+  profile: { pattern: string; history_days: number; missing_days: number; zero_frequency: number;
+    adi: number | null; cv2: number | null; weekly_trend: number | null; seasonality_lag7: number | null } | null
+}
+
 export interface RollingBacktest {
+  auto?: AutoSelection
   horizon: 7 | 14 | 30
   windows: Record<'validation' | 'test', { origin: string; start: string; end: string }[]>
   models: { model: string; name: string; validation: RollingMetrics | null; test: RollingMetrics | null;

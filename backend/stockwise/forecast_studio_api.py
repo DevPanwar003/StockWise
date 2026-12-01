@@ -9,6 +9,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from .automatic_selection import BASELINES
+from .backtesting import HORIZONS
 from .db import ModelRun, timestamp
 from .demand import Filters
 from .demand_api import get_active, load_index
@@ -46,6 +48,29 @@ def model_metadata(run: ModelRun, model: dict) -> dict:
     return {"run_id": run.id, "model": model["model"], "name": model["name"], "artifact_version": model["artifact_version"],
             "pipeline_version": run.pipeline_version, "trained_at": timestamp(run.finished_at),
             "recommended": run.result["recommended"] == model["model"], "selected": run.selected_model == model["model"]}
+
+
+def automatic_choices(runs):
+    """Resolve horizon-specific, saved-artifact choices without retraining."""
+    choices = {}
+    baseline = next((model_metadata(run, model) for run in runs for name in BASELINES
+                     for model in usable_models(run) if model["model"] == name), None)
+    for run in runs:
+        report = (run.result or {}).get("backtest")
+        if not report or not report.get("auto") or report["horizon"] in choices:
+            continue
+        auto = report["auto"]
+        saved = next((model for model in usable_models(run) if model["model"] == auto["model"]), None)
+        if saved:
+            choices[report["horizon"]] = {**auto, "choice": model_metadata(run, saved)}
+    for horizon in HORIZONS:
+        choices.setdefault(horizon, {
+            "status": "fallback" if baseline else "insufficient_evidence", "choice": baseline,
+            "reason": ("Using a saved baseline. No compatible automatic selection is available for this horizon."
+                       if baseline else "Train a rolling backtest for this exact series and horizon in Model Lab."),
+            "profile": None, "windows": 0, "validation": None,
+        })
+    return choices
 
 
 def forecast_router(engine: Engine, processed: Path, artifacts: Path) -> APIRouter:
@@ -89,8 +114,10 @@ def forecast_router(engine: Engine, processed: Path, artifacts: Path) -> APIRout
                 ModelRun.dataset_version == dataset.version, ModelRun.product == key[0], ModelRun.store == key[1],
                 ModelRun.status == "completed",
             ).order_by(ModelRun.finished_at.desc(), ModelRun.id).limit(20))
+            runs = list(runs)
             choices = [model_metadata(run, model) for run in runs for model in usable_models(run)]
-        return {"models": choices, "observed_days": len(series.ordered),
+            auto = automatic_choices(runs)
+        return {"models": choices, "auto": auto, "observed_days": len(series.ordered),
                 "cutoff": day_string(series.ordered[-1]), "minimum_training_days": MIN_HISTORY}
 
     @router.post("")

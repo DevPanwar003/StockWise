@@ -120,7 +120,8 @@ export default function ForecastStudio() {
   const running = useRef<AbortController | null>(null)
   const version = dataset?.version
   const storeMapped = dataset?.store_mapped
-  const selectedModel = choices?.models.find(item => modelKey(item) === choice)
+  const auto = choice === "__auto__" ? choices?.auto?.[horizon] : undefined
+  const selectedModel = auto ? auto.choice : choices?.models.find(item => modelKey(item) === choice)
 
   function clearForecast() {
     running.current?.abort()
@@ -234,6 +235,7 @@ export default function ForecastStudio() {
         <label className="fc-model"><span>Saved model</span><select value={choice} disabled={!choices?.models.length}
           onChange={event => { clearForecast(); setChoice(event.target.value) }}>
           {!choices?.models.length && <option value="">{choicesLoading ? 'Finding trained models…' : choices ? 'No compatible models' : 'Choose a series first'}</option>}
+          {choices?.auto && <option value="__auto__">Auto Select for this horizon</option>}
           {choices?.models.map(model => <option value={modelKey(model)} key={modelKey(model)}>
             {model.name} · {model.artifact_version.slice(0, 8)}{model.selected ? ' · Selected in Model Lab' : model.recommended ? ' · Validation leader' : ''}
           </option>)}
@@ -247,6 +249,8 @@ export default function ForecastStudio() {
         <button type="submit" className="button fc-run" disabled={!selectedModel || forecastLoading || choicesLoading}>
           <Activity size={16} aria-hidden /> Generate forecast</button>
       </fieldset></form>
+      {auto && <p className="fc-scope-note" role="status"><strong>Auto Select · {auto.status.replaceAll("_", " ")}</strong> {auto.reason}
+        {auto.choice && ` ${auto.choice.name} · run ${auto.choice.run_id.slice(0, 8)} · artifact ${auto.choice.artifact_version.slice(0, 8)}.`}</p>}
       <p className="fc-scope-note">Category narrows the series selectors. Each saved model uses its full product and store history. The history window controls the chart display.</p>
       {choicesLoading && <p className="da-status" role="status">Finding trained models…</p>}
       {choicesError && <p className="da-status da-error" role="alert">{choicesError}
