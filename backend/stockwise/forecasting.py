@@ -256,12 +256,15 @@ def recommend(results: list[dict]) -> str | None:
 
 def train(index: FeatureIndex, key: Key, seed: int, holidays: HolidayCalendar | None, save, log_failure,
           *, backtest_horizon: int | None = None) -> dict:
+    from .forecast_monitoring import LONG_HORIZON_HISTORY, calibration_regime, demand_drift, error_drift, replay_calibration
+
     series = index.series[key]
-    days = series.ordered[-MAX_TRAINING_HISTORY:]
+    history_limit = LONG_HORIZON_HISTORY if backtest_horizon == 30 else MAX_TRAINING_HISTORY
+    days = series.ordered[-history_limit:]
     results = [dict(model=model.key, name=model.name, config=model.config, status="ineligible", reason=None,
                     validation=None, test=None, test_note=None, training_seconds=None,
                     validation_points=[], test_points=[], next_day=None, artifact_version=None) for model in MODELS]
-    configuration = {"pipeline_version": PIPELINE_VERSION, "seed": seed, "history_limit": MAX_TRAINING_HISTORY,
+    configuration = {"pipeline_version": PIPELINE_VERSION, "seed": seed, "history_limit": history_limit,
                      "features": FEATURES, "numpy": version("numpy"), "scikit_learn": version("scikit-learn"),
                      "scipy": version("scipy"), "xgboost": version("xgboost") if importlib.util.find_spec("xgboost") else None,
                      "holiday_calendar": {"start": holidays.start.isoformat(), "end": holidays.end.isoformat(),
@@ -329,9 +332,8 @@ def train(index: FeatureIndex, key: Key, seed: int, holidays: HolidayCalendar | 
                 log_failure(model.key, "final fit", error)
                 row["reason"] = f"Final fit or artifact save failed ({type(error).__name__})."
         row["training_seconds"] = training_seconds
-    from .forecast_monitoring import demand_drift, error_drift, replay_calibration
-
     outcome["monitoring"] = demand_drift(days, y, days[-1])
+    outcome["calibration_regime_start"] = calibration_regime(days, y)
     for row in results:
         row["monitoring"] = error_drift(row["test_points"], days[-1])
     outcome["recommended"] = recommend(results)
@@ -341,7 +343,7 @@ def train(index: FeatureIndex, key: Key, seed: int, holidays: HolidayCalendar | 
         report = backtest(index, key, days, x, y, split, backtest_horizon, seed, holidays, log_failure)
         candidates = [model for model, row in zip(MODELS, results) if row["artifact_version"]]
         evidence = replay_calibration(index, key, days, x, y, split, backtest_horizon, candidates,
-                                      seed, holidays, log_failure)
+                                      seed, holidays, log_failure, regime_start=outcome["calibration_regime_start"])
         for row in results:
             if row["model"] in evidence:
                 row["interval_evidence"] = evidence[row["model"]]

@@ -3,7 +3,7 @@ from datetime import date, timedelta
 import numpy as np
 import pytest
 
-from stockwise.backtesting import backtest, mase_scale, origins, scores
+from stockwise.backtesting import MAX_SELECTION_WINDOWS, backtest, mase_scale, origins, scores
 from stockwise.demand import Sale, SalesIndex
 from stockwise.features import build_index
 from stockwise.forecasting import feature_matrix, split_dates
@@ -50,7 +50,7 @@ def test_holdout_changes_never_change_selection_and_other_series_is_isolated():
 @pytest.mark.parametrize("horizon", [7, 14, 30])
 def test_calendar_alignment_shared_dates_and_cap(horizon):
     result = report(sales(190, lambda i, _: float(12 if i % 8 == 0 else 0)), horizon)
-    for phase, cap in (("validation", 3), ("test", 2)):
+    for phase, cap in (("validation", MAX_SELECTION_WINDOWS), ("test", 2)):
         previous = None
         windows = result["windows"][phase]
         assert 1 <= len(windows) <= cap

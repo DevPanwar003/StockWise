@@ -145,6 +145,18 @@ def planning_calibration(ctx: SupplyContext, key: Key, run, model: dict, payload
                          gap: int, horizons: tuple[int, ...], service: float):
     kind, feature = payload["kind"], payload.get("feature")
     reason = None
+    regime_start = run.result.get("calibration_regime_start")
+    if "calibration_regime_start" not in run.result and run.result.get("monitoring"):
+        from .forecast_monitoring import artifact_regime
+
+        regime_start = artifact_regime(run.result, ctx.index.series[key])
+    if regime_start and kind in ADVANCED_MODELS:
+        from .forecast_monitoring import calibration_warning
+
+        reason = calibration_warning(regime_start, model.get("interval_evidence"))
+        if reason:
+            return {days: calibration_result(days, service, reason) for days in horizons}
+
     window = (run.result.get("windows") or {}).get("test")
     if not gap and kind == model["model"] and kind in ADVANCED_MODELS and model.get("interval_evidence"):
         evidence = model["interval_evidence"]
@@ -171,6 +183,8 @@ def planning_calibration(ctx: SupplyContext, key: Key, run, model: dict, payload
         return {days: calibration_result(days, service, "The model holdout dates are invalid.") for days in horizons}
     if not 2 <= start <= end == ctx.index.series[key].ordered[-1]:
         return {days: calibration_result(days, service, "The model holdout dates do not match the verified series.") for days in horizons}
+    if regime_start is not None:
+        start = max(start, regime_start + 1)
     provenance = (ctx.dataset.version, ctx.dataset.report_id, ctx.dataset.sha256, key, run.id,
                   model["artifact_version"], start, end)
     return {

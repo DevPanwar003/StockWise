@@ -111,12 +111,12 @@ def uci_cases(path):
                        tuple(by_sku[sku][first + timedelta(days=i)] for i in range((last - first).days + 1)))
 
 
-def inputs(start, values):
+def inputs(start, values, *, history_limit=MAX_TRAINING_HISTORY):
     rows = tuple(Sale(i + 2, start + timedelta(days=i), KEY[0], value, KEY[1], None, None)
                  for i, value in enumerate(values) if value is not None)
     index = build_index(SalesIndex(rows, tuple(row.day for row in rows), 0))
-    days = index.series[KEY].ordered[-MAX_TRAINING_HISTORY:]
-    actual = np.array([index.series[KEY].days[day].units for day in days])
+    days = index.series[KEY].ordered[-history_limit:]
+    actual = np.array([index.series[KEY].days[day].units for day in days], dtype=float)
     return index, days, feature_matrix(index, KEY, days, None), actual
 
 
@@ -128,7 +128,7 @@ def prepare(start, history, failures):
         def log(model, stage, error):
             failures.append({"model": model, "stage": stage, "horizon": horizon, "error": type(error).__name__})
 
-        report = backtest(index, KEY, days, x, actual, split, horizon, SEED, None, log)
+        report = backtest(index, KEY, days, x, actual, split, horizon, SEED, None, log, reliable=False)
         selection = report["auto"]
         chosen = {selection["model"], "naive", "seasonal_naive"}
         calibration = replay_calibration(index, KEY, days, x, actual, split, horizon,
@@ -217,6 +217,8 @@ def evaluate(case, prepared, boundary, models=MODELS):
         rows = {}
         candidates = {model.key: model.key for model in models}
         candidates["auto"] = evidence["selection"]["model"]
+        if "previous" in evidence:
+            candidates["previous_auto"] = evidence["previous"]["model"]
         target = [case.values[boundary + step * STRIDE:boundary + step * STRIDE + horizon] for step in range(FOLDS)]
         for label, selected in candidates.items():
             if len(forecasts.get(selected, {})) != FOLDS or any(

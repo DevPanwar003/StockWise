@@ -43,7 +43,7 @@ def profile_demand(days, actual):
             "weekly_trend": trend, "seasonality_lag7": season}
 
 
-def auto_select(profile, models, windows, events):
+def auto_select(profile, models, windows, events, *, reliable=False):
     rows = {row["model"]: row for row in models if row["validation"] is not None}
     baselines = [rows[key] for key in BASELINES if key in rows]
 
@@ -61,6 +61,8 @@ def auto_select(profile, models, windows, events):
         return result("insufficient_evidence", None, "No baseline has a complete shared validation score.")
     if windows < MIN_WINDOWS or len(baselines) < len(BASELINES):
         return result("fallback", baseline, "Retained a baseline. Selection needs two shared windows and both baselines.")
+    if reliable and windows < 3:
+        return result("fallback", baseline, "Retained the strongest horizon-specific baseline. A challenger needs three shared validation windows.")
     sparse = profile["pattern"] in ("intermittent", "all_zero")
     if sparse and events < MIN_EVENTS:
         return result("uncertain", baseline, "Retained a baseline. Validation contains fewer than three demand events.")
@@ -74,6 +76,15 @@ def auto_select(profile, models, windows, events):
             continue
         wins = sum(a + 1e-9 < b for a, b in zip(row["validation_fold_mae"], baseline["validation_fold_mae"]))
         required = windows if sparse and key not in INTERMITTENT else windows // 2 + 1
+        if reliable:
+            folds = row["validation_fold_mae"]
+            if len(folds) != windows or any(
+                len(ref["validation_fold_mae"]) != windows
+                or sum(a + 1e-9 < b for a, b in zip(folds, ref["validation_fold_mae"])) < required
+                or sum(folds[-2:]) > sum(ref["validation_fold_mae"][-2:]) + 1e-9
+                for ref in baselines
+            ):
+                continue
         if wins >= required:
             credible.append(row)
     if not credible:
@@ -87,6 +98,8 @@ def auto_select(profile, models, windows, events):
     preferred = {"intermittent": INTERMITTENT, "seasonal": {"holt_winters"}, "trending": {"holt"}}.get(
         profile["pattern"], set())
     near = [row for row in credible if row["validation"]["mae"] <= best + max(1e-9, best * NEGLIGIBLE)]
+    if reliable and len(near) > 1:
+        return result("uncertain", baseline, "Retained the strongest baseline because multiple challengers had similar validation errors.")
     chosen = min(near, key=lambda row: (COMPLEXITY.get(row["model"], 99),
                                        row["model"] not in preferred, ranking(row)))
     return result("uncertain" if len(near) > 1 else "selected", chosen,

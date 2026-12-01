@@ -12,6 +12,9 @@ from .forecasting import BASELINE_FEATURES, Split, eligibility, fit
 from .inventory_timeline import valid_units
 
 MAX_CALIBRATION_WINDOWS = 40
+LONG_HORIZON_HISTORY = 3600
+REGIME_LOOKBACK = MAX_CALIBRATION_WINDOWS * 30 + 60 + 56
+REGIME_CONFIRMATION_DAYS = 3
 LEVELS = (80, 95)
 MIN_WINDOWS = {80: 16, 95: 19}
 SUPPORTED = ADVANCED_MODELS | BASELINE_FEATURES.keys()
@@ -34,9 +37,10 @@ def radius(errors, level):
     return float(np.sort(np.abs(values))[rank - 1])
 
 
-def replay_calibration(index, key, days, x, y, split, horizon, models, seed, holidays, log_failure):
+def replay_calibration(index, key, days, x, y, split, horizon, models, seed, holidays, log_failure,
+                       *, regime_start=None):
     # Reserve the latest evaluation windows for reporting coverage on different observations.
-    first = days[split.validation_end]
+    first = max(days[split.validation_end], regime_start + 1 if regime_start else 0)
     end = days[-1] - MAX_HOLDOUT_WINDOWS * horizon
     cutoffs = origins(days, first, end, horizon, MAX_CALIBRATION_WINDOWS)
     if len(cutoffs) < MIN_WINDOWS[80]:
@@ -69,7 +73,7 @@ def replay_calibration(index, key, days, x, y, split, horizon, models, seed, hol
             continue
         if len(paths) >= MIN_WINDOWS[80]:
             output[model.key] = {
-                "horizon": horizon, "paths": paths,
+                "horizon": horizon, "paths": paths, "regime_start": regime_start,
                 "daily": {str(level): [radius(errors, level) for errors in zip(*(p[1] for p in paths))]
                           for level in LEVELS},
                 "total": {str(level): radius([math.fsum(errors) for _, errors in paths], level) for level in LEVELS},
@@ -83,8 +87,20 @@ def bound(value, width):
     return None
 
 
-def apply_daily_intervals(points, evidence):
+def calibration_warning(regime_start, evidence):
+    if regime_start and (evidence or {}).get("regime_start") != regime_start:
+        return "A demand or intermittency shift was detected. Comparable post-alert calibration evidence is unavailable."
+    return None
+
+
+def apply_daily_intervals(points, evidence, *, regime_start=None):
     matching = evidence if evidence and evidence.get("horizon") == len(points) else {}
+    warning = calibration_warning(regime_start, matching)
+    if warning:
+        for point in points:
+            point.update(intervals={}, lower=None, upper=None)
+        return {"status": "unreliable", "origin_count": 0, "available_days": {"80": 0, "95": 0},
+                "cumulative": {}, "reason": warning}
     daily = matching.get("daily", {})
     for point in points:
         value = point["forecast"]
@@ -107,7 +123,7 @@ def recent_windows(days, values, cutoff, width):
     selected_days = tuple(days[-2 * width:])
     if selected_days != tuple(range(cutoff - 2 * width + 1, cutoff + 1)):
         return None
-    selected = values[-2 * width:]
+    selected = tuple(map(float, values[-2 * width:]))
     if len(selected) != 2 * width or not all(math.isfinite(value) for value in selected):
         return None
     return selected[:width], selected[width:]
@@ -162,3 +178,24 @@ def error_drift(points, cutoff):
     missing = "Requires 28 consecutive one-day holdout predictions through the cutoff."
     return {"error": monitoring_signal(windows, deterioration, missing),
             "bias": monitoring_signal(windows, bias, missing)}
+
+
+def calibration_regime(days, values):
+    """Latest alert confirmed by consecutive daily checks in the replay span."""
+    start = max(55, len(days) - REGIME_LOOKBACK + 56)
+    latest = None
+    streaks = {"demand": 0, "intermittency": 0}
+    for end in range(start, len(days)):
+        signals = demand_drift(days[end - 55:end + 1], values[end - 55:end + 1], days[end])
+        for name, signal in signals.items():
+            streaks[name] = streaks[name] + 1 if signal["status"] == "detected" else 0
+            if streaks[name] == REGIME_CONFIRMATION_DAYS:
+                latest = days[end]
+    return latest
+
+
+def artifact_regime(result, series):
+    if "calibration_regime_start" in result:
+        return result["calibration_regime_start"]
+    recent = series.ordered[-REGIME_LOOKBACK:]
+    return calibration_regime(recent, tuple(series.days[day].units for day in recent))

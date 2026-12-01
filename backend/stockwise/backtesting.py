@@ -7,7 +7,7 @@ from .automatic_selection import auto_select, profile_demand
 from .forecast_studio import project
 from .forecasting import BASELINE_FEATURES, MODELS, PERIOD, Split, day_string, eligibility, fit, metrics, recommend
 
-MAX_SELECTION_WINDOWS = 3
+MAX_SELECTION_WINDOWS = 5
 MAX_HOLDOUT_WINDOWS = 2
 HORIZONS = (7, 14, 30)
 
@@ -47,12 +47,15 @@ def scores(windows):
     return {**result, "mase": mase}
 
 
-def backtest(index, key, days, x, y, split, horizon, seed, holidays, log_failure):
+def backtest(index, key, days, x, y, split, horizon, seed, holidays, log_failure, *, reliable=None):
     if type(horizon) is not int or horizon not in HORIZONS:
         raise ValueError("Backtest horizon must be 7, 14, or 30 days.")
+    # Independent evidence supports the stronger challenger gate at seven days.
+    if reliable is None:
+        reliable = horizon == 7
     partitions = {
         "validation": origins(days, days[split.train_end], days[split.validation_end - 1],
-                              horizon, MAX_SELECTION_WINDOWS),
+                              horizon, MAX_SELECTION_WINDOWS if reliable else 3),
         "test": origins(days, days[split.validation_end], days[-1], horizon, MAX_HOLDOUT_WINDOWS),
     }
     series = index.series[key]
@@ -102,7 +105,7 @@ def backtest(index, key, days, x, y, split, horizon, seed, holidays, log_failure
     training = split.train_end
     profile = profile_demand(days[:training], y[:training])
     events = sum(value > 0 for _, _, actual, _ in inputs["validation"] for value in actual)
-    report["auto"] = auto_select(profile, report["models"], len(partitions["validation"]), events)
+    report["auto"] = auto_select(profile, report["models"], len(partitions["validation"]), events, reliable=reliable)
     for model, row in zip(MODELS, report["models"]):
         row["test"], row["test_note"], _ = evaluate_phase(model, "test")
     return report

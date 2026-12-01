@@ -69,7 +69,7 @@ def test_intervals_expose_denominators_and_score_cumulative_separately():
 def test_frozen_policy_uses_only_history_and_calibration_candidates(monkeypatch):
     history = (8., 9., 11.) * 100
 
-    def selection(index, key, days, x, y, split, horizon, *rest):
+    def selection(index, key, days, x, y, split, horizon, *rest, **kwargs):
         assert len(days) == len(history)
         assert tuple(y) == history
         return {"auto": {"model": "holt"}}
