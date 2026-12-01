@@ -6,6 +6,7 @@ import { FacetFilter } from '../demand-analytics/FacetFilter'
 import { dayLabel, percent, units, type Filters } from '../demand-analytics/api'
 import { exportCsv, modelKey, request, type Choices, type Dataset, type Forecast, type Point } from './api'
 import { ForecastChart } from './ForecastChart'
+import { ForecastSignals } from './ForecastSignals'
 import '../demand-analytics/demand.css'
 import './forecast.css'
 
@@ -31,20 +32,24 @@ function PointDetails({ point }: { point: Point }) {
 function ForecastTable({ report }: { report: Forecast }) {
   const [opened, setOpened] = useState<string | null>(null)
   const interval = report.uncertainty.level !== null
+  const empiricalLevels = ["80", "95"].filter(level => (report.prediction_intervals?.available_days[level] ?? 0) > 0)
   return <section className="panel" aria-labelledby="fc-table">
     <header className="panel-head"><div><h2 id="fc-table">Daily forecast</h2><p>Inspect each forecast’s inputs and their sources.</p></div>
       <button type="button" className="button fc-export" onClick={() => exportCsv(report)}><Download size={15} aria-hidden /> Download CSV</button></header>
     <div className="table-scroll da-table fc-table" role="region" aria-label="Daily forecast data" tabIndex={0}>
       <table><thead><tr><th scope="col">Date</th><th scope="col">Lead</th><th scope="col">Predicted units</th>
-        {interval && <th scope="col">Approximate 95% interval</th>}<th scope="col">Details</th></tr></thead>
+        {interval && <th scope="col">Approximate 95% interval</th>}
+        {empiricalLevels.map(level => <th key={level} scope="col">Empirical {level}%</th>)}<th scope="col">Details</th></tr></thead>
         <tbody>{report.points.map(point => <Fragment key={point.date}>
           <tr><th scope="row">{point.date}</th><td>{point.lead}</td><td className="fc-predicted">{value(point.forecast)}</td>
             {interval && <td>{point.lower === null || point.upper === null ? '—' : `${units(point.lower)} to ${units(point.upper)}`}</td>}
+            {empiricalLevels.map(level => <td key={level}>{point.intervals?.[level]
+              ? `${units(point.intervals[level].lower)} to ${units(point.intervals[level].upper)}` : '—'}</td>)}
             <td><button type="button" className="da-text-button" aria-expanded={opened === point.date}
               aria-label={`Inspect forecast for ${point.date}`} onClick={() => setOpened(opened === point.date ? null : point.date)}>
               {opened === point.date ? 'Close' : 'Inspect'}</button></td>
           </tr>
-          {opened === point.date && <tr><td colSpan={interval ? 5 : 4}><PointDetails point={point} /></td></tr>}
+          {opened === point.date && <tr><td colSpan={(interval ? 5 : 4) + empiricalLevels.length}><PointDetails point={point} /></td></tr>}
         </Fragment>)}</tbody>
       </table>
     </div>
@@ -52,7 +57,7 @@ function ForecastTable({ report }: { report: Forecast }) {
 }
 
 function Reliability({ report }: { report: Forecast }) {
-  const { uncertainty, performance, model } = report
+  const { uncertainty, performance, model, prediction_intervals: empirical } = report
   return <section className="panel fc-reliability" aria-labelledby="fc-reliability">
     <header className="panel-head"><div><h2 id="fc-reliability">Model performance and uncertainty</h2>
       <p>{model.name} · last trained {new Date(model.trained_at).toLocaleString()}</p></div></header>
@@ -72,8 +77,17 @@ function Reliability({ report }: { report: Forecast }) {
       </table>
     </div>
     {performance.test_note && <p className="da-panel-note">{performance.test_note}</p>}
+    <ForecastSignals signals={report.monitoring ?? {}} />
+    {empirical && <div className="fc-explanation">
+      <h3>Fixed-origin uncertainty</h3><p>{empirical.reason}</p>
+      <p>{empirical.origin_count} calibration windows · 80% on {empirical.available_days["80"]} days · 95% on {empirical.available_days["95"]} days.</p>
+      <p>Horizon total · {['80', '95'].map(level => {
+        const bounds = empirical.cumulative[level]
+        return `${level}% ${bounds ? units(bounds.lower) + ' to ' + units(bounds.upper) : 'unavailable'}`
+      }).join(' · ')}. Total bounds use cumulative errors.</p>
+    </div>}
     <div className="fc-explanation">
-      <h3>{uncertainty.level ? 'Approximate 95% prediction intervals' : 'Prediction intervals unavailable'}</h3>
+      <h3>{uncertainty.level ? 'Approximate 95% prediction intervals' : 'Legacy approximate intervals unavailable'}</h3>
       <p>{uncertainty.reason ?? `The exponential-smoothing interval uses ${uncertainty.calibration_days} one-day holdout errors. It widens with lead time under an assumption of independent, stable, approximately normal errors. The lower bound is floored at zero. Coverage is nominal and future errors can differ from the holdout.`}</p>
       <ul>{report.warnings.map(item => <li key={item}>{item}</li>)}</ul>
     </div>

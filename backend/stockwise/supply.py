@@ -1,5 +1,6 @@
 """Shared active inventory snapshot and saved forecast evidence."""
 import logging
+import math
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -145,6 +146,17 @@ def planning_calibration(ctx: SupplyContext, key: Key, run, model: dict, payload
     kind, feature = payload["kind"], payload.get("feature")
     reason = None
     window = (run.result.get("windows") or {}).get("test")
+    if not gap and kind == model["model"] and kind in ADVANCED_MODELS and model.get("interval_evidence"):
+        evidence = model["interval_evidence"]
+        provenance = (ctx.dataset.version, ctx.dataset.report_id, ctx.dataset.sha256, key, run.id,
+                      model["artifact_version"], "advanced_fixed_origin_v1")
+        return {
+            days: calibrate(days, service, len(evidence["paths"]),
+                            tuple((origin, math.fsum(errors[:days])) for origin, errors in evidence["paths"]), provenance)
+            if days <= evidence["horizon"] else
+            calibration_result(days, service, "No cumulative fixed-origin evidence spans this planning horizon.")
+            for days in horizons
+        }
     if gap:
         reason = "The inventory assessment starts after the forecast origin. Comparable delayed-start errors are unavailable."
     elif (kind != model["model"] or kind not in BASELINE_FEATURES or feature != BASELINE_FEATURES[kind]):

@@ -18,6 +18,7 @@ from .feature_api import feature_index
 from .features import HolidayCalendar
 from .forecasting import MIN_HISTORY, PIPELINE_VERSION, day_string
 from .forecast_studio import project
+from .forecast_monitoring import apply_daily_intervals
 from .model_api import load_artifact
 from .planning_forecasts import save_forecast, series_id
 
@@ -151,6 +152,8 @@ def forecast_router(engine: Engine, processed: Path, artifacts: Path) -> APIRout
         except Exception as error:
             logger.exception("Forecast Studio could not apply artifact for run %s", body.run_id)
             raise HTTPException(409, "The saved model could not generate this forecast. Check the dependencies or retrain in Model Lab.") from error
+        intervals = apply_daily_intervals(result["points"], model.get("interval_evidence"))
+        monitoring = {**run.result.get("monitoring", {}), **model.get("monitoring", {})}
         if model["test"] is None:
             result["warnings"].append("This model has no complete one-day holdout score. There is less evidence about performance on new observations.")
         start = max(series.ordered[0], cutoff - body.history_days + 1)
@@ -159,7 +162,7 @@ def forecast_router(engine: Engine, processed: Path, artifacts: Path) -> APIRout
         return {
             **result, "dataset_version": dataset.version, "product": key[0], "store": key[1],
             "category": body.category, "cutoff": day_string(cutoff), "horizon": body.horizon, "history": history,
-            "model": metadata, "performance": {"validation": model["validation"], "test": model["test"],
+            "model": metadata, "prediction_intervals": intervals, "monitoring": monitoring, "performance": {"validation": model["validation"], "test": model["test"],
                                                "windows": windows, "test_note": model["test_note"]},
         }
 

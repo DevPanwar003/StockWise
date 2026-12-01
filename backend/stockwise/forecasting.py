@@ -329,11 +329,22 @@ def train(index: FeatureIndex, key: Key, seed: int, holidays: HolidayCalendar | 
                 log_failure(model.key, "final fit", error)
                 row["reason"] = f"Final fit or artifact save failed ({type(error).__name__})."
         row["training_seconds"] = training_seconds
+    from .forecast_monitoring import demand_drift, error_drift, replay_calibration
+
+    outcome["monitoring"] = demand_drift(days, y, days[-1])
+    for row in results:
+        row["monitoring"] = error_drift(row["test_points"], days[-1])
     outcome["recommended"] = recommend(results)
     if backtest_horizon is not None:
         from .backtesting import backtest
 
         report = backtest(index, key, days, x, y, split, backtest_horizon, seed, holidays, log_failure)
+        candidates = [model for model, row in zip(MODELS, results) if row["artifact_version"]]
+        evidence = replay_calibration(index, key, days, x, y, split, backtest_horizon, candidates,
+                                      seed, holidays, log_failure)
+        for row in results:
+            if row["model"] in evidence:
+                row["interval_evidence"] = evidence[row["model"]]
         outcome.update(backtest=report, recommended=report["recommended"])
     return outcome
 

@@ -8,9 +8,11 @@ export function ForecastChart({ data }: { data: Forecast }) {
   const chart = useRef<HTMLDivElement>(null)
   const [error, setError] = useState('')
   const points = [
-    ...data.history.map(row => ({ ...row, forecast: null, band: null })),
+    ...data.history.map(row => ({ ...row, forecast: null, band: null, band80: null, band95: null })),
     ...data.points.map(row => ({ date: row.date, actual: null, forecast: row.forecast,
-      band: row.lower === null || row.upper === null ? null : [row.lower, row.upper] })),
+      band: row.lower === null || row.upper === null ? null : [row.lower, row.upper],
+      band80: row.intervals?.["80"] ? [row.intervals["80"].lower, row.intervals["80"].upper] : null,
+      band95: row.intervals?.["95"] ? [row.intervals["95"].lower, row.intervals["95"].upper] : null })),
   ]
 
   function exportChart() {
@@ -42,7 +44,9 @@ export function ForecastChart({ data }: { data: Forecast }) {
     <header className="panel-head"><div><h2 id="fc-chart">History and forecast</h2><p>Calendar gaps in recorded demand are left blank.</p></div>
       <button type="button" className="button fc-export" onClick={exportChart}><Download size={15} aria-hidden /> Export SVG</button></header>
     {error && <p className="da-panel-note" role="alert">{error}</p>}
-    <div className="fc-legend"><span>Actual units</span><span>Predicted units</span>{data.uncertainty.level && <span>Approximate 95% interval</span>}</div>
+    <div className="fc-legend"><span>Actual units</span><span>Predicted units</span>{data.uncertainty.level && <span>Approximate 95% interval</span>}
+      {!!data.prediction_intervals?.available_days["95"] && <span>Empirical 95%</span>}
+      {!!data.prediction_intervals?.available_days["80"] && <span>Empirical 80%</span>}</div>
     <div className="da-chart fc-chart" ref={chart} aria-label="Historical demand and predicted demand by calendar date">
       <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 360, height: 270 }}>
         <ComposedChart data={points} accessibilityLayer margin={{ left: 0, right: 14, top: 12, bottom: 0 }}>
@@ -55,6 +59,10 @@ export function ForecastChart({ data }: { data: Forecast }) {
           <ReferenceLine x={data.cutoff} stroke="var(--muted)" strokeDasharray="4 4" />
           {data.uncertainty.level && <Area type="linear" dataKey="band" name="95% interval" fill="var(--accent)"
             fillOpacity={.2} stroke="none" connectNulls={false} isAnimationActive={false} />}
+          {!!data.prediction_intervals?.available_days["95"] && <Area type="linear" dataKey="band95" name="Empirical 95%" fill="var(--accent)"
+            fillOpacity={.14} stroke="none" connectNulls={false} isAnimationActive={false} />}
+          {!!data.prediction_intervals?.available_days["80"] && <Area type="linear" dataKey="band80" name="Empirical 80%" fill="var(--accent)"
+            fillOpacity={.28} stroke="none" connectNulls={false} isAnimationActive={false} />}
           <Line type="linear" name="Actual" dataKey="actual" stroke="var(--chart-prior)" strokeWidth={2} dot={{ r: 1.5 }}
             connectNulls={false} isAnimationActive={false} />
           <Line type="linear" name="Predicted" dataKey="forecast" stroke="var(--accent)" strokeWidth={2.5} dot={{ r: 2 }}

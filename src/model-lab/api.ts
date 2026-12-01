@@ -13,7 +13,11 @@ export interface Run extends RunSummary { result: Result | null }
 export interface Window { start: string; end: string; observations: number }
 export interface Metrics { mae: number; rmse: number; wape: number | null; bias: number; observations: number }
 export interface Point { date: string; actual: number; forecast: number | null }
+export type Monitoring = Record<string, { status: 'detected' | 'clear' | 'insufficient_evidence'; value: number | null; reason: string }>
+
 export interface Model {
+  monitoring?: Monitoring
+  interval_evidence?: { horizon: number; daily: Record<string, (number | null)[]> }
   model: string; name: string; status: 'trained' | 'failed' | 'ineligible'; reason: string | null
   validation: Metrics | null; test: Metrics | null; test_note: string | null; training_seconds: number | null
   validation_points: Point[]; test_points: Point[]; artifact_version: string | null; config: Record<string, unknown>
@@ -40,6 +44,7 @@ export interface RollingBacktest {
 type RollingMetrics = Metrics & { mase: number | null }
 
 export interface Result {
+  monitoring?: Monitoring
   backtest?: RollingBacktest
   configuration: {
     pipeline_version: string; seed: number; history_limit: number; features: string[]

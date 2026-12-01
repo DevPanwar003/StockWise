@@ -1,4 +1,4 @@
-import type { AutoSelection, Metrics, Window } from '../model-lab/api'
+import type { AutoSelection, Metrics, Monitoring, Window } from '../model-lab/api'
 
 export interface Dataset { version: number; filename: string; store_mapped: boolean; category_mapped: boolean }
 export interface Model {
@@ -6,7 +6,9 @@ export interface Model {
   trained_at: string; recommended: boolean; selected: boolean
 }
 export interface Choices { auto?: Record<number, Omit<AutoSelection, "model"> & { choice: Model | null }>; models: Model[]; observed_days: number; cutoff: string; minimum_training_days: number }
+export interface Bounds { lower: number; upper: number }
 export interface Point {
+  intervals?: Record<string, Bounds>
   date: string; lead: number; forecast: number | null; lower: number | null; upper: number | null
   lags: { lag: number; value: number | null; source: 'unavailable' | 'observed' | 'predicted' }[]
   business_date: string | null; price: number | null; discount: number | null; promotion: boolean | null
@@ -16,6 +18,8 @@ export interface Forecast {
   dataset_version: number; product: string; store: string | null; category: string | null; cutoff: string; horizon: number
   model: Model; history: { date: string; actual: number | null }[]; points: Point[]
   summary: { total: number | null; average: number | null; change: number | null; trend: string | null; available_days: number }
+  prediction_intervals?: { status: string; origin_count: number; available_days: Record<string, number>; cumulative: Record<string, Bounds>; reason: string }
+  monitoring?: Monitoring
   uncertainty: { level: number | null; calibration_days: number; reason: string | null }
   performance: { validation: Metrics; test: Metrics | null; windows: { validation: Window; test: Window }; test_note: string | null }
   warnings: string[]

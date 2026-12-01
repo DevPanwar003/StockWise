@@ -5,6 +5,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { compact, percent, units, type Filters } from '../demand-analytics/api'
 import { FacetFilter } from '../demand-analytics/FacetFilter'
 import { useReadOnly } from '../capabilities'
+import { ForecastSignals } from '../forecast-studio/ForecastSignals'
 import { get, runPath, type Catalog, type Forecast, type Model, type Result, type RollingBacktest, type Run, type RunSummary } from './api'
 import '../demand-analytics/demand.css'
 import './model-lab.css'
@@ -321,6 +322,15 @@ export default function ModelLab() {
         {activeRun.status === 'failed' && <p className="panel da-status da-error" role="alert">{activeRun.error}</p>}
         {activeRun.result && <>
           <Configuration result={activeRun.result} />
+          <section className="panel">
+            <ForecastSignals signals={{ ...activeRun.result.monitoring,
+              ...activeRun.result.models.find(model => model.model === (activeRun.selected_model ?? activeRun.result?.recommended))?.monitoring }} />
+            {activeRun.result.backtest && <details className="da-panel-note"><summary>Prediction interval availability by model</summary>
+              <ul>{activeRun.result.models.map(model => <li key={model.model}>{model.name} · {model.interval_evidence
+                ? ['80', '95'].map(level => `${level}% on ${model.interval_evidence!.daily[level].filter(value => value !== null).length} of ${model.interval_evidence!.horizon} days`).join(' · ')
+                : 'Insufficient evidence or unsupported model'}</li>)}</ul>
+            </details>}
+          </section>
           {activeRun.result.backtest && <RollingResults key={`rolling-${activeRun.id}`} report={activeRun.result.backtest}
             available={activeRun.result.models.filter(model => model.artifact_version).map(model => model.model)}
             busy={choosing || readOnly} onSelect={model => void pick(model)} />}
