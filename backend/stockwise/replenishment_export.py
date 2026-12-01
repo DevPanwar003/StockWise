@@ -7,7 +7,7 @@ import re
 import unicodedata
 from datetime import datetime, timezone
 
-POLICY = "time-phased-v1"
+POLICY = "time-phased-calibration-v2"
 COMPONENTS = ("dataset", "inventory", "inputs", "model", "forecast", "result")
 
 
@@ -65,6 +65,9 @@ def purchase_csv(plan, receipt):
         "temporary_shortage_without_order", "planned_review_unmet_units", "planned_ending_stock",
         "planned_safety_stock_deficit", "calculated_at", "dataset_version", "inventory_snapshot_id", "inventory_snapshot_date",
         "forecast_model", "forecast_run_id", "plan_evidence_id", "replenishment_policy_version",
+        "lead_buffer_method", "lead_buffer_horizon", "lead_buffer_evidence", "lead_buffer_usable_blocks",
+        "protection_buffer_method", "protection_buffer_horizon", "protection_buffer_evidence",
+        "protection_buffer_usable_blocks",
     )
     dataset, assumptions = plan["dataset"], plan["assumptions"]
     snapshot = dataset.get("inventory_snapshot") or {}
@@ -77,6 +80,7 @@ def purchase_csv(plan, receipt):
         stock, model = row["stock"], row["forecast_model"] or {}
         projection = row["planned_projection"] or {}
         cost, planned_cost = row["cost"]["cents"], row["planned_cost_cents"]
+        lead, protection = row["lead_calibration"] or {}, row["protection_calibration"] or {}
         cells = (
             dataset["as_of"], row["product"], row["store"], stock["units"], stock["provenance"],
             assumptions["lead_days"], assumptions["review_days"], assumptions["service_level"],
@@ -91,6 +95,9 @@ def purchase_csv(plan, receipt):
             projection.get("ending_stock"), projection.get("safety_stock_deficit"), receipt["calculated_at"],
             dataset["version"], snapshot.get("id"), snapshot.get("snapshot_date"), model.get("name"), model.get("run_id"),
             receipt["id"], receipt["policy"],
+            lead.get("method"), lead.get("horizon"), lead.get("evidence_digest"), lead.get("usable_blocks"),
+            protection.get("method"), protection.get("horizon"), protection.get("evidence_digest"),
+            protection.get("usable_blocks"),
         )
         lines.append(",".join(map(csv_cell, cells)))
     return "\r\n".join(lines) + "\r\n"

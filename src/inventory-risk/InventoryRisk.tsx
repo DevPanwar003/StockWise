@@ -22,6 +22,7 @@ interface Row {
   temporary_shortage: boolean | null; inbound_note: string | null
   risk: string; risk_label: string; risk_reason: string; action: string; health: number | null
   calibration_days: number; buffer_note: string
+  safety_calibration: import('../replenishment/api').SafetyCalibration | null
   forecast_model: { name: string; version: string; origin: string; run_id: string; holdout: Metrics | null; status: string } | null
   forecast_note: string
 }
@@ -91,7 +92,9 @@ function Details({ row, horizon }: { row: Row; horizon: number }) {
       ['Average demand/day', row.average_daily_demand], ['Lead-time demand', row.lead_time_demand],
       ['Safety stock', row.safety_stock], ['Reorder point', row.reorder_point], ['Overstock threshold', row.overstock_threshold],
     ].map(([label, value]) => <div key={String(label)}><dt>{label}</dt><dd>{fmt(value as number | null)}</dd></div>)}</dl>
-    <div><h3>Why this classification</h3><p>{row.risk_reason}</p><p>{row.buffer_note} · {row.calibration_days} holdout errors.</p><p>{row.action}</p></div>
+    <div><h3>Why this classification</h3><p>{row.risk_reason}</p><p><strong>{row.safety_calibration?.method === 'empirical' ? 'Empirical safety stock' : 'Automatic safety stock unavailable'}</strong>
+      {row.safety_calibration?.source && ` · ${row.safety_calibration.horizon} days · ${row.safety_calibration.usable_blocks} non-overlapping holdout windows of ${row.safety_calibration.candidate_windows} candidate windows`}.
+      {' '}{row.buffer_note}</p><p>{row.action}</p></div>
   </div>
 }
 
@@ -241,9 +244,9 @@ export default function InventoryRisk() {
     {dataset && <details className="panel ir-method"><summary>Calculation rules and assumptions</summary>
       <dl><div><dt>Stock provenance</dt><dd>Same-day consistent snapshots are observed. Estimated stock subtracts observed sales from a snapshot up to seven days old and assumes no inventory movements other than those sales. Missing or conflicting evidence stays unavailable.</dd></div>
         <div><dt>Demand and coverage</dt><dd>Sum daily forecasts over lead time and over the selected horizon. Days of supply divides stock by average daily demand over the horizon. Depletion is the first day available stock reaches zero after demand. Unmet demand is the first day forecast demand exceeds available stock.</dd></div>
-        <div><dt>Safety stock and reorder point</dt><dd>Safety stock uses the normal service quantile × holdout error standard deviation × square root of lead days. It requires at least 14 complete consecutive one-day errors and screens for bias and dependence. The reorder point adds lead-time demand and safety stock.</dd></div>
+        <div><dt>Safety stock and reorder point</dt><dd>Safety stock uses the upper tail of signed cumulative forecast errors over the supplier lead time, measured in non-overlapping holdout windows. The reorder point adds lead-time demand and safety stock. The overstock rule uses that same lead-time buffer as a policy threshold.</dd></div>
         <div><dt>Risk and health</dt><dd>Depletion within lead time is Critical. Stock at or below reorder point is High. Stock above demand over the longer of the forecast horizon and lead time plus safety stock is Overstock. Stock within one forecast day above reorder point is Medium. Health falls in proportion to the distance outside the reorder and overstock bounds.</dd></div>
-        <div><dt>Limits</dt><dd>The service target is an assumption, and one-day holdout errors are a proxy for lead-time uncertainty. The timeline includes eligible dated snapshot inbound before demand. Transfer data is unavailable.</dd></div>
+        <div><dt>Limits</dt><dd>The nominal service target describes total demand coverage over the lead time. It does not measure historical coverage, earlier stockouts, or fill rate. The timeline includes eligible dated snapshot inbound before demand. Transfer data is unavailable.</dd></div>
       </dl></details>}
   </div>
 }

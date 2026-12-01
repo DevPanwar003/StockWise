@@ -17,6 +17,7 @@ export interface Row {
   forecast_model: { name: string; version: string; origin: string; status: string } | null; forecast_note: string
   lead_time_demand: number | null; review_demand: number | null; lead_safety_stock: number | null
   safety_stock: number | null; buffer_note: string; reorder_point: number | null
+  lead_calibration: SafetyCalibration | null; protection_calibration: SafetyCalibration | null
   target_inventory: number | null; target_at_receipt: number | null; projected_before_receipt: number | null
   prearrival_shortfall: number | null; stockout_days: number | null; needed_units: number | null
   eligible_inbound: number; review_inbound: number
@@ -33,6 +34,18 @@ export interface Row {
 }
 
 export interface EvidenceReceipt { id: string; calculated_at: string; policy: string; components: Record<string, string>; signature: string }
+
+export interface SafetyCalibration {
+  method: 'empirical' | 'manual' | 'unavailable'
+  horizon: number
+  service_target: number | null
+  units: number | null
+  candidate_windows: number
+  usable_blocks: number
+  source: string | null
+  evidence_digest: string | null
+  reason: string
+}
 
 export interface Plan {
   evidence: EvidenceReceipt | null

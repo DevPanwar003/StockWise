@@ -13,12 +13,14 @@ from .feature_api import feature_index
 from .features import FeatureIndex, HolidayCalendar, Key
 from .forecast_studio import project
 from .forecast_studio_api import usable_models
-from .forecasting import day_string
+from .forecasting import BASELINE_FEATURES, day_string
 from .inventory_risk import Inventory, MAX_FORECAST_AGE, inventory_index, stock_at
+from .inventory_timeline import valid_units
 from .model_api import load_artifact
 from .db import DatasetVersion, InventorySnapshot, ModelRun, PlanningForecast
 from .inventory_snapshots import active_snapshot, snapshot_summary
 from .planning_forecasts import series_id
+from .safety_calibration import cached_errors, calibrate, result as calibration_result
 
 logger = logging.getLogger(__name__)
 MAX_SERIES = 100
@@ -33,6 +35,7 @@ class SupplyContext:
     as_of: int
     snapshot: InventorySnapshot | None = None
     snapshot_rows: dict | None = None
+    path: Path | None = None
 
     def keys(self, scope: str) -> list[Key]:
         query = scope.strip().casefold()
@@ -88,9 +91,9 @@ def supply_context(dataset, processed: Path, *, inventory_engine=None, reader: S
         rows = {(row["product"], row["store"]): row for row in snapshot.payload["rows"]}
         return SupplyContext(dataset, indexed, inventory, True,
                              max(indexed.latest.toordinal(), date.fromisoformat(snapshot.snapshot_date).toordinal()),
-                             snapshot, rows)
+                             snapshot, rows, path)
     return SupplyContext(dataset, indexed, inventory, "inventory" in (dataset.mapping or {}),
-                         max(indexed.latest.toordinal(), inventory.latest or 0))
+                         max(indexed.latest.toordinal(), inventory.latest or 0), path=path)
 
 
 def models_for(session: Session, version: int, keys, *, prefer_planning: bool = False):
@@ -136,7 +139,36 @@ def models_for(session: Session, version: int, keys, *, prefer_planning: bool = 
     return selected
 
 
-def forecast_evidence(ctx: SupplyContext, key: Key, selection, artifacts: Path, horizon: int):
+def planning_calibration(ctx: SupplyContext, key: Key, run, model: dict, payload: dict,
+                         gap: int, horizons: tuple[int, ...], service: float):
+    kind, feature = payload["kind"], payload.get("feature")
+    reason = None
+    window = (run.result.get("windows") or {}).get("test")
+    if gap:
+        reason = "The inventory assessment starts after the forecast origin. Comparable delayed-start errors are unavailable."
+    elif (kind != model["model"] or kind not in BASELINE_FEATURES or feature != BASELINE_FEATURES[kind]):
+        reason = "This model has no verified fixed-origin holdout errors for this horizon."
+    elif not window or ctx.path is None:
+        reason = "This model run has no chronological holdout window for fixed-origin calibration."
+    if reason:
+        return {days: calibration_result(days, service, reason) for days in horizons}
+    try:
+        start, end = (date.fromisoformat(window[field]).toordinal() for field in ("start", "end"))
+    except (KeyError, TypeError, ValueError):
+        return {days: calibration_result(days, service, "The model holdout dates are invalid.") for days in horizons}
+    if not 2 <= start <= end == ctx.index.series[key].ordered[-1]:
+        return {days: calibration_result(days, service, "The model holdout dates do not match the verified series.") for days in horizons}
+    provenance = (ctx.dataset.version, ctx.dataset.report_id, ctx.dataset.sha256, key, run.id,
+                  model["artifact_version"], start, end)
+    return {
+        days: calibrate(days, service, *cached_errors(ctx.path, ctx.dataset.sha256, key, model["artifact_version"],
+                                                     start, end, days, kind, feature), provenance)
+        for days in horizons
+    }
+
+
+def forecast_evidence(ctx: SupplyContext, key: Key, selection, artifacts: Path, horizon: int,
+                      calibration_request: tuple[tuple[int, ...], float] | None = None):
     if selection is None or key not in ctx.index.series:
         return [], [], None, "No eligible forecast for this product and store. Train a model in Model Lab, then generate and save a planning forecast in Forecast Studio."
     run, model, saved = selection
@@ -144,6 +176,10 @@ def forecast_evidence(ctx: SupplyContext, key: Key, selection, artifacts: Path, 
         return [], [], None, "The saved planning forecast is incompatible. Generate and save a new forecast in Forecast Studio."
     last_observed = ctx.index.series[key].ordered[-1]
     origin = saved.origin if saved else last_observed
+    if type(origin) is not int or not 1 <= origin <= date.max.toordinal():
+        return [], [], None, "The saved forecast origin is invalid. Generate and save a new planning forecast."
+    if saved and not isinstance(saved.values, list):
+        return [], [], None, "The saved forecast values are invalid. Generate and save a new planning forecast."
     gap = ctx.as_of - origin
     evidence = {"name": model["name"], "version": model["artifact_version"], "origin": day_string(origin),
                 "run_id": run.id, "holdout": model["test"],
@@ -176,7 +212,24 @@ def forecast_evidence(ctx: SupplyContext, key: Key, selection, artifacts: Path, 
             notes.append("Extended the saved horizon using the same verified model and origin.")
         if gap:
             notes.append(f"Skipped {gap} forecast days before the assessment window.")
-        evidence["status"] = "partial" if any(value is None for value in predictions) else "ready"
+        evidence["status"] = "partial" if any(not valid_units(value) for value in predictions) else "ready"
+        if calibration_request:
+            horizons, service = calibration_request
+            try:
+                ready = tuple(days for days in horizons if len(predictions) >= days
+                              and all(valid_units(value) for value in predictions[:days]))
+                evidence["safety_calibration"] = {
+                    days: calibration_result(days, service, "The current forecast is incomplete or invalid for this horizon.")
+                    for days in horizons if days not in ready
+                }
+                if ready:
+                    evidence["safety_calibration"].update(planning_calibration(ctx, key, run, model, payload, gap, ready, service))
+            except (ArithmeticError, KeyError, TypeError, ValueError):
+                logger.exception("Could not calibrate supply forecast run %s", run.id)
+                evidence["safety_calibration"] = {
+                    days: calibration_result(days, service, "Fixed-origin holdout evidence could not be evaluated.")
+                    for days in horizons
+                }
         return predictions, errors, evidence, " ".join(notes)
     except Exception:
         logger.exception("Could not apply supply forecast run %s", run.id)

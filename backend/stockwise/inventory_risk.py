@@ -126,18 +126,25 @@ def safety_buffer(holdout: list[dict], days: int, service: float) -> tuple[float
 
 
 def evaluate(stock: dict, forecasts: list[float | None], errors: list[dict], as_of: int,
-             lead: int, service: float, horizon: int = HORIZON) -> dict:
+             lead: int, service: float, horizon: int = HORIZON, *, calibration=None) -> dict:
     forecasts = forecasts[:max(horizon, lead)]
     forecasts = [value if valid_units(value) else None for value in forecasts]
     selected = forecasts[:horizon]
     valid = sum(value is not None for value in selected)
     total = math.fsum(selected) if valid == horizon else None
-    mean = total / horizon if total is not None else None
     lead_values = forecasts[:lead]
     lead_demand = math.fsum(lead_values) if len(lead_values) == lead and all(v is not None for v in lead_values) else None
-    buffer, calibration_days, buffer_note = safety_buffer(errors, lead, service)
+    if calibration is None:
+        buffer, calibration_days, buffer_note = safety_buffer(errors, lead, service)
+    else:
+        buffer = calibration["units"]
+        calibration_days, buffer_note = calibration["usable_blocks"], calibration["reason"]
     reorder = lead_demand + buffer if lead_demand is not None and buffer is not None else None
     upper = max(total, lead_demand) + buffer if total is not None and lead_demand is not None and buffer is not None else None
+    total, lead_demand, reorder, upper = (
+        value if valid_units(value) else None for value in (total, lead_demand, reorder, upper)
+    )
+    mean = total / horizon if total is not None else None
     amount = stock["units"] if valid_units(stock["units"]) else None
     inbound_day, inbound_note = snapshot_receipt(stock, as_of, max(horizon, lead))
     timeline = simulate_inventory(amount, forecasts, inbound_day=inbound_day,
@@ -194,7 +201,7 @@ def evaluate(stock: dict, forecasts: list[float | None], errors: list[dict], as_
         "temporary_shortage": True if temporary else False if complete else None,
         "inbound_note": inbound_note,
         "risk": risk, "risk_label": label, "risk_reason": reason, "action": action, "health": health,
-        "calibration_days": calibration_days, "buffer_note": buffer_note,
+        "calibration_days": calibration_days, "buffer_note": buffer_note, "safety_calibration": calibration,
     }
 
 

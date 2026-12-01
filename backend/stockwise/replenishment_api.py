@@ -224,16 +224,20 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path) -> AP
                     settings.update(inbound_units=stock["inbound_units"], inbound_day=day)
                     inbound_source = stock["source_kind"]
             forecast, errors, model, forecast_note = forecast_evidence(
-                ctx, key, selections.get(key), artifacts, body.lead_days + body.review_days,
+                ctx, key, selections.get(key), artifacts, protection,
+                ((body.lead_days, protection), body.service_level) if "safety_stock" not in settings else None,
             )
             selection = selections.get(key)
             run, choice, saved = selection if selection is not None else (None, None, None)
             inventory.append([key, stock])
-            identity = {name: value for name, value in (model or {}).items() if name != "saved_horizon"}
+            identity = {name: value for name, value in (model or {}).items() if name not in {"saved_horizon", "safety_calibration"}}
             model_evidence.append([key, run.id if run else None, choice["model"] if choice else None, identity])
-            forecast_values.append([key, forecast, errors, [saved.series_id, saved.origin, saved.values] if saved else None])
+            calibration = (model or {}).get("safety_calibration", {})
+            forecast_values.append([key, forecast, errors, calibration,
+                                    [saved.series_id, saved.origin, saved.values] if saved else None])
             cost = cost_for(item, ctx.index.series.get(key), ctx.as_of, body.use_price_proxy)
-            row = product_policy(stock, forecast, errors, body.lead_days, body.review_days, body.service_level, settings, cost)
+            row = product_policy(stock, forecast, errors, body.lead_days, body.review_days, body.service_level, settings, cost,
+                                 calibration=calibration)
             rows.append({**row, "product": key[0], "store": key[1], "stock": stock,
                          "forecast_model": model, "forecast_note": forecast_note, "inbound_source": inbound_source,
                          "inbound_note": inbound_note})

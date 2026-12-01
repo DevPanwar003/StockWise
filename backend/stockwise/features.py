@@ -146,15 +146,16 @@ def time_features(day: date, holidays: HolidayCalendar | None) -> dict[str, Valu
     }
 
 
+def demand_at(series: Series | None, day: int, cutoff: int, projected: dict[int, float] | None) -> float | None:
+    if day > cutoff:
+        return projected.get(day) if projected is not None else None
+    point = series.days.get(day) if series is not None else None
+    return point.units if point is not None else None
+
+
 def demand_features(series: Series | None, target: int, cutoff: int,
                     projected: dict[int, float] | None = None) -> dict[str, Value]:
-    def units_at(day: int) -> float | None:
-        if day > cutoff:
-            return projected.get(day) if projected is not None else None
-        point = series.days.get(day) if series is not None and day <= cutoff else None
-        return point.units if point is not None else None
-
-    previous = [units_at(target - lag) for lag in range(1, LATEST_WINDOW + 1)]
+    previous = [demand_at(series, target - lag, cutoff, projected) for lag in range(1, LATEST_WINDOW + 1)]
     values: dict[str, Value] = {f"lag_{lag}": previous[lag - 1] for lag in LAGS}
     windows: dict[int, list[float]] = {}
     means: dict[int, float] = {}

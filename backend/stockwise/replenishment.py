@@ -7,6 +7,7 @@ from scipy.optimize import Bounds, LinearConstraint, milp
 
 from .inventory_risk import safety_buffer
 from .inventory_timeline import simulate_inventory, stock_events, valid_units
+from .safety_calibration import result as calibration_result
 
 ORDER_LIMIT = 1_000_000
 MAX_UNIT_COST = 100_000
@@ -23,7 +24,7 @@ def total_if_complete(values, expected: int):
     return total if valid_units(total) else None
 
 
-def product_policy(stock, forecast, errors, lead, review, service, settings, cost):
+def product_policy(stock, forecast, errors, lead, review, service, settings, cost, *, calibration=None):
     if (type(lead) is not int or type(review) is not int or not 1 <= lead <= 30 or not 1 <= review <= 30
             or not valid_units(service) or not .5 <= service <= .999):
         raise ValueError("Invalid replenishment planning window or service target.")
@@ -40,12 +41,25 @@ def product_policy(stock, forecast, errors, lead, review, service, settings, cos
     review_demand = total_if_complete(forecast[lead:lead + review], review)
     protection = lead + review
     manual_buffer = settings.get("safety_stock")
+    lead_calibration, protection_calibration = None, None
     if manual_buffer is not None and not valid_units(manual_buffer, ORDER_LIMIT):
         lead_buffer = buffer = None
         buffer_note = "The planner-entered safety stock is invalid."
     elif manual_buffer is not None:
         lead_buffer = buffer = manual_buffer
-        buffer_note = "Planner-entered safety stock applied to both windows."
+        buffer_note = "Planner-entered safety stock applied to both windows. The nominal target does not determine this amount."
+        lead_calibration, protection_calibration = (
+            calibration_result(days, service, buffer_note, method="manual", units=manual_buffer, source="planner")
+            for days in (lead, protection)
+        )
+    elif calibration is not None:
+        lead_calibration, protection_calibration = (
+            calibration[days] if days in calibration else calibration_result(
+                days, service, "A compatible current forecast is required for calibration.")
+            for days in (lead, protection)
+        )
+        lead_buffer, buffer = lead_calibration["units"], protection_calibration["units"]
+        buffer_note = protection_calibration["reason"]
     else:
         lead_buffer, _, _ = safety_buffer(errors, lead, service)
         buffer, _, buffer_note = safety_buffer(errors, protection, service)
@@ -105,7 +119,7 @@ def product_policy(stock, forecast, errors, lead, review, service, settings, cos
     elif unsafe_target:
         reason = "The calculated inventory target is outside the supported range."
     elif buffer is None:
-        reason = "Safety stock is unavailable. Supply an explicit buffer or improve holdout evidence."
+        reason = "Safety stock is unavailable. Supply an explicit buffer or review the model’s calibration evidence."
     elif need == 0:
         feasibility = "not_needed"
         suggestion = 0
@@ -151,6 +165,7 @@ def product_policy(stock, forecast, errors, lead, review, service, settings, cos
     return {
         "lead_time_demand": lead_demand, "review_demand": review_demand, "lead_safety_stock": lead_buffer,
         "safety_stock": buffer, "buffer_note": buffer_note, "reorder_point": reorder, "target_inventory": target,
+        "lead_calibration": lead_calibration, "protection_calibration": protection_calibration,
         "target_at_receipt": receipt_target, "projected_before_receipt": before, "prearrival_shortfall": missed,
         "stockout_days": stockout_days, "needed_units": need, "suggested_units": suggestion,
         "eligible_inbound": eligible_inbound, "review_inbound": review_inbound,

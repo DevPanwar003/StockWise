@@ -2,12 +2,14 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from .demand_api import get_active
 from .inventory_risk import HORIZON, evaluate
+from .replenishment_api import numeric_input
+from .safety_calibration import result as calibration_result
 from .supply import MAX_SERIES, forecast_evidence, models_for, supply_context
 
 
@@ -18,6 +20,8 @@ class Assessment(BaseModel):
     estimate_stock: bool = False
     horizon: Literal[7, 14, 30] = HORIZON
     scope: str = Field("", max_length=4096)
+
+    validate_numbers = field_validator("lead_days", "service_level", "horizon", mode="before")(numeric_input)
 
 
 def assess_router(engine: Engine, processed: Path, artifacts: Path) -> APIRouter:
@@ -41,8 +45,13 @@ def assess_router(engine: Engine, processed: Path, artifacts: Path) -> APIRouter
         for key in keys:
             stock = ctx.stock(key, body.estimate_stock)
             predictions, errors, evidence, note = forecast_evidence(
-                ctx, key, choices.get(key), artifacts, max(body.horizon, body.lead_days))
-            risk = evaluate(stock, predictions, errors, ctx.as_of, body.lead_days, body.service_level, body.horizon)
+                ctx, key, choices.get(key), artifacts, max(body.horizon, body.lead_days),
+                ((body.lead_days,), body.service_level))
+            calibration = (evidence or {}).get("safety_calibration", {}).get(body.lead_days)
+            if calibration is None:
+                calibration = calibration_result(body.lead_days, body.service_level, "A compatible current forecast is required for calibration.")
+            risk = evaluate(stock, predictions, errors, ctx.as_of, body.lead_days, body.service_level, body.horizon,
+                            calibration=calibration)
             rows.append({**risk, "product": key[0], "store": key[1], "category": ctx.inventory.categories.get(key),
                          "forecast_model": evidence, "forecast_note": note})
         return {**context, "rows": rows}

@@ -39,7 +39,13 @@ function Explanation({ row, edits, change }: { row: Row; edits: Inputs; change: 
       <p>{row.forecast_model?.name ?? 'Saved model unavailable'} · {row.forecast_note}</p>
       {row.forecast_model && <p>Origin {row.forecast_model.origin} · Version {row.forecast_model.version.slice(0, 12)}</p>}
       {(!row.forecast_model || row.forecast_model.status === 'stale') && <Link className="da-text-button" to="/forecast-studio">Open Forecast Studio</Link>}
-      <p>{row.buffer_note}</p>
+      {([['Lead time', row.lead_calibration], ['Protection period', row.protection_calibration]] as const).map(([label, calibration]) => calibration && (
+        <p key={label}><strong>{label} · {calibration.horizon} days · {calibration.method === 'empirical'
+          ? 'Empirical safety stock' : calibration.method === 'manual' ? 'Manual safety stock' : 'Automatic safety stock unavailable'}</strong>
+          {calibration.source === 'fixed_origin_model_holdout' && ` · ${calibration.usable_blocks} non-overlapping holdout windows of ${calibration.candidate_windows} candidate windows`}.
+          {' '}{calibration.reason}</p>
+      ))}
+      {!row.protection_calibration && <p>{row.buffer_note}</p>}
       <p>Cost · {row.cost.source === 'configured' ? 'Planner-entered quote' : row.cost.source === 'selling_price_proxy'
         ? `Selling-price proxy from ${row.cost.date}; confirm the supplier quote` : 'No supplier quote or enabled price proxy'}</p>
     </div>
@@ -98,7 +104,7 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change }
     </div>
     <section className="panel" aria-labelledby="rp-table">
       <header className="panel-head"><div><h2 id="rp-table">Prioritized purchase plan</h2>
-        <p>{plan.assumptions.lead_days}-day lead · {plan.assumptions.review_days}-day review · {percent(plan.assumptions.service_level)} service target</p></div>
+        <p>{plan.assumptions.lead_days}-day lead · {plan.assumptions.review_days}-day review · {percent(plan.assumptions.service_level)} nominal service target</p></div>
         <button className="button rp-export" type="button"
           disabled={dirty || loading || exportState === 'checking' || (exportState === 'stale' || exportState === 'unverifiable') || !plan.evidence || !summary.export_ready || !anyOrders}
           onClick={onExport}><Download size={15} aria-hidden /> {exportState === 'checking' ? 'Checking evidence…' : 'Export purchase plan'}</button>
@@ -295,7 +301,7 @@ export default function Replenishment() {
       <details className="panel rp-rules"><summary>How the planner calculates recommendations</summary>
         <ul>
           <li>Confirmed inbound arrives before demand on its scheduled day. A new order arrives after the last lead-time day and before review demand begins. The net requirement covers each review day in sequence and meets ending safety stock. Earlier missed sales stay lost.</li>
-          <li>Reorder point is lead-demand plus lead-time safety stock. Target inventory position covers lead plus review demand and the protection buffer. Buffers use screened holdout error spread and the configured service target, or an explicit manual value.</li>
+          <li>Reorder point is lead-demand plus lead-time safety stock. Target inventory position covers lead plus review demand and the protection buffer. Automatic buffers use signed cumulative forecast errors from separate, non-overlapping holdout windows of the same length. The nominal target applies to demand over that window. Earlier stockouts and fill rate can differ. A manual buffer can be entered when automatic evidence is unavailable.</li>
           <li>Priority is a planning heuristic. It awards up to 50 points for relative lead-time shortage, up to 30 for depletion timing, and up to 20 for planner-entered importance.</li>
           <li>Lead time is fixed. Confirmed inbound requires both a quantity and an arrival day, counted from the day after assessment. Undated, due or overdue, and out-of-window inbound is excluded unless the planner provides an eligible override. Selling-price proxies are opt-in estimates. Budget feasibility is conditional on supplied costs.</li>
         </ul>
