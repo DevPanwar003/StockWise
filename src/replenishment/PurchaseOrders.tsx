@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useReadOnly } from '../capabilities'
 import { supplierRequest, type Page, type Supplier, type SupplierTerm } from '../insights/supplierApi'
+import { GoodsReceipts } from './GoodsReceipts'
 import type { EvidenceReceipt } from './api'
 
-type Status = 'draft' | 'issued' | 'cancelled'
+type Status = 'draft' | 'issued' | 'partially_received' | 'received' | 'cancelled'
 type Summary = { id: string; order_number: string; status: Status; supplier: { code: string; name: string }; currency: string }
 type Line = {
-  product: string; store: string | null; term_id: string; quantity: number; unit_cost: string
+  id: string; product: string; store: string | null; term_id: string; quantity: number; unit_cost: string
+  outstanding_quantity: number; received_quantity: number; cancelled_quantity: number
   promised_date: string; supplier_sku: string
 }
 type Order = Summary & { revision: number; supplier_id: string; dataset_version: number; source_plan_id: string | null;
@@ -178,7 +180,7 @@ export function PurchaseOrders({ version, verified }: { version?: number; verifi
       {error && <p className="da-panel-note" role="alert">{error}</p>}
       <div className="ins-class-controls">
         <label>Order status filter<select value={filter} onChange={event => { setFilter(event.target.value); setOffset(0) }}>
-          <option value="">All statuses</option><option value="draft">Draft</option><option value="issued">Issued</option><option value="cancelled">Cancelled</option>
+          <option value="">All statuses</option><option value="draft">Draft</option><option value="issued">Issued</option><option value="partially_received">Partially received</option><option value="received">Received</option><option value="cancelled">Cancelled</option>
         </select></label>
         <button className="button" type="button" disabled={!version || busy} onClick={() => start('manual')}>New manual draft</button>
         <button className="button" type="button" disabled={!verified || busy} onClick={() => start('convert')}>Convert verified plan</button>
@@ -240,22 +242,26 @@ export function PurchaseOrders({ version, verified }: { version?: number; verifi
         <table><thead><tr><th scope="col">Order</th><th scope="col">Supplier</th><th scope="col">Status</th></tr></thead>
           <tbody>{rows.rows.map(row => <tr key={row.id}><th scope="row"><button type="button" className="da-text-button" disabled={busy}
             onClick={() => { setMode(undefined); setConfirm(undefined); setError(''); setOrder(null); void inspect(row.id) }}>{row.order_number}</button></th>
-            <td>{row.supplier.name}</td><td>{row.status}</td></tr>)}</tbody></table>
+            <td>{row.supplier.name}</td><td>{row.status.replaceAll('_', ' ')}</td></tr>)}</tbody></table>
       </div>
       {order && <section aria-label="Purchase order details" className="ins-class-evidence">
-        <h3>{order.order_number} · {order.status}</h3>
+        <h3>{order.order_number} · {order.status.replaceAll('_', ' ')}</h3>
         <p>{order.supplier.name} · Revision {order.revision} · {order.total} {order.currency}</p>
         {order.source_plan_id && <p>Created from verified plan {order.source_plan_id.slice(0, 12)}.</p>}
         <ul>{order.lines.map(line => <li key={line.term_id}>
           {line.product}{line.store !== null && ' · ' + line.store} · Supplier SKU {line.supplier_sku} · {line.quantity} × {line.unit_cost}
-          {' '}· Promised {line.promised_date}</li>)}</ul>
+          {' '}· Promised {line.promised_date} · Received {line.received_quantity} · Outstanding {line.outstanding_quantity}
+          {!!line.cancelled_quantity && ` · Cancelled ${line.cancelled_quantity}`}</li>)}</ul>
         {order.events && <p>History · {order.events.map(event => event.kind).join(' · ')}</p>}
         {order.status === 'draft' && !mode && <>
           <button type="button" className="da-text-button" disabled={busy} onClick={edit}>Edit purchase draft</button>
           <button type="button" className="button" disabled={busy} onClick={() => setConfirm('issue')}>Issue order</button>
         </>}
-        {order.status !== 'cancelled' && !mode && <button type="button" className="da-text-button" disabled={busy}
+        {order.status !== 'cancelled' && order.status !== 'received' && !mode && <button type="button" className="da-text-button" disabled={busy}
           onClick={() => setConfirm('cancel')}>Cancel order</button>}
+        {order.status !== 'draft' && !mode && <GoodsReceipts key={order.id} order={order} onChanged={() => {
+          refresh(value => value + 1); void inspect(order.id)
+        }} />}
         {confirm && <div role="group" aria-label="Confirm order transition">
           <p>{confirm === 'issue' ? 'Issue this order and freeze its terms?' : 'Cancel this order and preserve its history?'}</p>
           <button type="button" className="button" disabled={busy} onClick={() => void write(ORDERS + '/' + order.id + '/transition', 'POST',

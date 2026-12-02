@@ -26,6 +26,7 @@ from .model_api import model_router, recover_interrupted_runs
 from .forecast_studio_api import forecast_router
 from .inventory_risk_api import assess_router
 from .inventory_snapshot_api import inventory_snapshot_router
+from .goods_receipts import receipts_router
 from .purchase_orders import purchase_router
 from .replenishment_api import replenishment_router
 from .insights_api import insights_router
@@ -274,6 +275,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(replenishment_router(engine, processed, settings.storage / "models"))
     api.include_router(insights_router(engine, processed, settings.storage / "models"))
     api.include_router(purchase_router(engine, settings.read_only))
+    api.include_router(receipts_router(engine, settings.read_only))
     api.include_router(supplier_router(engine, processed, settings.read_only))
     api.include_router(scenario_router(engine, processed, settings.storage / "models", settings.read_only))
     return api

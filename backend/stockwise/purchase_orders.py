@@ -7,18 +7,19 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import delete, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from .db import timestamp, utc_now
 from .demand_api import get_active
 from .purchase_models import PurchaseOrder, PurchaseOrderLine, PurchasingEvent
+from .receipt_models import GoodsReceipt, GoodsReceiptLine, InventoryMovement
 from .replenishment import MAX_UNIT_COST, ORDER_LIMIT, supplier_order_bounds
 from .replenishment_export import digest
 from .supplier_models import DatasetStockMapping, Supplier, SupplierItem
 
-OrderStatus = Literal["draft", "issued", "cancelled"]
+OrderStatus = Literal["draft", "issued", "partially_received", "received", "cancelled"]
 Cost = Annotated[Decimal, Field(ge=0, le=MAX_UNIT_COST, max_digits=8, decimal_places=2)]
 
 
@@ -102,13 +103,33 @@ def order_lines(session, order):
                                 .order_by(PurchaseOrderLine.stock_item_id)))
 
 
-def order_data(order, lines):
+def received_by_line(session, order_id):
+    return dict(session.execute(
+        select(GoodsReceiptLine.order_line_id, func.sum(InventoryMovement.quantity_delta))
+        .join(InventoryMovement).join(GoodsReceipt)
+        .where(GoodsReceipt.order_id == order_id)
+        .group_by(GoodsReceiptLine.order_line_id)
+    ).all())
+
+
+def delivery_state(order, lines, received):
+    recorded = sum(received.values())
+    if order.status != "issued" or not recorded:
+        return order.status
+    return "received" if recorded == sum(line.quantity for line in lines) else "partially_received"
+
+
+def order_data(session, order, lines):
+    received = received_by_line(session, order.id)
     details = [{"id": line.id, "term_id": line.supplier_item_id, "quantity": line.quantity,
                 "unit_cost": format(line.unit_cost, ".2f"), "promised_date": line.promised_date.isoformat(),
+                "received_quantity": received.get(line.id, 0),
+                "outstanding_quantity": 0 if order.status == "cancelled" else line.quantity - received.get(line.id, 0),
+                "cancelled_quantity": line.quantity - received.get(line.id, 0) if order.status == "cancelled" else 0,
                 **line.terms} for line in lines]
     return {"id": order.id, "order_number": order.order_number, "supplier_id": order.supplier_id,
             "supplier": order.supplier_snapshot, "dataset_version": order.dataset_version,
-            "status": order.status, "revision": order.revision, "currency": order.currency,
+            "status": delivery_state(order, lines, received), "revision": order.revision, "currency": order.currency,
             "source_plan_id": order.source_plan_id, "created_at": timestamp(order.created_at),
             "lines": details, "total": format(sum(line.unit_cost * line.quantity for line in lines), ".2f")}
 
@@ -122,7 +143,7 @@ def replay(session, key, fingerprint):
     return None
 
 
-def write_order(engine, body, kind, target, operation, *, repeatable=False):
+def write_order(engine, body, kind, target, operation, *, repeatable=False, render=None):
     key = str(body.request_id)
     fingerprint = digest([kind, target, body.model_dump(mode="json")])
     try:
@@ -134,9 +155,12 @@ def write_order(engine, body, kind, target, operation, *, repeatable=False):
             cached = replay(session, key, fingerprint)
             if cached is not None:
                 return cached
-            order = operation(session)
+            written = operation(session)
             session.flush()
-            result = order_data(order, order_lines(session, order))
+            if render is None:
+                order, result = written, order_data(session, written, order_lines(session, written))
+            else:
+                order, result = render(session, written)
             session.add(PurchasingEvent(id=str(uuid4()), order_id=order.id, kind=kind, request_key=key,
                                         request_hash=fingerprint, response=result))
             session.commit()
@@ -250,20 +274,31 @@ def purchase_router(engine, read_only):
     @router.get("")
     def catalog(status: OrderStatus | None = None, offset: Annotated[int, Query(ge=0, le=100_000)] = 0):
         with Session(engine) as session:
-            query = select(PurchaseOrder)
+            ordered = (select(PurchaseOrderLine.order_id.label("id"), func.sum(PurchaseOrderLine.quantity).label("quantity"))
+                       .group_by(PurchaseOrderLine.order_id).subquery())
+            received = (select(GoodsReceipt.order_id.label("id"), func.sum(InventoryMovement.quantity_delta).label("quantity"))
+                        .select_from(GoodsReceipt)
+                        .join(GoodsReceiptLine, GoodsReceiptLine.receipt_id == GoodsReceipt.id)
+                        .join(InventoryMovement, InventoryMovement.receipt_line_id == GoodsReceiptLine.id)
+                        .group_by(GoodsReceipt.order_id).subquery())
+            state = case((PurchaseOrder.status != "issued", PurchaseOrder.status),
+                         (received.c.quantity == ordered.c.quantity, "received"),
+                         (received.c.quantity > 0, "partially_received"), else_="issued")
+            query = (select(PurchaseOrder, state).outerjoin(ordered, ordered.c.id == PurchaseOrder.id)
+                     .outerjoin(received, received.c.id == PurchaseOrder.id))
             if status:
-                query = query.where(PurchaseOrder.status == status)
-            orders = list(session.scalars(query.order_by(PurchaseOrder.created_at.desc(), PurchaseOrder.id)
+                query = query.where(state == status)
+            orders = list(session.execute(query.order_by(PurchaseOrder.created_at.desc(), PurchaseOrder.id)
                                           .offset(offset).limit(51)))
             rows = [{"id": order.id, "order_number": order.order_number, "supplier": order.supplier_snapshot,
-                     "status": order.status, "currency": order.currency} for order in orders[:50]]
+                     "status": stage, "currency": order.currency} for order, stage in orders[:50]]
             return {"rows": rows, "next_offset": offset + 50 if len(orders) > 50 else None}
 
     @router.get("/{order_id}")
     def detail(order_id: UUID):
         with Session(engine) as session:
             order = order_row(session, order_id)
-            result = order_data(order, order_lines(session, order))
+            result = order_data(session, order, order_lines(session, order))
             result["events"] = [{"kind": event.kind, "at": timestamp(event.created_at)} for event in session.scalars(
                 select(PurchasingEvent).where(PurchasingEvent.order_id == order.id)
                 .order_by(PurchasingEvent.created_at, PurchasingEvent.id))]
@@ -305,6 +340,8 @@ def purchase_router(engine, read_only):
                     raise HTTPException(422, "Issuing requires order lines with current or future promised dates.")
                 for line in lines:
                     check_quantity(line.quantity, line.terms)
+            elif delivery_state(order, order_lines(session, order), received_by_line(session, order.id)) == "received":
+                raise HTTPException(409, "A fully received order has no outstanding commitment to cancel.")
             order.status = "issued" if body.action == "issue" else "cancelled"
             order.revision += 1
             return order

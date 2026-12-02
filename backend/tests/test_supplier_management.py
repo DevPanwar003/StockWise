@@ -6,7 +6,9 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect, text
 
-from stockwise.db import database_engine
+from stockwise.db import DatasetVersion, database_engine, utc_now
+from stockwise.purchase_models import PurchaseOrder, PurchasingEvent
+from stockwise.supplier_models import Supplier
 from tests.isolation import BACKEND, PREFIX, isolated_settings
 from tests.test_ingestion import client, settings  # noqa: F401
 from tests.test_inventory_snapshots import activate_sales
@@ -20,6 +22,8 @@ API = "/api/suppliers"
      {"stock_items", "dataset_stock_mappings", "suppliers", "supplier_items"}),
     ("0007_supplier_management", "0008_purchase_orders",
      {"purchase_orders", "purchase_order_lines", "purchasing_events"}),
+    ("0008_purchase_orders", "0009_goods_receipts",
+     {"goods_receipts", "goods_receipt_lines", "inventory_movements"}),
 ])
 def test_additive_upgrade_preserves_legacy_tables_and_data(before, after, added):
     with TemporaryDirectory(prefix=PREFIX) as temp:
@@ -33,12 +37,26 @@ def test_additive_upgrade_preserves_legacy_tables_and_data(before, after, added)
                 command.upgrade(config, before)
                 legacy = set(inspect(connection).get_table_names())
                 connection.execute(text("INSERT INTO workspace_dataset (id, active_version) VALUES (91, NULL)"))
+                if before == "0008_purchase_orders":
+                    connection.execute(DatasetVersion.__table__.insert().values(
+                        version=1, id="legacy-dataset", filename="synthetic.csv", bytes=10, sha256="0" * 64,
+                        uploaded_at=utc_now(), preview={}))
+                    connection.execute(Supplier.__table__.insert().values(id="legacy-supplier", code="0002", name="Synthetic"))
+                    connection.execute(PurchaseOrder.__table__.insert().values(
+                        id="legacy-order", order_number="OLD-01", supplier_id="legacy-supplier",
+                        supplier_snapshot={"name": "Synthetic"}, dataset_version=1,
+                        currency="USD", status="issued", revision=2))
+                    connection.execute(PurchasingEvent.__table__.insert().values(
+                        id="legacy-event", order_id="legacy-order", kind="issued", request_key="legacy-request",
+                        request_hash="0" * 64, response={"status": "issued"}))
             with engine.begin() as connection:
                 config.attributes["connection"] = connection
                 command.upgrade(config, after)
                 assert set(inspect(connection).get_table_names()) - legacy == added
                 assert connection.execute(text("SELECT id FROM workspace_dataset WHERE id=91")).scalar_one() == 91
                 assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == after
+                if before == "0008_purchase_orders":
+                    assert connection.execute(text("SELECT kind FROM purchasing_events")).scalar_one() == "issued"
         finally:
             engine.dispose()
 
