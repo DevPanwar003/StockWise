@@ -5,6 +5,7 @@ import { InventoryPolicy } from './InventoryPolicy'
 import { StockReview } from './StockReview'
 import { SupplierComparison } from './SupplierComparison'
 import { FinancialReview } from './FinancialReview'
+import { ExecutiveRecommendations } from './ExecutiveRecommendations'
 
 const abcGrades = ['A', 'B', 'C'] as const
 const xyzGrades = ['X', 'Y', 'Z'] as const
@@ -46,6 +47,7 @@ const pageSize = 20
 export function InventoryClassification({ version, filters, lookback, revision }: {
   version: number; filters: Filters; lookback: number; revision: number
 }) {
+  const [supplier, setSupplier] = useState<object>()
   const [reviewOpen, setReviewOpen] = useState(false)
   const [basis, setBasis] = useState<Basis>('revenue')
   const [draft, setDraft] = useState(defaults)
@@ -83,7 +85,10 @@ export function InventoryClassification({ version, filters, lookback, revision }
     return () => controller.abort()
   }, [version, filters, lookback, revision, basis, thresholds, costs])
 
-  return <><section className="panel ins-results" aria-labelledby="ins-abc-xyz">
+  return <><ExecutiveRecommendations
+    key={JSON.stringify([filters, lookback, revision, basis, thresholds, costs, supplier])}
+    scope={{ version, ...filters, lookback, basis, thresholds, costs: Object.values(costs), supplier }} />
+    <section className="panel ins-results" aria-labelledby="ins-abc-xyz">
     <header className="panel-head"><div><h2 id="ins-abc-xyz">ABC–XYZ inventory classification</h2>
       <p>Rank exact product–store series by observed value and daily demand variability.</p></div>
       <label className="ins-picker"><span className="sr-only">ABC value basis</span>
@@ -160,7 +165,7 @@ export function InventoryClassification({ version, filters, lookback, revision }
           <InventoryPolicy key={identity(row)} scope={{ version, ...filters, lookback, basis, thresholds,
             costs: basis === 'purchase_cost' ? Object.values(costs) : [], target_product: row.product, target_store: row.store }} />
           <SupplierComparison key={JSON.stringify([row.product, row.store, filters.category])} version={version}
-            product={row.product} store={row.store} category={filters.category} />
+            product={row.product} store={row.store} category={filters.category} onCompared={setSupplier} />
           <FinancialReview key={JSON.stringify([identity(row), filters.category, lookback, costs[identity(row)]?.unit_cost])}
             scope={{ version, product: row.product, store: row.store, category: filters.category, lookback, quote: costs[identity(row)] }} />
         </section>}

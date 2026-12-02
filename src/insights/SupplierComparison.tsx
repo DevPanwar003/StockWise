@@ -14,8 +14,8 @@ type Report = {
     quoted_lead_days: number | null; comparable: boolean; risks: string[] }[]
 }
 
-export function SupplierComparison({ version, product, store, category }: {
-  version: number; product: string; store: string | null; category?: string
+export function SupplierComparison({ version, product, store, category, onCompared }: {
+  version: number; product: string; store: string | null; category?: string; onCompared?: (payload: object) => void
 }) {
   const [currency, setCurrency] = useState('')
   const [quantity, setQuantity] = useState('')
@@ -46,18 +46,19 @@ export function SupplierComparison({ version, product, store, category }: {
     pending.current = controller
     setLoading(true)
     try {
-      const response = await fetch('/api/insights/supplier-comparison', {
-        method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version, product, store, category, currency, quantity, required_days: deadline || undefined,
+      const scenario = { version, product, store, category, currency, quantity, required_days: deadline || undefined,
           quotes: quotes.map(quote => ({
             supplier: quote.supplier, quoted_lead_days: quote.lead || undefined,
             terms: { product, store, unit_cost: quote.unit_cost || undefined, pack_size: quote.pack_size || undefined,
               minimum_order: quote.minimum_order || undefined, max_order: quote.max_order || undefined },
-          })) }),
+          })) }
+      const response = await fetch('/api/insights/supplier-comparison', {
+        method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(scenario),
       })
       const data = await response.json()
       if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : data.detail?.[0]?.msg ?? 'Comparison could not be calculated.')
-      if (!controller.signal.aborted) setResult(data as Report)
+      if (!controller.signal.aborted) { setResult(data as Report); onCompared?.(scenario) }
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Comparison could not be calculated.')
     } finally {

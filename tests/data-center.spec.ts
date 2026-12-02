@@ -645,6 +645,11 @@ test('Insights ties business findings and signed model contributions to an uploa
   await business.getByText('Evidence, rule, and limitations').click()
   await expect(business.getByText('Previous units per day')).toBeVisible()
   await expect(business.getByText(/No cause is established/)).toBeVisible()
+  const executive = page.getByRole('region', { name: 'Executive recommendations' })
+  await executive.getByRole('button', { name: 'Evaluate recommendations' }).click()
+  await expect(executive.getByRole('heading', { name: 'Inventory decision needs current evidence' })).toBeVisible()
+  await executive.getByRole('combobox', { name: 'Recommendation topic' }).selectOption('shortage')
+  await expect(executive.getByText('No recommendations match these filters.')).toBeVisible()
 
   const classification = page.getByRole('region', { name: 'ABC–XYZ inventory classification' })
   await classification.getByRole('combobox', { name: 'ABC value basis' }).selectOption('purchase_cost')

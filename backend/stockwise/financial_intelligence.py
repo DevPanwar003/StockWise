@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal
 from math import fsum
 
-from .inventory_timeline import simulate_inventory, snapshot_receipt, valid_units
+from .inventory_timeline import simulate_inventory, snapshot_receipt, stock_events, valid_units
 from .replenishment import ORDER_LIMIT
 
 
@@ -78,6 +78,6 @@ def financial_metrics(sales, stock, history, invalid_days, start, end, quote, ca
                "estimated_gross_margin": margin, "gross_margin_rate": margin / recorded_revenue if margin is not None and recorded_revenue else None,
                "gmroi": gmroi}
     return {**{key: float(value) if value is not None else None for key, value in figures.items()},
-            "forecast_unmet_units": missed, "warnings": warnings, "period_days": duration,
+            "forecast_unmet_units": missed, "first_unmet_day": stock_events(timeline)[1] if missed is not None else None, "warnings": warnings, "period_days": duration,
             "observed_sales_days": duration - missing_sales, "inventory_days": len(historical_units),
             "stock": stock, "accounting_status": "unavailable"}
