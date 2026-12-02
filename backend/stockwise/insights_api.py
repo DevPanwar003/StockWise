@@ -1,12 +1,13 @@
 from collections import defaultdict
 from datetime import date
+from decimal import Decimal
 import logging
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import Field
+from pydantic import Field, StrictBool, field_validator
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
@@ -19,15 +20,16 @@ from .explainability import explain
 from .feature_api import feature_index
 from .features import HolidayCalendar
 from .forecast_studio_api import SeriesRequest, model_metadata, usable_models
+from .financial_intelligence import financial_metrics
 from .forecasting import day_string, feature_matrix
 from .inventory_classification import Basis, Identifier, PurchaseCost, Thresholds, classify
 from .inventory_policy import PolicyDefaults, ReviewDays, recommend_policy, review_days
 from .inventory_risk import HORIZON, evaluate
 from .model_api import load_artifact
-from .replenishment_api import ItemSettings
+from .replenishment_api import ItemSettings, numeric_input
 from .inventory_timeline import valid_units
 from .stock_review import StockThresholds, assess_stock
-from .supplier_intelligence import SupplierComparison, compare_quotes
+from .supplier_intelligence import CurrencyCode, SupplierComparison, compare_quotes
 from .supply import forecast_evidence, models_for, supply_context
 
 logger = logging.getLogger(__name__)
@@ -57,6 +59,19 @@ class StockReviewRequest(InsightRequest):
     thresholds: StockThresholds = Field(default_factory=StockThresholds)
     costs: list[PurchaseCost] = Field(default_factory=list, max_length=1000)
     offset: int = Field(0, ge=0)
+
+
+class FinancialRequest(InsightRequest):
+    product: Identifier
+    currency: CurrencyCode
+    currency_matched: StrictBool = False
+    quote: PurchaseCost | None = None
+    carrying_rate: Decimal | None = Field(None, ge=0, le=1)
+    stockout_penalty: Decimal | None = Field(None, ge=0, le=100_000, decimal_places=2)
+    forecast_days: int = Field(30, ge=7, le=60)
+
+    validate_assumptions = field_validator("carrying_rate", "stockout_penalty", "forecast_days",
+                                           mode="before")(numeric_input)
 
 
 class ExplanationRequest(SeriesRequest):
@@ -201,6 +216,32 @@ def insights_router(engine: Engine, processed: Path, artifacts: Path) -> APIRout
         if not any(row.store == body.store for row in matching):
             raise HTTPException(404, "No observations match this exact product and store in the active scope.")
         return compare_quotes(body)
+
+    @router.post("/financial")
+    def financial_review(body: FinancialRequest, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        dataset = get_active(engine, body.version)
+        sales = load_index(dataset, processed)
+        ctx = supply_context(dataset, processed, inventory_engine=engine)
+        key = body.product, body.store
+        matches = sales.matching(Filters(product=body.product, store=body.store, category=body.category))
+        if not any(row.store == body.store for row in matches):
+            raise HTTPException(404, "No sales match this exact product and store in the active scope.")
+        if body.quote is not None and (body.quote.product, body.quote.store) != key:
+            raise HTTPException(422, "The purchase quote must belong to this exact product and store.")
+        start = max(sales.dates[0].toordinal(), ctx.as_of - body.lookback + 1)
+        rows = (row for row in sales.matching(Filters(start=date.fromordinal(start), end=date.fromordinal(ctx.as_of),
+                 product=body.product, store=body.store)) if row.store == body.store)
+        with Session(engine) as session:
+            selected = models_for(session, dataset.version, [key], prefer_planning=True).get(key)
+            forecast, _, model, note = forecast_evidence(ctx, key, selected, artifacts, body.forecast_days)
+        invalid = {day for day in ctx.inventory.invalid_demand_days.get(key, ()) if start <= day <= ctx.as_of}
+        result = financial_metrics(rows, ctx.stock(key, False), ctx.inventory.snapshots.get(key, {}), invalid,
+                                   start, ctx.as_of, body.quote.unit_cost if body.quote else None, body.carrying_rate,
+                                   body.stockout_penalty, body.currency_matched, forecast if model and model["status"] == "ready" else [],
+                                   body.forecast_days)
+        return {**result, "start": day_string(start), "end": day_string(ctx.as_of), "currency": body.currency,
+                "currency_matched": body.currency_matched, "forecast_days": body.forecast_days, "forecast": model, "forecast_note": note}
 
     @router.post("/model")
     def prediction(body: ExplanationRequest, response: Response):

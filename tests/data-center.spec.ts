@@ -653,6 +653,13 @@ test('Insights ties business findings and signed model contributions to an uploa
   await classification.getByRole('spinbutton', { name: 'Purchase unit cost' }).fill('2')
   await classification.getByRole('button', { name: 'Apply cost' }).click()
   await expect(classification.getByText(/Total 672/)).toBeVisible()
+  await classification.getByText('Financial intelligence', { exact: true }).click()
+  await classification.getByRole('textbox', { name: 'Estimate currency' }).fill('USD')
+  await classification.getByRole('button', { name: 'Review financial evidence' }).click()
+  const finance = classification.getByRole('region', { name: 'Financial metrics' })
+  await expect(finance.getByRole('row', { name: /^Estimated cost of goods sold/ })).toContainText('672.00 USD')
+  await expect(finance.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Estimated gross margin', exact: true }) })).toContainText('Unavailable')
+
   await classification.getByText('Supplier quote comparison', { exact: true }).click()
   await classification.getByRole('textbox', { name: 'Currency code' }).fill('USD')
   await classification.getByRole('spinbutton', { name: 'Requested units' }).fill('12')

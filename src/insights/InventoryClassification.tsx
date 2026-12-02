@@ -4,6 +4,7 @@ import { percent, units, type Filters } from '../demand-analytics/api'
 import { InventoryPolicy } from './InventoryPolicy'
 import { StockReview } from './StockReview'
 import { SupplierComparison } from './SupplierComparison'
+import { FinancialReview } from './FinancialReview'
 
 const abcGrades = ['A', 'B', 'C'] as const
 const xyzGrades = ['X', 'Y', 'Z'] as const
@@ -160,6 +161,8 @@ export function InventoryClassification({ version, filters, lookback, revision }
             costs: basis === 'purchase_cost' ? Object.values(costs) : [], target_product: row.product, target_store: row.store }} />
           <SupplierComparison key={JSON.stringify([row.product, row.store, filters.category])} version={version}
             product={row.product} store={row.store} category={filters.category} />
+          <FinancialReview key={JSON.stringify([identity(row), filters.category, lookback, costs[identity(row)]?.unit_cost])}
+            scope={{ version, product: row.product, store: row.store, category: filters.category, lookback, quote: costs[identity(row)] }} />
         </section>}
       </>}
     </>}

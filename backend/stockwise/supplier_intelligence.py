@@ -7,6 +7,7 @@ from .inventory_classification import Identifier
 from .replenishment import ORDER_LIMIT, money_cents, supplier_order_bounds
 from .replenishment_api import ItemSettings, numeric_input
 
+CurrencyCode = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z]{3}$")]
 QuoteName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 QuotedDays = Annotated[int, Field(ge=1, le=365)]
 
@@ -31,7 +32,7 @@ class SupplierComparison(BaseModel):
     product: Identifier
     store: Identifier | None = None
     category: Identifier | None = None
-    currency: Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z]{3}$")]
+    currency: CurrencyCode
     quantity: int = Field(ge=1, le=ORDER_LIMIT)
     required_days: QuotedDays | None = None
     quotes: list[SupplierQuote] = Field(min_length=1, max_length=10)

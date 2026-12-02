@@ -40,3 +40,5 @@
 .ins-class-evidence { padding: 8px 13px 13px; font-size: .875rem; overflow-wrap: anywhere; }
 .ins-class-evidence p { color: var(--muted); margin: 5px 0 8px; }
 .ins-class-evidence .ins-class-controls { padding: 0; }
+
+.ins-class-controls input.ins-finance-check { width: auto; min-height: auto; }
