@@ -8,6 +8,7 @@ import { ReplenishmentError, request, verifiedCsv, type Dataset, type ExactScope
 import '../demand-analytics/demand.css'
 import './purchase.css'
 
+import { SavedSupplierTerms } from './SavedSupplierTerms'
 import { InventoryPolicy } from '../insights/InventoryPolicy'
 
 const id = (row: Row) => JSON.stringify([row.product, row.store])
@@ -26,7 +27,7 @@ const fields = [
 
 type ExportState = 'idle' | 'checking' | 'stale' | 'unverifiable' | 'failed' | 'exported'
 
-function Explanation({ row, edits, change, version, leadDays }: { row: Row; edits: Inputs; version: number; leadDays: number; change: (field: keyof Inputs, value: string) => void }) {
+function Explanation({ row, edits, change, version, leadDays, applyTerms, applyLead }: { row: Row; edits: Inputs; version: number; leadDays: number; applyTerms: (values: Inputs) => void; applyLead: (days: number) => void; change: (field: keyof Inputs, value: string) => void }) {
   return <div className="rp-detail">
     <div><h3>Recommendation evidence</h3><p>{row.reason}</p>
       <p>{row.stock.reason} {row.stock.source_date && `Snapshot ${row.stock.source_date} · ${row.stock.source_age_days} days old.`}</p>
@@ -78,6 +79,8 @@ function Explanation({ row, edits, change, version, leadDays }: { row: Row; edit
         <span>{label}</span><input type="number" min={min} max={max} step={step} value={edits[field] ?? ''}
           placeholder="Not configured" onChange={event => change(field, event.target.value)} />
       </label>)}</div>
+      <SavedSupplierTerms version={version} product={row.product} store={row.store} values={edits}
+        apply={applyTerms} applyLead={applyLead} />
       <InventoryPolicy leadDays={leadDays} scope={{ version, target_product: row.product, target_store: row.store,
         supplier: { product: row.product, store: row.store, unit_cost: edits.unit_cost || undefined,
           pack_size: edits.pack_size || undefined, minimum_order: edits.minimum_order || undefined, max_order: edits.max_order || undefined } }} />
@@ -85,9 +88,10 @@ function Explanation({ row, edits, change, version, leadDays }: { row: Row; edit
   </div>
 }
 
-function Results({ plan, inputs, dirty, loading, exportState, onExport, change, previousAuto }: {
+function Results({ plan, inputs, dirty, loading, exportState, onExport, change, previousAuto, applyTerms, applyLead }: {
   plan: Plan; inputs: Record<string, Inputs>; dirty: boolean; loading: boolean
   exportState: ExportState; onExport: () => void; previousAuto: Record<string, number>
+  applyTerms: (row: Row, values: Inputs) => void; applyLead: (days: number) => void
   change: (row: Row, field: keyof Inputs, value: string) => void
 }) {
   const [opened, setOpened] = useState<string | null>(null)
@@ -146,6 +150,7 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change, 
                 {!!row.planned_projection?.review_unmet_units && <small>{quantity(row.planned_projection.review_unmet_units)} units of review demand projected unmet</small>}</td>
             </tr>
             {id(row) === opened && <tr><td colSpan={8}><Explanation row={row} version={plan.dataset.version} leadDays={plan.assumptions.lead_days} edits={inputs[id(row)] ?? {}}
+              applyTerms={values => applyTerms(row, values)} applyLead={applyLead}
               change={(field, value) => change(row, field, value)} /></td></tr>}
           </Fragment>)}</tbody>
         </table>
@@ -361,6 +366,8 @@ export default function Replenishment() {
         </section>
         {loading && <p className="da-status" role="status">Calculating order quantities and checking constraints…</p>}
         {plan && <Results plan={plan} inputs={inputs} dirty={dirty} loading={loading} exportState={exportState} previousAuto={previousAuto} onExport={() => void exportCurrent()}
+          applyTerms={(row, values) => { setInputs(previous => ({ ...previous, [id(row)]: { ...previous[id(row)], ...values } })); setDirty(true) }}
+          applyLead={days => { setLead(String(days)); setDirty(true) }}
           change={(row, field, value) => { setInputs({ ...inputs, [id(row)]: { ...inputs[id(row)], [field]: value } }); setDirty(true) }} />}
       </fieldset>
       <details className="panel rp-rules"><summary>How the planner calculates recommendations</summary>

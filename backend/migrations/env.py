@@ -1,5 +1,6 @@
 from alembic import context
 
+from stockwise import supplier_models  # noqa: F401
 from stockwise.config import Settings
 from stockwise.db import Base, database_engine
 

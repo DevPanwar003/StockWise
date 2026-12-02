@@ -5,6 +5,8 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { compact, dayLabel, percent, units, type Filters } from '../demand-analytics/api'
 import { FacetFilter } from '../demand-analytics/FacetFilter'
 import { modelKey, request as forecastRequest, type Choices, type Dataset, type Model } from '../forecast-studio/api'
+import { SupplierManagement } from './SupplierManagement'
+import { useReadOnly } from '../capabilities'
 import { InventoryClassification } from './InventoryClassification'
 import type { Metrics, Point, Window } from '../model-lab/api'
 import '../demand-analytics/demand.css'
@@ -149,6 +151,7 @@ export default function Insights() {
   const [modelError, setModelError] = useState('')
   const [explanation, setExplanation] = useState<Explanation | null>(null)
   const [explanationError, setExplanationError] = useState('')
+  const readOnly = useReadOnly()
   const version = dataset?.version
   const exact = Boolean(filters.product && (!dataset?.store_mapped || filters.store))
   const choice = choices?.models.find(item => modelKey(item) === choiceKey)
@@ -220,6 +223,7 @@ export default function Insights() {
       <span className="empty-icon"><Lightbulb size={25} aria-hidden /></span><h2>No active dataset</h2>
       <p>Activate a CSV to generate business findings. Train a model to explain a forecast.</p><Link className="button" to="/data-center">Open Data Center</Link>
     </section>}
+    {ready && !readOnly && <SupplierManagement version={version} />}
     {dataset && <>
       <section className="panel da-filters" aria-labelledby="ins-selection">
         <div className="da-filter-heading"><h2 id="ins-selection">Evidence scope</h2></div>
