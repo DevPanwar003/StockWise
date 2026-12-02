@@ -8,6 +8,7 @@ import { ReplenishmentError, request, verifiedCsv, type Dataset, type ExactScope
 import '../demand-analytics/demand.css'
 import './purchase.css'
 
+import { PurchaseOrders } from './PurchaseOrders'
 import { SavedSupplierTerms } from './SavedSupplierTerms'
 import { InventoryPolicy } from '../insights/InventoryPolicy'
 
@@ -379,6 +380,13 @@ export default function Replenishment() {
         </ul>
       </details>
     </form>}
+    <PurchaseOrders version={dataset?.version}
+      verified={plan?.evidence && plan.summary?.export_ready && calculatedInputs.current && !dirty && !loading &&
+        (exportState === 'idle' || exportState === 'exported') && plan.rows.some(row => row.planned_units > 0)
+        ? { inputs: calculatedInputs.current, evidence: plan.evidence,
+          lines: plan.rows.filter(row => row.planned_units > 0).map(row => ({
+            product: row.product, store: row.store, quantity: row.planned_units,
+          })) } : undefined} />
   </div>
 }
 

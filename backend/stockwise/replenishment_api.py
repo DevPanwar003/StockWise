@@ -7,9 +7,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import Engine
+from sqlalchemy import Engine, update
 from sqlalchemy.orm import Session
 
+from .db import WorkspaceDataset
+from .purchase_orders import ConversionInput, create_order, write_order
 from .demand_api import get_active
 from .forecasting import day_string
 from .inventory_timeline import snapshot_receipt, valid_units
@@ -92,6 +94,10 @@ class ExportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     inputs: PlanRequest
     evidence: EvidenceReceipt
+
+
+class ConvertRequest(ExportRequest):
+    purchase: ConversionInput
 
 
 def input_digest(body: PlanRequest):
@@ -226,37 +232,51 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path) -> AP
             result, components = calculate(body, reader)
             return {**result, "evidence": issue_receipt(secret, components) if components is not None else None}
 
-    @router.post("/export", response_class=Response)
-    def export(body: ExportRequest):
+    def verified_plan(body: ExportRequest, reader: Session):
         receipt = body.evidence.model_dump(exclude={"signature"})
         if (receipt["policy"] != POLICY or set(receipt["components"]) != set(COMPONENTS)
                 or not hmac.compare_digest(sign(secret, receipt), body.evidence.signature)):
             raise conflict("unverifiable", "The plan receipt cannot be verified. Recalculate before exporting.")
         if input_digest(body.inputs) != receipt["components"]["inputs"]:
             raise conflict("inputs_changed", "Planning inputs changed. Recalculate before exporting.")
+        result, current = calculate(body.inputs, reader)
+        reasons = {
+            "dataset": ("dataset_changed", "The active sales dataset changed."),
+            "inventory": ("inventory_changed", "Active inventory evidence changed."),
+            "model": ("model_changed", "Selected model evidence changed."),
+            "forecast": ("forecast_changed", "Planning forecast evidence changed."),
+            "result": ("plan_changed", "The recalculated purchase plan differs."),
+        }
+        if current is None:
+            raise conflict("plan_changed", "The current scope exceeds the planning limit. Recalculate a narrower plan.")
+        for component, (code, message) in reasons.items():
+            if current[component] != receipt["components"][component]:
+                raise conflict(code, message + " Recalculate before exporting.")
+        if not result["summary"]["export_ready"] or not any(row["planned_units"] > 0 for row in result["rows"]):
+            raise HTTPException(422, detail={"code": "export_blocked",
+                                            "message": "The plan has no exportable orders. Review constraints and budget."})
+        return result, receipt
+
+    @router.post("/export", response_class=Response)
+    def export(body: ExportRequest):
         with evidence_reader(engine) as reader:
-            result, current = calculate(body.inputs, reader)
-            reasons = {
-                "dataset": ("dataset_changed", "The active sales dataset changed."),
-                "inventory": ("inventory_changed", "Active inventory evidence changed."),
-                "model": ("model_changed", "Selected model evidence changed."),
-                "forecast": ("forecast_changed", "Planning forecast evidence changed."),
-                "result": ("plan_changed", "The recalculated purchase plan differs."),
-            }
-            if current is None:
-                raise conflict("plan_changed", "The current scope exceeds the planning limit. Recalculate a narrower plan.")
-            for component, (code, message) in reasons.items():
-                if current[component] != receipt["components"][component]:
-                    raise conflict(code, message + " Recalculate before exporting.")
-            if not result["summary"]["export_ready"] or not any(row["planned_units"] > 0 for row in result["rows"]):
-                raise HTTPException(422, detail={"code": "export_blocked",
-                                                "message": "The plan has no exportable orders. Review constraints and budget."})
+            result, receipt = verified_plan(body, reader)
             content = purchase_csv(result, receipt)
             filename = f'stockwise-purchase-plan-{result["dataset"]["as_of"]}.csv'
             return Response(content, media_type="text/csv", headers={
                 "Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store",
             })
 
+    @router.post("/convert", status_code=201)
+    def convert(body: ConvertRequest):
+        def operation(session):
+            session.execute(update(WorkspaceDataset).where(WorkspaceDataset.id == 1)
+                            .values(active_version=WorkspaceDataset.active_version))
+            result, receipt = verified_plan(body, session)
+            rows = {(row["product"], row["store"]): row for row in result["rows"] if row["planned_units"] > 0}
+            return create_order(session, body.purchase, body.inputs.version, source_plan_id=receipt["id"], plan_rows=rows)
+
+        return write_order(engine, body.purchase, "converted", [body.evidence.id, body.evidence.signature, input_digest(body.inputs)],
+                           operation, repeatable=True)
+
     return router
-
-

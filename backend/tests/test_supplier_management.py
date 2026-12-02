@@ -1,6 +1,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect, text
@@ -14,7 +15,13 @@ from tests.test_replenishment_export import calculate, export, trained  # noqa: 
 API = "/api/suppliers"
 
 
-def test_additive_upgrade_preserves_legacy_tables_and_data():
+@pytest.mark.parametrize(("before", "after", "added"), [
+    ("0006_inventory_snapshots", "0007_supplier_management",
+     {"stock_items", "dataset_stock_mappings", "suppliers", "supplier_items"}),
+    ("0007_supplier_management", "0008_purchase_orders",
+     {"purchase_orders", "purchase_order_lines", "purchasing_events"}),
+])
+def test_additive_upgrade_preserves_legacy_tables_and_data(before, after, added):
     with TemporaryDirectory(prefix=PREFIX) as temp:
         target = isolated_settings(Path(temp))
         engine = database_engine(target.database_url)
@@ -23,17 +30,15 @@ def test_additive_upgrade_preserves_legacy_tables_and_data():
         try:
             with engine.begin() as connection:
                 config.attributes["connection"] = connection
-                command.upgrade(config, "0006_inventory_snapshots")
+                command.upgrade(config, before)
                 legacy = set(inspect(connection).get_table_names())
                 connection.execute(text("INSERT INTO workspace_dataset (id, active_version) VALUES (91, NULL)"))
             with engine.begin() as connection:
                 config.attributes["connection"] = connection
-                command.upgrade(config, "head")
-                assert set(inspect(connection).get_table_names()) - legacy == {
-                    "stock_items", "dataset_stock_mappings", "suppliers", "supplier_items",
-                }
+                command.upgrade(config, after)
+                assert set(inspect(connection).get_table_names()) - legacy == added
                 assert connection.execute(text("SELECT id FROM workspace_dataset WHERE id=91")).scalar_one() == 91
-                assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0007_supplier_management"
+                assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == after
         finally:
             engine.dispose()
 
