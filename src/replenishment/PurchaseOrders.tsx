@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useReadOnly } from '../capabilities'
 import { supplierRequest, type Page, type Supplier, type SupplierTerm } from '../insights/supplierApi'
+import { PurchaseInvoices } from './PurchaseInvoices'
 import { GoodsReceipts } from './GoodsReceipts'
 import type { EvidenceReceipt } from './api'
 
@@ -262,6 +263,8 @@ export function PurchaseOrders({ version, verified }: { version?: number; verifi
         {order.status !== 'draft' && !mode && <GoodsReceipts key={order.id} order={order} onChanged={() => {
           refresh(value => value + 1); void inspect(order.id)
         }} />}
+        {order.status !== 'draft' && !mode && <PurchaseInvoices key={'invoice-' + order.id}
+          orderId={order.id} currency={order.currency} orderRevision={order.revision} onChanged={() => void inspect(order.id)} />}
         {confirm && <div role="group" aria-label="Confirm order transition">
           <p>{confirm === 'issue' ? 'Issue this order and freeze its terms?' : 'Cancel this order and preserve its history?'}</p>
           <button type="button" className="button" disabled={busy} onClick={() => void write(ORDERS + '/' + order.id + '/transition', 'POST',

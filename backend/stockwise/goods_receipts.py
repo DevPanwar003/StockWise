@@ -5,10 +5,11 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import Field, field_validator, model_validator
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .db import timestamp, utc_now
+from .invoice_balances import corrected_by_receipt, invoiced_by_receipt_line
 from .purchase_models import PurchasingEvent
 from .purchase_orders import Change, Input, order_lines, order_row, received_by_line, write_order
 from .receipt_models import GoodsReceipt, GoodsReceiptLine, InventoryMovement
@@ -200,14 +201,17 @@ def receipts_router(engine, read_only):
                 raise HTTPException(409, "Correct an original posted delivery.")
             if not original.actual_date <= body.actual_date <= utc_now().date():
                 raise HTTPException(422, "Correction date must fall between the original receipt and today.")
-            original_quantities = {line.order_line_id: line.quantity for line in receipt_lines(session, original)}
-            reversed_quantities = dict(session.execute(select(GoodsReceiptLine.order_line_id, func.sum(GoodsReceiptLine.quantity))
-                .join(GoodsReceipt).where(GoodsReceipt.corrects_id == original.id)
-                .group_by(GoodsReceiptLine.order_line_id)).all())
+            original_lines = {line.order_line_id: line for line in receipt_lines(session, original)}
+            corrections = corrected_by_receipt(session, order.id)
+            billed = invoiced_by_receipt_line(session, order.id)
             for line in body.lines:
                 key = str(line.order_line_id)
-                if line.quantity > original_quantities.get(key, 0) - reversed_quantities.get(key, 0):
+                source = original_lines.get(key)
+                remaining = source.quantity - corrections.get((original.id, key), 0) if source else 0
+                if line.quantity > remaining:
                     raise HTTPException(422, "Correction exceeds the remaining quantity of the original receipt.")
+                if remaining - line.quantity < billed.get(source.id, 0):
+                    raise HTTPException(409, "Credit the affected invoice quantities before correcting this receipt.")
             receipt = GoodsReceipt(id=str(uuid4()), order_id=order.id, supplier_id=order.supplier_id,
                                    delivery_reference=body.delivery_reference, actual_date=body.actual_date,
                                    status="posted", revision=1, corrects_id=original.id, reason=body.reason,

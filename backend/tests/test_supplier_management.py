@@ -24,6 +24,8 @@ API = "/api/suppliers"
      {"purchase_orders", "purchase_order_lines", "purchasing_events"}),
     ("0008_purchase_orders", "0009_goods_receipts",
      {"goods_receipts", "goods_receipt_lines", "inventory_movements"}),
+    ("0009_goods_receipts", "0010_purchase_invoices",
+     {"purchase_invoices", "purchase_invoice_lines", "invoice_receipt_allocations"}),
 ])
 def test_additive_upgrade_preserves_legacy_tables_and_data(before, after, added):
     with TemporaryDirectory(prefix=PREFIX) as temp:
@@ -37,7 +39,7 @@ def test_additive_upgrade_preserves_legacy_tables_and_data(before, after, added)
                 command.upgrade(config, before)
                 legacy = set(inspect(connection).get_table_names())
                 connection.execute(text("INSERT INTO workspace_dataset (id, active_version) VALUES (91, NULL)"))
-                if before == "0008_purchase_orders":
+                if before in ("0008_purchase_orders", "0009_goods_receipts"):
                     connection.execute(DatasetVersion.__table__.insert().values(
                         version=1, id="legacy-dataset", filename="synthetic.csv", bytes=10, sha256="0" * 64,
                         uploaded_at=utc_now(), preview={}))
@@ -55,7 +57,7 @@ def test_additive_upgrade_preserves_legacy_tables_and_data(before, after, added)
                 assert set(inspect(connection).get_table_names()) - legacy == added
                 assert connection.execute(text("SELECT id FROM workspace_dataset WHERE id=91")).scalar_one() == 91
                 assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == after
-                if before == "0008_purchase_orders":
+                if before in ("0008_purchase_orders", "0009_goods_receipts"):
                     assert connection.execute(text("SELECT kind FROM purchasing_events")).scalar_one() == "issued"
         finally:
             engine.dispose()
