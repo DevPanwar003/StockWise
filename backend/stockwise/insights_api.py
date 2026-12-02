@@ -27,6 +27,7 @@ from .model_api import load_artifact
 from .replenishment_api import ItemSettings
 from .inventory_timeline import valid_units
 from .stock_review import StockThresholds, assess_stock
+from .supplier_intelligence import SupplierComparison, compare_quotes
 from .supply import forecast_evidence, models_for, supply_context
 
 logger = logging.getLogger(__name__)
@@ -190,6 +191,16 @@ def insights_router(engine: Engine, processed: Path, artifacts: Path) -> APIRout
         return {"start": day_string(start), "as_of": day_string(ctx.as_of), "rows": rows,
                 "total_series": len(keys), "offset": body.offset,
                 "next_offset": body.offset + page_size if body.offset + page_size < len(keys) else None}
+
+    @router.post("/supplier-comparison")
+    def supplier_comparison(body: SupplierComparison, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        dataset = get_active(engine, body.version)
+        sales = load_index(dataset, processed)
+        matching = sales.matching(Filters(product=body.product, store=body.store, category=body.category))
+        if not any(row.store == body.store for row in matching):
+            raise HTTPException(404, "No observations match this exact product and store in the active scope.")
+        return compare_quotes(body)
 
     @router.post("/model")
     def prediction(body: ExplanationRequest, response: Response):

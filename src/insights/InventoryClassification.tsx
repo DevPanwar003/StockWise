@@ -3,6 +3,7 @@ import { percent, units, type Filters } from '../demand-analytics/api'
 
 import { InventoryPolicy } from './InventoryPolicy'
 import { StockReview } from './StockReview'
+import { SupplierComparison } from './SupplierComparison'
 
 const abcGrades = ['A', 'B', 'C'] as const
 const xyzGrades = ['X', 'Y', 'Z'] as const
@@ -157,6 +158,8 @@ export function InventoryClassification({ version, filters, lookback, revision }
             }}>Remove cost</button>}</form>}
           <InventoryPolicy key={identity(row)} scope={{ version, ...filters, lookback, basis, thresholds,
             costs: basis === 'purchase_cost' ? Object.values(costs) : [], target_product: row.product, target_store: row.store }} />
+          <SupplierComparison key={JSON.stringify([row.product, row.store, filters.category])} version={version}
+            product={row.product} store={row.store} category={filters.category} />
         </section>}
       </>}
     </>}

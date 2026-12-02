@@ -653,6 +653,18 @@ test('Insights ties business findings and signed model contributions to an uploa
   await classification.getByRole('spinbutton', { name: 'Purchase unit cost' }).fill('2')
   await classification.getByRole('button', { name: 'Apply cost' }).click()
   await expect(classification.getByText(/Total 672/)).toBeVisible()
+  await classification.getByText('Supplier quote comparison', { exact: true }).click()
+  await classification.getByRole('textbox', { name: 'Currency code' }).fill('USD')
+  await classification.getByRole('spinbutton', { name: 'Requested units' }).fill('12')
+  for (const [name, supplier, cost] of [['Quote 1', 'North Supply', '2.15'], ['Quote 2', 'West Supply', '3']]) {
+    const quote = classification.getByRole('group', { name })
+    await quote.getByRole('textbox', { name: 'Supplier name' }).fill(supplier)
+    await quote.getByRole('spinbutton', { name: 'Quoted unit cost' }).fill(cost)
+  }
+  await classification.getByRole('button', { name: 'Compare quotes' }).click()
+  await expect(classification.getByText(/Lowest comparable quote: North Supply/)).toBeVisible()
+  await expect(classification.getByRole('region', { name: 'Supplier quote results' }).getByText('25.80')).toBeVisible()
+
   await classification.getByRole('region', { name: 'ABC–XYZ matrix' }).getByRole('button', { name: /100/ }).click()
   await expect(classification.getByText('AX series', { exact: true })).toBeVisible()
   await page.getByText('Open dead-stock and overstock review', { exact: true }).click()
