@@ -14,6 +14,7 @@ from .db import WorkspaceDataset
 from .purchase_orders import ConversionInput, create_order, write_order
 from .demand_api import get_active
 from .forecasting import day_string
+from .joint_safety_stock import JointOptions
 from .inventory_timeline import receipt_schedule, snapshot_receipt, valid_units
 from .replenishment import MAX_UNIT_COST, ORDER_LIMIT, finalize, money_cents, product_policy
 from .replenishment_export import COMPONENTS, POLICY, digest, issue_receipt, purchase_csv, sign
@@ -64,6 +65,7 @@ class PlanRequest(BaseModel):
     budget: Decimal | None = Field(None, ge=0, le=1_000_000_000, decimal_places=2)
     estimate_stock: bool = False
     use_price_proxy: bool = False
+    joint: JointOptions | None = None
     items: list[ItemSettings] = Field(default_factory=list, max_length=MAX_SERIES)
 
     validate_numbers = field_validator("version", "lead_days", "review_days", "service_level", "budget",
@@ -102,6 +104,8 @@ class ConvertRequest(ExportRequest):
 
 def input_digest(body: PlanRequest):
     values = body.model_dump(mode="json", exclude={"items"})
+    if body.joint is None:
+        values.pop("joint")
     values["budget"] = money_cents(body.budget) if body.budget is not None else None
     items = []
     for item in sorted(body.items, key=lambda entry: (entry.product, entry.store is not None, entry.store or "")):
@@ -142,7 +146,7 @@ def cost_for(item, series, as_of, proxy: bool):
     return {"cents": None, "source": "unavailable", "date": None}
 
 
-def replenishment_router(engine: Engine, processed: Path, artifacts: Path) -> APIRouter:
+def replenishment_router(engine: Engine, processed: Path, artifacts: Path, *, read_only: bool = False) -> APIRouter:
     router = APIRouter(prefix="/api/replenishment", tags=["Replenishment"])
     secret = secrets.token_bytes(32)
 
@@ -153,13 +157,15 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path) -> AP
         return {"dataset": supply_context(dataset, processed, inventory_engine=engine).metadata() if dataset is not None else None}
 
     def calculate(body: PlanRequest, reader: Session):
+        if body.joint is not None and read_only:
+            raise HTTPException(403, "Supplier history is unavailable in the public demo.")
         dataset = get_active(engine, reader=reader)
         if dataset is None or dataset.version != body.version:
             raise conflict("dataset_changed", "The active sales dataset changed. Refresh and recalculate the purchase plan.")
         ctx = supply_context(dataset, processed, inventory_engine=engine, reader=reader)
         keys = matching_plan_keys(ctx.keys(""), body.scope, body.selection)
         overview = {"dataset": ctx.metadata(), "matching_series": len(keys), "max_series": MAX_SERIES,
-                    "assumptions": body.model_dump(mode="json", exclude={"items", "version"})}
+                    "assumptions": body.model_dump(mode="json", exclude={"items", "version"} | ({"joint"} if body.joint is None else set()))}
         if len(keys) > MAX_SERIES:
             return {**overview, "limited": True, "rows": [], "summary": None}, None
         item_settings = {(item.product, item.store): item for item in body.items}
@@ -199,9 +205,12 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path) -> AP
                 if day is not None:
                     settings.update(inbound_units=stock["inbound_units"], inbound_day=day)
                     inbound_source = stock["source_kind"]
+            joint = {"joint_request": (reader, body.joint, body.lead_days, body.review_days, body.service_level)} if (
+                body.joint is not None and "safety_stock" not in settings) else {}
             forecast, errors, model, forecast_note = forecast_evidence(
                 ctx, key, selections.get(key), artifacts, protection,
                 ((body.lead_days, protection), body.service_level) if "safety_stock" not in settings else None,
+                **joint,
             )
             selection = selections.get(key)
             run, choice, saved = selection if selection is not None else (None, None, None)
@@ -250,7 +259,7 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path) -> AP
             "dataset": ("dataset_changed", "The active sales dataset changed."),
             "inventory": ("inventory_changed", "Active inventory evidence changed."),
             "model": ("model_changed", "Selected model evidence changed."),
-            "forecast": ("forecast_changed", "Planning forecast evidence changed."),
+            "forecast": ("forecast_changed", "Planning forecast or supplier evidence changed."),
             "result": ("plan_changed", "The recalculated purchase plan differs."),
         }
         if current is None:

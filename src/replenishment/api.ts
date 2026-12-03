@@ -38,7 +38,10 @@ export interface Row {
 export interface EvidenceReceipt { id: string; calculated_at: string; policy: string; components: Record<string, string>; signature: string }
 
 export interface SafetyCalibration {
-  method: 'empirical' | 'manual' | 'unavailable'
+  joint_evidence?: { calibration_paths: number; holdout_paths: number;
+    calibration_suppliers: { completed?: number; censored?: number }; holdout_suppliers: { completed?: number; censored?: number };
+    holdout: { coverage: number; fill_rate: number | null; pairs: number } | null }
+  method: 'empirical' | 'joint_empirical' | 'manual' | 'unavailable'
   horizon: number
   service_target: number | null
   units: number | null

@@ -170,7 +170,7 @@ def supplier_result(supplier, record, body, current):
             "score": score, "score_status": "scored" if adequate else "insufficient_evidence", "actions": actions}
 
 
-def bucket_lines(session, body, cutoff):
+def bucket_lines(session, body, cutoff, *, issue_cutoff=None):
     issued = (select(PurchasingEvent.order_id.label("id"), func.min(PurchasingEvent.created_at).label("at"))
               .where(PurchasingEvent.kind == "issued").group_by(PurchasingEvent.order_id).subquery())
     cancelled = (select(PurchasingEvent.order_id.label("id"), func.min(PurchasingEvent.created_at).label("at"))
@@ -182,7 +182,7 @@ def bucket_lines(session, body, cutoff):
              .join(issued, issued.c.id == PurchaseOrder.id).outerjoin(cancelled, cancelled.c.id == PurchaseOrder.id)
              .where(PurchaseOrder.dataset_version == body.version, PurchaseOrder.currency == body.currency,
                     PurchaseOrderLine.terms["unit"].as_string() == "each",
-                    issued.c.at >= datetime.combine(body.start, time.min, timezone.utc), issued.c.at < cutoff))
+                    issued.c.at >= datetime.combine(body.start, time.min, timezone.utc), issued.c.at < (issue_cutoff or cutoff)))
     if body.supplier_id is not None:
         query = query.where(PurchaseOrder.supplier_id == str(body.supplier_id))
     if body.product is not None:

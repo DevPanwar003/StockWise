@@ -42,7 +42,7 @@ def result(horizon: int, service: float, reason: str, *, method="unavailable",
             "source": source, "evidence_digest": evidence_digest, "reason": reason}
 
 
-def baseline_total(series: Series, origin: int, horizon: int, feature: str) -> float | None:
+def baseline_path(series: Series, origin: int, horizon: int, feature: str) -> tuple[float, ...] | None:
     """Replay only the demand feature used by the verified stateless baseline."""
     predictions: dict[int, float] = {}
     for day in range(origin + 1, origin + horizon + 1):
@@ -57,7 +57,12 @@ def baseline_total(series: Series, origin: int, horizon: int, feature: str) -> f
         if not valid_units(value):
             return None
         predictions[day] = value
-    return math.fsum(predictions.values())
+    return tuple(predictions.values())
+
+
+def baseline_total(series: Series, origin: int, horizon: int, feature: str) -> float | None:
+    predictions = baseline_path(series, origin, horizon, feature)
+    return math.fsum(predictions) if predictions is not None else None
 
 
 def rolling_errors(index: FeatureIndex, key: Key, start: int, end: int, horizon: int,

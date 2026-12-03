@@ -3,6 +3,7 @@ import { Database, Download, ShieldAlert } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { InventorySourceNotice, inventorySourceLabel, type InventorySource } from '../InventorySourceNotice'
 import { percent, units } from '../demand-analytics/api'
+import { JointEvidence, JointSafetyStock, type JointOptions } from '../replenishment/JointSafetyStock'
 import { csvCell } from '../csv'
 import { saveFile } from '../forecast-studio/api'
 import type { Metrics } from '../model-lab/api'
@@ -27,7 +28,7 @@ interface Row {
   forecast_note: string
 }
 
-interface Assumptions { lead_days: number; service_level: number; estimate_stock: boolean; scope: string; horizon: 7 | 14 | 30 }
+interface Assumptions { joint?: JointOptions | null; lead_days: number; service_level: number; estimate_stock: boolean; scope: string; horizon: 7 | 14 | 30 }
 interface Report {
   dataset: ({ version: number; filename: string; as_of: string } & InventorySource) | null
   rows: Row[]; matching_series: number; limited: boolean; max_series: number; assumptions: Assumptions
@@ -92,8 +93,8 @@ function Details({ row, horizon }: { row: Row; horizon: number }) {
       ['Average demand/day', row.average_daily_demand], ['Lead-time demand', row.lead_time_demand],
       ['Safety stock', row.safety_stock], ['Reorder point', row.reorder_point], ['Overstock threshold', row.overstock_threshold],
     ].map(([label, value]) => <div key={String(label)}><dt>{label}</dt><dd>{fmt(value as number | null)}</dd></div>)}</dl>
-    <div><h3>Why this classification</h3><p>{row.risk_reason}</p><p><strong>{row.safety_calibration?.method === 'empirical' ? 'Empirical safety stock' : 'Automatic safety stock unavailable'}</strong>
-      {row.safety_calibration?.source && ` · ${row.safety_calibration.horizon} days · ${row.safety_calibration.usable_blocks} non-overlapping holdout windows of ${row.safety_calibration.candidate_windows} candidate windows`}.
+    <div><JointEvidence calibration={row.safety_calibration} /><h3>Why this classification</h3><p>{row.risk_reason}</p><p><strong>{row.safety_calibration?.method === 'empirical' ? 'Empirical safety stock' : row.safety_calibration?.method === 'joint_empirical' ? 'Joint safety stock' : 'Automatic safety stock unavailable'}</strong>
+      {row.safety_calibration?.source === 'fixed_origin_model_holdout' && ` · ${row.safety_calibration.horizon} days · ${row.safety_calibration.usable_blocks} non-overlapping holdout windows of ${row.safety_calibration.candidate_windows} candidate windows`}.
       {' '}{row.buffer_note}</p><p>{row.action}</p></div>
   </div>
 }
@@ -211,6 +212,7 @@ export default function InventoryRisk() {
         <label><span>Target service level (%)</span><input type="number" required min={50} max={99.9} step={.1}
           value={Number.isNaN(draft.service_level) ? '' : Number((draft.service_level * 100).toFixed(1))}
           onChange={event => setDraft({ ...draft, service_level: event.target.valueAsNumber / 100 })} /></label>
+        <JointSafetyStock value={draft.joint ?? null} onChange={joint => setDraft({ ...draft, joint })} />
         <label><span>Forecast horizon</span><select value={draft.horizon} onChange={event =>
           setDraft({ ...draft, horizon: Number(event.target.value) as Assumptions['horizon'] })}>
           <option value={7}>7 days</option><option value={14}>14 days</option><option value={30}>30 days</option>

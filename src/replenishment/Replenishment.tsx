@@ -9,6 +9,7 @@ import '../demand-analytics/demand.css'
 import './purchase.css'
 
 import { PurchaseOrders } from './PurchaseOrders'
+import { JointEvidence, JointSafetyStock, type JointOptions } from './JointSafetyStock'
 import { SavedSupplierTerms } from './SavedSupplierTerms'
 import { InventoryPolicy } from '../insights/InventoryPolicy'
 
@@ -45,10 +46,10 @@ function Explanation({ row, edits, change, version, leadDays, applyTerms, applyL
       {row.forecast_model && <p>Origin {row.forecast_model.origin} · Version {row.forecast_model.version.slice(0, 12)}</p>}
       {(!row.forecast_model || row.forecast_model.status === 'stale') && <Link className="da-text-button" to="/forecast-studio">Open Forecast Studio</Link>}
       {([['Lead time', row.lead_calibration], ['Protection period', row.protection_calibration]] as const).map(([label, calibration]) => calibration && (
-        <p key={label}><strong>{label} · {calibration.horizon} days · {calibration.method === 'empirical'
-          ? 'Empirical safety stock' : calibration.method === 'manual' ? 'Manual safety stock' : 'Automatic safety stock unavailable'}</strong>
+        <div key={label}><p><strong>{label} · {calibration.horizon} days · {calibration.method === 'empirical'
+          ? 'Empirical safety stock' : calibration.method === 'joint_empirical' ? 'Joint safety stock' : calibration.method === 'manual' ? 'Manual safety stock' : 'Automatic safety stock unavailable'}</strong>
           {calibration.source === 'fixed_origin_model_holdout' && ` · ${calibration.usable_blocks} non-overlapping holdout windows of ${calibration.candidate_windows} candidate windows`}.
-          {' '}{calibration.reason}</p>
+          {' '}{calibration.reason}</p><JointEvidence calibration={calibration} /></div>
       ))}
       {!row.protection_calibration && <p>{row.buffer_note}</p>}
       <p>Cost · {row.cost.source === 'configured' ? 'Planner-entered quote' : row.cost.source === 'selling_price_proxy'
@@ -170,6 +171,7 @@ export default function Replenishment() {
   const [scope, setScope] = useState('')
   const [selection, setSelection] = useState<ExactScope | null>(null)
   const [ambiguity, setAmbiguity] = useState<ReplenishmentError | null>(null)
+  const [joint, setJoint] = useState<JointOptions | null>(null)
   const [lead, setLead] = useState('')
   const [review, setReview] = useState('')
   const [service, setService] = useState('95')
@@ -232,7 +234,7 @@ export default function Replenishment() {
       const submitted = {
         version: dataset.version, scope: selection ? '' : scope, selection, lead_days: Number(lead), review_days: Number(review),
         service_level: Number((Number(service) / 100).toFixed(5)), budget: budget || null, estimate_stock: estimate,
-        use_price_proxy: proxy, items,
+        use_price_proxy: proxy, items, ...(joint ? { joint } : {}),
       }
       const result = await request<Plan>(controller.signal, submitted)
       if (running.current === controller && !controller.signal.aborted) {
@@ -354,6 +356,7 @@ export default function Replenishment() {
               onChange={event => { setReview(event.target.value); setDirty(true) }} /></label>
             <label><span>Service target (%)</span><input type="number" required min={50} max={99.9} step=".1" value={service}
               onChange={event => { setService(event.target.value); setDirty(true) }} /></label>
+            <JointSafetyStock value={joint} onChange={value => { setJoint(value); setDirty(true) }} />
             <label><span>Budget (optional)</span><input type="number" min={0} max={1_000_000_000} step=".01" value={budget}
               placeholder="No budget" onChange={event => { setBudget(event.target.value); setDirty(true) }} /></label>
           </div>

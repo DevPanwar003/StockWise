@@ -19,6 +19,8 @@ from .forecasting import BASELINE_FEATURES, day_string
 from .inventory_risk import Inventory, MAX_FORECAST_AGE, inventory_index, stock_at
 from .inventory_timeline import valid_units
 from .ledger import ledger_stocks
+from .joint_safety_stock import joint_calibration
+from .safety_calibration import baseline_path
 from .model_api import load_artifact
 from .db import DatasetVersion, InventorySnapshot, ModelRun, PlanningForecast
 from .inventory_snapshots import active_snapshot, snapshot_summary
@@ -209,8 +211,49 @@ def planning_calibration(ctx: SupplyContext, key: Key, run, model: dict, payload
     }
 
 
+def joint_demand_paths(ctx, key, run, model, payload, gap, span):
+    feature = payload.get("feature")
+    kind = payload.get("kind")
+    if gap or kind not in BASELINE_FEATURES or kind != model["model"] or feature != BASELINE_FEATURES[kind]:
+        return None
+    window = (run.result.get("windows") or {}).get("test")
+    if not window:
+        return None
+    start, end = (date.fromisoformat(window[name]).toordinal() for name in ("start", "end"))
+    series = ctx.index.series[key]
+    if not 2 <= start <= end == series.ordered[-1]:
+        return None
+    from .forecast_monitoring import artifact_regime
+
+    regime = run.result.get("calibration_regime_start")
+    if "calibration_regime_start" not in run.result and run.result.get("monitoring"):
+        regime = artifact_regime(run.result, series)
+    start = max(start, end - 1999, (regime or 0) + 1)
+    split = start + 2 * (end - start + 1) // 3 - 1
+
+    def collect(first, last):
+        blocks = []
+        for origin in range(first - 1, last - span + 1, span):
+            if origin not in series.days:
+                continue
+            observed = tuple(series.days[day].units if day in series.days else None
+                             for day in range(origin + 1, origin + span + 1))
+            if not all(valid_units(value) for value in observed):
+                continue
+            projected = baseline_path(series, origin, span, feature)
+            if projected is not None:
+                blocks.append((observed, projected))
+        return tuple(blocks)
+
+    if not start <= split < end:
+        return None
+    calibration, held = collect(start, split), collect(split + 1, end)
+    provenance = (ctx.dataset.sha256, key, run.id, model["artifact_version"], start, split, end, span)
+    return start, split, end, calibration, held, provenance
+
+
 def forecast_evidence(ctx: SupplyContext, key: Key, selection, artifacts: Path, horizon: int,
-                      calibration_request: tuple[tuple[int, ...], float] | None = None):
+                      calibration_request: tuple[tuple[int, ...], float] | None = None, *, joint_request=None):
     if selection is None or key not in ctx.index.series:
         return [], [], None, "No eligible forecast for this product and store. Train a model in Model Lab, then generate and save a planning forecast in Forecast Studio."
     run, model, saved = selection
@@ -257,7 +300,14 @@ def forecast_evidence(ctx: SupplyContext, key: Key, selection, artifacts: Path, 
         if gap:
             notes.append(f"Skipped {gap} forecast days before the assessment window.")
         evidence["status"] = "partial" if any(not valid_units(value) for value in predictions) else "ready"
-        if calibration_request:
+        if joint_request:
+            reader, options, lead, review, service = joint_request
+            span = max(lead, options.max_lead_days) + review
+            paths = None
+            if all(valid_units(value) for value in predictions[:lead + review]):
+                paths = joint_demand_paths(ctx, key, run, model, payload, gap, span)
+            evidence["safety_calibration"] = joint_calibration(reader, ctx, key, options, paths, lead, review, service)
+        elif calibration_request:
             horizons, service = calibration_request
             try:
                 ready = tuple(days for days in horizons if len(predictions) >= days
