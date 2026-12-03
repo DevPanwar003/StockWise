@@ -215,6 +215,12 @@ On-time means at least one accepted unit by the promise. OTIF requires the full 
 
 Scores are normalized weighted observations. Defaults weight on-time, fulfilment and OTIF at 30/30/40. Invoice matching is optional. Each weighted metric must meet the configurable minimum evidence count. No predictive rating is inferred. The report is read-only and requires narrowing above 5,000 scoped order lines.
 
+## Advisory inter-store transfers
+
+Transfer analysis requires exact persistent store mappings for one product and an operator confirmation of common each units. It uses same-date observed stock from the reconciled ledger or the authoritative snapshot, complete compatible forecasts, and confirmed dated inbound. Simulated or stale stock is ineligible. Explicit store reserves, including zero, take precedence over calibrated protection reserves. Recommendations use only on-hand units for dispatch and preserve the donor reserve throughout the projected timeline.
+
+The bounded greedy policy allocates one route at a time, ranking by unmet-demand reduction, reserve coverage, earlier arrival, then comparable cost. Donor and recipient roles are fixed before allocation. Each shipment consumes donor capacity and enters the recipient timeline once. The same-quantity purchase counterfactual uses operator-entered arrival day and quote, in a common currency with transfer costs. Unentered costs and supplier terms are unavailable. Savings require comparable or better shortage and reserve outcomes. The advice has no write path and does not reserve inventory or change purchases.
+
 ## Joint demand and supplier lead-time safety stock
 
 Inventory Risk and Replenishment can opt into joint calibration for an exact supplier, product/store, and currency. Fixed-lead calibration remains the default. Manual Replenishment buffers, including zero, take precedence. The nominal lead and current point forecast still determine the day-by-day planning timeline. Joint uncertainty supplies only an incremental buffer for lead demand and lead-plus-review demand. It does not add existing interval widths or buffers.

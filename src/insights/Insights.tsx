@@ -5,6 +5,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { compact, dayLabel, percent, units, type Filters } from '../demand-analytics/api'
 import { FacetFilter } from '../demand-analytics/FacetFilter'
 import { modelKey, request as forecastRequest, type Choices, type Dataset, type Model } from '../forecast-studio/api'
+import { TransferAdvice } from '../replenishment/TransferAdvice'
 import { SupplierManagement } from './SupplierManagement'
 import { useReadOnly } from '../capabilities'
 import { InventoryClassification } from './InventoryClassification'
@@ -224,6 +225,8 @@ export default function Insights() {
       <p>Activate a CSV to generate business findings. Train a model to explain a forecast.</p><Link className="button" to="/data-center">Open Data Center</Link>
     </section>}
     {ready && !readOnly && <SupplierManagement version={version} />}
+    {ready && !readOnly && version && <TransferAdvice key={JSON.stringify([version, filters.product])}
+      version={version} product={filters.product} />}
     {dataset && <>
       <section className="panel da-filters" aria-labelledby="ins-selection">
         <div className="da-filter-heading"><h2 id="ins-selection">Evidence scope</h2></div>

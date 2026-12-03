@@ -35,6 +35,7 @@ from .insights_api import insights_router
 from .scenario_api import scenario_router
 from .supplier_api import supplier_router
 from .supplier_performance import supplier_performance_router
+from .stock_transfer_api import transfer_router
 
 
 class MappingRequest(BaseModel):
@@ -283,6 +284,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(ledger_router(engine, settings.read_only))
     api.include_router(supplier_router(engine, processed, settings.read_only))
     api.include_router(supplier_performance_router(engine, settings.read_only))
+    api.include_router(transfer_router(engine, processed, settings.storage / "models", settings.read_only))
     api.include_router(scenario_router(engine, processed, settings.storage / "models", settings.read_only))
     return api
 
