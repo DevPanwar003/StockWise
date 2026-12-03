@@ -739,7 +739,11 @@ test('Scenario Planner compares assumptions and preserves named snapshots across
   await page.getByLabel('Estimate revenue using observed selling prices').check()
   await page.getByLabel('Demand adjustment (%)').fill('20')
   await page.getByLabel('Selling-price discount (%)').fill('10')
+  await page.getByText('Joint cost and service optimization', { exact: true }).click()
+  await page.getByLabel('Compare joint purchase and transfer optimization').check()
+  await page.getByLabel('Joint unit-fill target (%)').fill('90')
   await page.getByRole('button', { name: 'Run comparison' }).click()
+  await expect(page.getByRole('region', { name: 'Joint cost and service comparison' })).toContainText('insufficient evidence')
 
   const current = page.getByRole('region', { name: 'Baseline versus modified' })
   await expect(current.getByRole('region', { name: 'Daily scenario stock and unmet demand chart' })).toBeVisible()

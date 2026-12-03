@@ -215,6 +215,12 @@ On-time means at least one accepted unit by the promise. OTIF requires the full 
 
 Scores are normalized weighted observations. Defaults weight on-time, fulfilment and OTIF at 30/30/40. Invoice matching is optional. Each weighted metric must meet the configurable minimum evidence count. No predictive rating is inferred. The report is read-only and requires narrowing above 5,000 scoped order lines.
 
+## Joint purchase and transfer optimization
+
+The opt-in Scenario Planner solver minimizes estimated quote spend, transfer charges, daily ending-stock holding costs, and unmet-unit penalties. It applies a hard portfolio unit-fill target and an acquisition budget for purchases and transfers. Manual supplier quantities are fixed. Daily stockout indicators prevent the solver from withholding available stock to improve cost. Transfer roles are mutually exclusive, so no store can receive and dispatch in the same plan. Donors ship from opening stock and preserve their reserve and demand coverage throughout the horizon.
+
+The bounded model uses one mapped product, one purchase destination, two to eight stores, at most 20 quotes and 20 routes, and up to 30 days. One HiGHS solve uses the existing 2.5-second limit. Independent scenario replay verifies constraints and objective value before reporting a certified optimum. A verified incumbent after a timeout is labeled feasible. Comparison strategies reuse the same modified demand and manual commitments, with transfers restricted to remaining acquisition budget. Savings are estimates and shown only when both strategies meet the service target. Joint and comparison results are stored as hypothetical scenarios with no procurement or ledger write path.
+
 ## Time-phased scenario comparisons
 
 Scenario engine 2 records one immutable stock and forecast basis per comparison. It uses saved planning forecasts where available, authoritative snapshots or reconciled ledger stock, and the same daily lost-sales balance, receipt timing, replenishment policy, and budget planner as Replenishment. The display horizon is shared by both sides. Older saved scenarios retain their original engine and cannot be cross-compared with version 2 results.

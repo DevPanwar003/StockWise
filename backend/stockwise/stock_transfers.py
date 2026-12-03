@@ -24,7 +24,7 @@ def summarize(timeline, reserve):
     return fsum(day.unmet for day in timeline), max(0., reserve - timeline[-1].ending)
 
 
-def advise(sites, routes):
+def advise(sites, routes, *, budget=None):
     # Classify before allocation to prohibit chains and cycles. A donor can dispatch only
     # existing on-hand, and can never fall below its reserve on any projected day.
     ready = {store: site for store, site in sites.items() if site.complete()}
@@ -55,6 +55,11 @@ def advise(sites, routes):
             before = recipient.timeline()
             unmet, reserve_gap = summarize(before, recipient.reserve)
             maximum = min(donor_budget[donor], route.capacity)
+            if budget is not None:
+                if route.transfer_unit_cost is None:
+                    continue
+                if route.transfer_unit_cost > 0:
+                    maximum = min(maximum, int(budget // route.transfer_unit_cost))
             if maximum < route.minimum:
                 continue
 
@@ -108,6 +113,8 @@ def advise(sites, routes):
                        "recipient_unmet_after": transfer_unmet, "unmet_reduction": impact[0],
                        "reserve_gap_reduction": impact[1], "purchase_unmet": purchase_unmet,
                        "transfer_cost": transfer_cost, "purchase_cost": purchase_cost, "estimated_savings": savings})
+        if budget is not None:
+            budget -= transfer_cost
         donor.stock -= quantity
         donor_budget[route.donor] -= quantity
         recipient.receipts[route.transit_days] = recipient.receipts.get(route.transit_days, 0) + quantity

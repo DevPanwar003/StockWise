@@ -17,6 +17,7 @@ from .replenishment import money_cents
 from .inventory_risk import MAX_FORECAST_AGE
 from .inventory_timeline import receipt_schedule, valid_units
 from .ledger import outstanding_orders
+from .joint_scenarios import compare_strategies
 from .multi_supplier_api import MultiSupplierRequest, history, select_offers
 from .purchase_invoices import CURRENCY_SCALES
 from .replenishment_api import ItemSettings, MAX_UNIT_COST, evidence_reader, numeric_input
@@ -91,10 +92,11 @@ class ScenarioRequest(BaseModel):
     currency: str | None = None
     holding_cost_per_unit_day: Decimal | None = Field(None, ge=0, le=MAX_UNIT_COST, decimal_places=3)
     shortage_cost_per_unit: Decimal | None = Field(None, ge=0, le=MAX_UNIT_COST, decimal_places=3)
+    joint_service_target: float | None = Field(None, ge=0, le=1)
     items: list[ItemSettings] = Field(default_factory=list, max_length=MAX_SERIES)
 
     validate_numbers = field_validator("version", "horizon", "demand_pct", "promotion_lift_pct", "discount_pct",
-                                      "unit_cost", "holding_cost_per_unit_day", "shortage_cost_per_unit", mode="before")(numeric_input)
+                                      "unit_cost", "holding_cost_per_unit_day", "shortage_cost_per_unit", "joint_service_target", mode="before")(numeric_input)
 
     @model_validator(mode="after")
     def consistent_evidence(self):
@@ -173,6 +175,7 @@ def simulate_comparison(ctx, reader, dataset, artifacts, body):
         mapping = mappings[key]
         manual = settings.get(key, {})
         receipts, inbound_note = receipt_schedule(stock, as_of, horizon)
+        uncertain_inbound = bool(inbound_note and inbound_note != "Confirmed inbound arrives outside the planning window.")
         if "inbound_day" in manual:
             receipts = {manual["inbound_day"]: manual["inbound_units"]}
             inbound_note = "Manual inbound replaces confirmed inbound for this hypothetical scenario."
@@ -201,7 +204,7 @@ def simulate_comparison(ctx, reader, dataset, artifacts, body):
                          "calibration": calibration, "model": model, "forecast_note": note, "cost": cost,
                          "selling_price": price, "price_date": day_string(price_day) if price is not None else None,
                          "receipts": receipts, "settings": manual, "blocked": blocked, "warning": warning,
-                         "mapping": mapping is not None}
+                         "mapping": mapping is not None, "uncertain_inbound": uncertain_inbound}
 
     def multi_inputs(policy):
         request = policy.multi
@@ -225,16 +228,19 @@ def simulate_comparison(ctx, reader, dataset, artifacts, body):
     costs = SimpleNamespace(holding=float(body.holding_cost_per_unit_day) if body.holding_cost_per_unit_day is not None else None,
                             shortage=float(body.shortage_cost_per_unit) if body.shortage_cost_per_unit is not None else None)
     left = side(entities, body.baseline, body.horizon, costs, multi=multi_inputs(body.baseline))
+    modified_multi = multi_inputs(body.modified)
     right = side(entities, body.modified, body.horizon, costs, demand_pct=body.demand_pct,
-                 lift_pct=body.promotion_lift_pct, discount_pct=body.discount_pct, multi=multi_inputs(body.modified))
-    sources = [{key: value for key, value in entity.items() if key not in ("calibration", "settings", "mapping")}
+                 lift_pct=body.promotion_lift_pct, discount_pct=body.discount_pct, multi=modified_multi)
+    joint = (compare_strategies(entities, body, costs, modified_multi, today.toordinal())
+             if body.joint_service_target is not None else None)
+    sources = [{key: value for key, value in entity.items() if key not in ("calibration", "settings", "mapping", "uncertain_inbound")}
                for entity in entities.values()]
     assumptions = body.model_dump(mode="json", exclude={"version"})
     basis_sources = [{**source, "forecast": source["forecast"][:body.horizon]} for source in sources]
     return {"dataset": {**ctx.metadata(), "sha256": dataset.sha256}, "engine": ENGINE, "assumptions": assumptions,
             "basis_digest": digest([dataset.version, dataset.sha256, body.horizon, body.currency,
                                    assumptions["holding_cost_per_unit_day"], assumptions["shortage_cost_per_unit"], basis_sources]),
-            "days": body.horizon, "baseline": left, "modified": right, "comparison": compare(left, right), "sources": sources}
+            "days": body.horizon, "joint": joint, "baseline": left, "modified": right, "comparison": compare(left, right), "sources": sources}
 
 
 def scenario_router(engine: Engine, processed: Path, artifacts: Path, read_only: bool = False) -> APIRouter:
@@ -260,7 +266,8 @@ def scenario_router(engine: Engine, processed: Path, artifacts: Path, read_only:
     @router.post("/simulate")
     def simulate(body: ScenarioRequest, response: Response):
         response.headers["Cache-Control"] = "no-store"
-        if read_only and any(policy.multi or policy.transfers for policy in (body.baseline, body.modified)):
+        if read_only and (body.joint_service_target is not None or
+                          any(policy.multi or policy.transfers for policy in (body.baseline, body.modified))):
             raise HTTPException(403, "Supplier and transfer simulations are unavailable in the public demo.")
         with evidence_reader(engine) as reader:
             dataset = get_active(engine, body.version, reader=reader)

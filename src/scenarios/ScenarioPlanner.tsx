@@ -3,6 +3,7 @@ import { Database, GitCompareArrows, Save, SlidersHorizontal } from 'lucide-reac
 import { Link } from 'react-router-dom'
 import { amount, percent, units } from '../demand-analytics/api'
 import { actionPayload, blankActions, ScenarioActions, type Actions } from './ScenarioActions'
+import { JointComparison, type JointResult } from './JointComparison'
 import { DailyProjection, ScenarioChart, type Daily } from './ScenarioDaily'
 import { useReadOnly } from '../capabilities'
 import '../demand-analytics/demand.css'
@@ -33,7 +34,7 @@ type SavedPolicy = {
 }
 type Snapshot = Saved & { result: {
   dataset: { version: number; filename: string; sha256: string; as_of: string }
-  engine: string; days: number; comparison: Metric[]; sources: Source[]; baseline: Side; modified: Side
+  engine: string; days: number; joint?: JointResult | null; comparison: Metric[]; sources: Source[]; baseline: Side; modified: Side
   assumptions: { scope: string; baseline: SavedPolicy; modified: SavedPolicy; demand_pct: number
     promotion_lift_pct: number; discount_pct: number; unit_cost: string | null; estimate_stock: boolean; use_observed_price: boolean }
 } }
@@ -171,6 +172,8 @@ export default function ScenarioPlanner() {
   const [horizon, setHorizon] = useState(30)
   const [currency, setCurrency] = useState('')
   const [holding, setHolding] = useState('')
+  const [joint, setJoint] = useState(false)
+  const [jointTarget, setJointTarget] = useState('95')
   const [shortage, setShortage] = useState('')
   const [manualUnits, setManualUnits] = useState('')
   const [manualPack, setManualPack] = useState('')
@@ -217,6 +220,7 @@ export default function ScenarioPlanner() {
         baseline: policyPayload(baseline, dataset.version, horizon, currency),
         modified: policyPayload(modified, dataset.version, horizon, currency),
         holding_cost_per_unit_day: holding || null, shortage_cost_per_unit: shortage || null,
+        joint_service_target: joint && !readOnly ? Number(jointTarget) / 100 : null,
         items: exactProduct && manualUnits ? [{ product: exactProduct, store: exactStore || null,
           order_units: Number(manualUnits), pack_size: manualPack ? Number(manualPack) : null }] : [],
         demand_pct: Number(demand), promotion_lift_pct: Number(lift), discount_pct: Number(discount),
@@ -271,6 +275,14 @@ export default function ScenarioPlanner() {
           <label>Shared manual order units<input type="number" min={0} max={1000000} value={manualUnits} disabled={!exactProduct} onChange={e => setManualUnits(e.target.value)} /></label>
           <label>Manual order pack size<input type="number" min={1} max={1000000} value={manualPack} disabled={!exactProduct || !manualUnits} onChange={e => setManualPack(e.target.value)} /></label>
         </div>
+        {!readOnly && <details className="da-table-details"><summary>Joint cost and service optimization</summary>
+          <div className="sc-shared">
+            <label><span><input type="checkbox" checked={joint} onChange={e => setJoint(e.target.checked)} /> Compare joint purchase and transfer optimization</span></label>
+            {joint && <label>Joint unit-fill target (%)<input type="number" required min={0} max={100} step=".1"
+              value={jointTarget} onChange={e => setJointTarget(e.target.value)} /></label>}
+          </div>
+          <p className="sc-note">Use the modified policy to select saved supplier quotes, transfer routes and a budget. Enter both cost rates, including zero when appropriate.</p>
+        </details>}
         <p className="sc-note">Costs are planning estimates. A shared manual order applies to the exact pair; a blank store then means storeless.</p>
         <div className="sc-options">
           <label><input type="checkbox" checked={estimate} onChange={event => setEstimate(event.target.checked)} /> Use eligible stock estimates</label>
@@ -317,6 +329,7 @@ export default function ScenarioPlanner() {
         <p className="da-panel-note">Budget solver · Baseline {result.baseline.budget.optimization.replaceAll('_', ' ')} · Modified {result.modified.budget.optimization.replaceAll('_', ' ')}.
           Portfolio values require evidence for every series. Service targets and statistical buffers are planning estimates.</p>
       </section>
+      {result.joint && <JointComparison result={result.joint} />}
       <Evidence key={snapshot.id} snapshot={snapshot} />
       {!readOnly && !snapshot.name && <form onSubmit={save} className="panel sc-save">
         <label><span>Scenario name</span><input required maxLength={120} value={name} onChange={event => setName(event.target.value)} /></label>

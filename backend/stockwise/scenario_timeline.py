@@ -1,6 +1,7 @@
 """Versioned comparison over the shared time-phased inventory engine."""
 from collections import defaultdict
 from datetime import date
+from decimal import Decimal
 from math import fsum
 
 from .forecasting import day_string
@@ -66,7 +67,7 @@ def compare(left, right):
             for key, label, unit in MEASURES]
 
 
-def side(entities, policy, days, costs, *, demand_pct=0., lift_pct=0., discount_pct=0., multi=None):
+def side(entities, policy, days, costs, *, demand_pct=0., lift_pct=0., discount_pct=0., multi=None, acquisition_budget=None):
     multiplier = (1 + demand_pct / 100) * (1 + lift_pct / 100)
     plans, points, confirmed = {}, {}, {}
     for key, entity in entities.items():
@@ -91,7 +92,7 @@ def side(entities, policy, days, costs, *, demand_pct=0., lift_pct=0., discount_
     for key, plan in plans.items():
         qty = plan["planned_units"]
         purchased[key] = {policy.effective_lead + 1: qty} if qty else {}
-        spent[key] = plan["planned_cost_cents"] / 100 if plan["planned_cost_cents"] is not None else None
+        spent[key] = Decimal(plan["planned_cost_cents"]) / 100 if plan["planned_cost_cents"] is not None else None
         if (plan["edit_error"] or (policy.purchase_mode == "replenishment" and plan["suggested_units"] is None)
                 or summary["optimization"] in ("not_solved", "commitment_blocked")):
             unavailable.add(key)
@@ -113,9 +114,9 @@ def side(entities, policy, days, costs, *, demand_pct=0., lift_pct=0., discount_
             for offer, units in zip(offers, quantities, strict=True):
                 if units:
                     purchased[key][offer.arrival] = purchased[key].get(offer.arrival, 0) + units
-                    spend = offer.unit_price * units / scale
+                    spend = Decimal(offer.unit_price * units) / scale
                     spent[key] += spend
-                    offers_used.append({"term_id": offer.key, "supplier": offer.supplier_name, "units": units, "cost": spend,
+                    offers_used.append({"term_id": offer.key, "supplier": offer.supplier_name, "units": units, "cost": float(spend),
                                         "manual": offer.manual is not None,
                                         "date": day_string(entities[key]["as_of"] + offer.arrival)})
 
@@ -139,7 +140,14 @@ def side(entities, policy, days, costs, *, demand_pct=0., lift_pct=0., discount_
                   and entities[(target, route.donor)]["as_of"] == entities[(target, route.recipient)]["as_of"]]
         if len(routes) < len(policy.transfers.routes):
             transfer_note = "Some routes lack exact mappings, matching dates, reserves or current simulation inputs."
-        transfers = advise(sites, routes)
+        transfer_budget = None
+        if acquisition_budget is not None:
+            if any(cost is None for cost in spent.values()):
+                routes = []
+                transfer_note = "Purchase costs are incomplete. Transfer budget cannot be verified."
+            else:
+                transfer_budget = max(Decimal(0), acquisition_budget - sum(spent.values()))
+        transfers = advise(sites, routes, budget=transfer_budget)
         for row in transfers:
             donor, recipient = (target, row["donor"]), (target, row["recipient"])
             dispatch[donor] += row["quantity"]
@@ -169,7 +177,7 @@ def side(entities, policy, days, costs, *, demand_pct=0., lift_pct=0., discount_
         discount_price = price * (1 - discount_pct / 100) if price is not None else None
         rows.append({**plan, "forecast_units": total, "planned_order": sum(purchased[key].values()) if daily else None,
                      "suggested_order": plan["suggested_units"] if policy.purchase_mode == "replenishment" else None,
-                     "purchase_cost": spent[key] if daily else None,
+                     "purchase_cost": float(spent[key]) if daily and spent[key] is not None else None,
                      "transfer_cost": transfer_spend.get(key, 0) if daily else None,
                      "holding_cost": fsum(point.ending for point in timeline) * costs.holding if daily and costs.holding is not None else None,
                      "shortage_cost": missed * costs.shortage if missed is not None and costs.shortage is not None else None,
