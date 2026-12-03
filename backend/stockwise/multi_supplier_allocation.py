@@ -22,6 +22,7 @@ class Offer:
     unit_price: int
     arrival: int
     manual: int | None = None
+    supplier_name: str | None = None
 
     def permits(self, units):
         return (type(units) is int and 0 <= units <= self.maximum_packs * self.pack

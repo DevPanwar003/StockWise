@@ -215,6 +215,12 @@ On-time means at least one accepted unit by the promise. OTIF requires the full 
 
 Scores are normalized weighted observations. Defaults weight on-time, fulfilment and OTIF at 30/30/40. Invoice matching is optional. Each weighted metric must meet the configurable minimum evidence count. No predictive rating is inferred. The report is read-only and requires narrowing above 5,000 scoped order lines.
 
+## Time-phased scenario comparisons
+
+Scenario engine 2 records one immutable stock and forecast basis per comparison. It uses saved planning forecasts where available, authoritative snapshots or reconciled ledger stock, and the same daily lost-sales balance, receipt timing, replenishment policy, and budget planner as Replenishment. The display horizon is shared by both sides. Older saved scenarios retain their original engine and cannot be cross-compared with version 2 results.
+
+Supplier delay shifts existing confirmed receipts and standard purchase timing within the scenario. Multi-supplier scenarios reuse active quote validation and the verified advisory allocator for one exact series per side. Combined scenarios determine purchases first, then allocate transfers conservatively from existing donor stock. Day-one departures and dated arrivals appear separately. Later purchases can support the donor coverage check, but cannot fund dispatch stock. Manual input replaces confirmed inbound where explicitly entered. Snapshot inbound with open purchase orders is unavailable unless the planner explicitly supplies replacement evidence. Monetary figures are assumptions from entered rates or saved quotes. Holding uses daily closing units, and shortage cost uses unmet units. No scenario changes stock, takes a write action on purchasing, or generates a conversion receipt.
+
 ## Advisory multi-supplier allocation
 
 Multi-supplier advice uses one exact stock item and currency, one saved each-unit quote per supplier, and explicitly supplied remaining capacity. A quote confirmation dated within 30 days and a match to the loaded quote revision are required because the saved-terms schema has no quote timestamp. New arrivals use an entered confirmation or the saved quoted lead. Historical OTIF uses the trailing 180-day issued-order cohort, requires five due lines and can be an optional eligibility gate. Invoiced unit prices net of credits are separate from quoted optimization costs.

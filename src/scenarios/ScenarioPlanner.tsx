@@ -2,13 +2,15 @@ import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { Database, GitCompareArrows, Save, SlidersHorizontal } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { amount, percent, units } from '../demand-analytics/api'
+import { actionPayload, blankActions, ScenarioActions, type Actions } from './ScenarioActions'
+import { DailyProjection, ScenarioChart, type Daily } from './ScenarioDaily'
 import { useReadOnly } from '../capabilities'
 import '../demand-analytics/demand.css'
 import './scenario.css'
 
 type Policy = {
   lead_days: string; review_days: string; service_level: string; budget: string
-  safety_policy: 'holdout' | 'manual'; manual_safety: string
+  safety_policy: 'holdout' | 'manual'; manual_safety: string; actions: Actions
 }
 type Saved = { id: string; name: string | null; dataset_version: number; scope: string; created_at: string }
 type Metric = {
@@ -21,11 +23,13 @@ type Source = {
   model: { name: string; version: string; run_id: string; origin: string } | null; cost: { cents: number | null }
   selling_price: number | null; price_date: string | null; forecast_note: string; forecast: (number | null)[]
 }
-type Row = Record<string, unknown> & { product: string; store: string | null; reason: string; buffer_note: string; plan_status: string }
-type Side = { rows: Row[]; budget: { optimization: string; unpriced_orders: number } }
+type Row = Record<string, unknown> & { product: string; store: string | null; reason: string; buffer_note: string; plan_status: string; daily?: Daily[]; simulation_note?: string | null }
+type Side = { rows: Row[]; budget: { optimization: string; unpriced_orders: number }; transfer_note?: string | null;
+  transfers?: { donor: string; recipient: string; quantity: number; arrival_date: string }[];
+  supplier_orders?: { term_id: string; supplier: string | null; units: number; cost: number; manual: boolean; date: string }[] }
 type SavedPolicy = {
   lead_days: number; review_days: number; service_level: number; budget: string | null
-  safety_policy: 'holdout' | 'manual'; manual_safety: number | null
+  safety_policy: 'holdout' | 'manual'; manual_safety: number | null; purchase_mode?: string; supplier_delay_days?: number
 }
 type Snapshot = Saved & { result: {
   dataset: { version: number; filename: string; sha256: string; as_of: string }
@@ -34,12 +38,12 @@ type Snapshot = Saved & { result: {
     promotion_lift_pct: number; discount_pct: number; unit_cost: string | null; estimate_stock: boolean; use_observed_price: boolean }
 } }
 type Cross = {
-  baseline: Saved; modified: Saved; comparison: Metric[]
+  days?: number; baseline: Saved; modified: Saved; comparison: Metric[]
   policies: { baseline: Snapshot['result']['assumptions']; modified: Snapshot['result']['assumptions'] }
 }
 
-const blank: Policy = { lead_days: '', review_days: '', service_level: '95', budget: '', safety_policy: 'holdout', manual_safety: '' }
-const fmt = (value: number | null, kind = 'units') => value === null ? '—' : kind === 'currency' ? amount(value) : units(value)
+const blank: Policy = { lead_days: '', review_days: '', service_level: '95', budget: '', safety_policy: 'holdout', manual_safety: '', actions: blankActions }
+const fmt = (value: number | null, kind = 'units') => value === null ? '—' : kind === 'currency' ? amount(value) : kind === 'ratio' ? percent(value) : units(value)
 const signed = (value: number | null, kind: string) => value === null ? '—' : (value > 0 ? '+' : '') + fmt(value, kind)
 
 async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
@@ -56,13 +60,16 @@ async function request<T>(path: string, body?: object, signal?: AbortSignal): Pr
   return data as T
 }
 
-function policyPayload(policy: Policy) {
-  return { ...policy, lead_days: Number(policy.lead_days), review_days: Number(policy.review_days),
+function policyPayload(policy: Policy, version: number, horizon: number, currency: string) {
+  const { actions, ...fields } = policy
+  return { ...fields, ...actionPayload(actions, version, horizon, currency), lead_days: Number(policy.lead_days), review_days: Number(policy.review_days),
     service_level: Number((Number(policy.service_level) / 100).toFixed(5)), budget: policy.budget || null,
     manual_safety: policy.safety_policy === 'manual' && policy.manual_safety !== '' ? Number(policy.manual_safety) : null }
 }
 
-function PolicyForm({ name, policy, change }: { name: string; policy: Policy; change: (next: Policy) => void }) {
+function PolicyForm({ name, policy, change, version, readOnly }: {
+  name: string; policy: Policy; change: (next: Policy) => void; version: number; readOnly: boolean
+}) {
   return <fieldset className="sc-policy"><legend>{name}</legend>
     <div className="sc-policy-fields">
       <label><span>{name} lead days</span><input required type="number" min={1} max={30} value={policy.lead_days}
@@ -79,12 +86,14 @@ function PolicyForm({ name, policy, change }: { name: string; policy: Policy; ch
       {policy.safety_policy === 'manual' && <label><span>{name} manual safety units</span><input required type="number" min={0} max={1_000_000} step="any"
         value={policy.manual_safety} onChange={event => change({ ...policy, manual_safety: event.target.value })} /></label>}
     </div>
+    <ScenarioActions name={name} options={policy.actions} version={version} readOnly={readOnly}
+      onChange={actions => change({ ...policy, actions })} />
   </fieldset>
 }
 
-function Comparison({ rows, left = 'Baseline', right = 'Modified' }: { rows: Metric[]; left?: string; right?: string }) {
+function Comparison({ rows, left = 'Baseline', right = 'Modified', days = 30 }: { rows: Metric[]; left?: string; right?: string; days?: number }) {
   return <div className="table-scroll da-table sc-table" role="region" aria-label="Scenario comparison data" tabIndex={0}>
-    <table><thead><tr><th scope="col">Metric · 30-day simulation</th><th scope="col">{left}</th><th scope="col">{right}</th><th scope="col">Difference</th></tr></thead>
+    <table><thead><tr><th scope="col">Metric · {days}-day simulation</th><th scope="col">{left}</th><th scope="col">{right}</th><th scope="col">Difference</th></tr></thead>
       <tbody>{rows.map(row => <tr key={row.key}><th scope="row">{row.label}</th>
         <td>{fmt(row.baseline.value, row.unit)}{row.baseline.value === null && <small>{row.baseline.covered} series supported</small>}</td>
         <td>{fmt(row.modified.value, row.unit)}{row.modified.value === null && <small>{row.modified.covered} series supported</small>}</td>
@@ -94,6 +103,7 @@ function Comparison({ rows, left = 'Baseline', right = 'Modified' }: { rows: Met
 
 function PolicySummary({ policy, title }: { policy: SavedPolicy; title: string }) {
   return <div><strong>{title}</strong><p>{policy.lead_days}-day lead · {policy.review_days}-day review · {percent(policy.service_level)} service target</p>
+    {policy.purchase_mode && <p>{policy.purchase_mode.replaceAll('_', ' ')} · {policy.supplier_delay_days} supplier delay days</p>}
     <p>{policy.safety_policy === 'manual' ? `Manual buffer ${policy.manual_safety} units` : 'Statistical holdout buffer'}
       {' · '}{policy.budget === null ? 'No budget' : `Budget ${amount(Number(policy.budget))}`}</p></div>
 }
@@ -132,6 +142,12 @@ function Evidence({ snapshot }: { snapshot: Snapshot }) {
                   {key === 'plan_status' ? 'Plan decision' : key === 'reason' ? 'Recommendation reason' : 'Safety-stock evidence'}
                 </th><td>{String(result.baseline.rows[index][key])}</td><td>{String(result.modified.rows[index][key])}</td></tr>)}</tbody>
             </table>
+            {result.engine === '2' && <>
+              {result.baseline.rows[index].simulation_note && <p>Baseline: {result.baseline.rows[index].simulation_note}</p>}
+              {result.modified.rows[index].simulation_note && <p>Modified: {result.modified.rows[index].simulation_note}</p>}
+              <DailyProjection label="Baseline" rows={result.baseline.rows[index].daily} />
+              <DailyProjection label="Modified" rows={result.modified.rows[index].daily} />
+            </>}
             <details><summary>Source forecast, first 30 days</summary>
               <p>{row.forecast.slice(0, 30).map((point, day) => `${day + 1}: ${fmt(point)}`).join(' · ') || 'Forecast unavailable'}</p>
             </details>
@@ -150,6 +166,14 @@ export default function ScenarioPlanner() {
   const [baseline, setBaseline] = useState(blank)
   const [modified, setModified] = useState(blank)
   const [scope, setScope] = useState('')
+  const [exactProduct, setExactProduct] = useState('')
+  const [exactStore, setExactStore] = useState('')
+  const [horizon, setHorizon] = useState(30)
+  const [currency, setCurrency] = useState('')
+  const [holding, setHolding] = useState('')
+  const [shortage, setShortage] = useState('')
+  const [manualUnits, setManualUnits] = useState('')
+  const [manualPack, setManualPack] = useState('')
   const [demand, setDemand] = useState('0')
   const [lift, setLift] = useState('0')
   const [discount, setDiscount] = useState('0')
@@ -188,7 +212,13 @@ export default function ScenarioPlanner() {
     if (!dataset) return
     void action(async () => {
       const result = await request<Snapshot>('/simulate', {
-        version: dataset.version, scope, baseline: policyPayload(baseline), modified: policyPayload(modified),
+        version: dataset.version, scope: exactProduct ? '' : scope, horizon, currency: currency || null,
+        selection: exactProduct ? { kind: exactStore || manualUnits ? 'pair' : 'product', product: exactProduct, store: exactStore || null } : null,
+        baseline: policyPayload(baseline, dataset.version, horizon, currency),
+        modified: policyPayload(modified, dataset.version, horizon, currency),
+        holding_cost_per_unit_day: holding || null, shortage_cost_per_unit: shortage || null,
+        items: exactProduct && manualUnits ? [{ product: exactProduct, store: exactStore || null,
+          order_units: Number(manualUnits), pack_size: manualPack ? Number(manualPack) : null }] : [],
         demand_pct: Number(demand), promotion_lift_pct: Number(lift), discount_pct: Number(discount),
         unit_cost: quote || null, estimate_stock: estimate, use_observed_price: price,
       })
@@ -226,17 +256,29 @@ export default function ScenarioPlanner() {
       <fieldset disabled={busy} className="sc-editor">
         <div className="sc-shared">
           <label><span>Series scope</span><input maxLength={4096} value={scope} placeholder="All products and stores" onChange={event => setScope(event.target.value)} /></label>
+          <label>Exact scenario product ID<input maxLength={4096} value={exactProduct} onChange={e => setExactProduct(e.target.value)} /></label>
+          <label>Exact scenario store ID<input maxLength={4096} value={exactStore} disabled={!exactProduct}
+            placeholder="Blank for all stores" onChange={e => setExactStore(e.target.value)} /></label>
+          <label>Comparison horizon<select value={horizon} onChange={e => setHorizon(Number(e.target.value))}>
+            <option value={7}>7 days</option><option value={14}>14 days</option><option value={30}>30 days</option></select></label>
           <label><span>Quoted unit cost (optional)</span><input type="number" min={0} max={100000} step=".01" value={quote}
             placeholder="No supplier quote" onChange={event => setQuote(event.target.value)} /></label>
         </div>
-        <p className="sc-note">A quoted cost applies to each matching series. Costs and budgets use one planning currency.</p>
+        <div className="sc-shared">
+          <label>Scenario currency<input pattern="[A-Z]{3}" maxLength={3} value={currency} placeholder="USD" onChange={e => setCurrency(e.target.value.toUpperCase())} /></label>
+          <label>Holding cost per unit per day<input type="number" min={0} max={100000} step=".001" value={holding} onChange={e => setHolding(e.target.value)} /></label>
+          <label>Shortage cost per unmet unit<input type="number" min={0} max={100000} step=".001" value={shortage} onChange={e => setShortage(e.target.value)} /></label>
+          <label>Shared manual order units<input type="number" min={0} max={1000000} value={manualUnits} disabled={!exactProduct} onChange={e => setManualUnits(e.target.value)} /></label>
+          <label>Manual order pack size<input type="number" min={1} max={1000000} value={manualPack} disabled={!exactProduct || !manualUnits} onChange={e => setManualPack(e.target.value)} /></label>
+        </div>
+        <p className="sc-note">Costs are planning estimates. A shared manual order applies to the exact pair; a blank store then means storeless.</p>
         <div className="sc-options">
           <label><input type="checkbox" checked={estimate} onChange={event => setEstimate(event.target.checked)} /> Use eligible stock estimates</label>
           <label><input type="checkbox" checked={price} onChange={event => setPrice(event.target.checked)} /> Estimate revenue using observed selling prices</label>
         </div>
         <div className="sc-policy-grid">
-          <PolicyForm name="Baseline" policy={baseline} change={setBaseline} />
-          <PolicyForm name="Modified" policy={modified} change={setModified} />
+          <PolicyForm name="Baseline" policy={baseline} change={value => { setBaseline(value); setDirty(true) }} version={dataset.version} readOnly={readOnly} />
+          <PolicyForm name="Modified" policy={modified} change={value => { setModified(value); setDirty(true) }} version={dataset.version} readOnly={readOnly} />
         </div>
         <button type="button" className="da-text-button" onClick={() => { setModified({ ...baseline }); setDirty(true) }}>Copy baseline policy to modified</button>
         <div className="sc-shared sc-shocks">
@@ -261,7 +303,16 @@ export default function ScenarioPlanner() {
           <PolicySummary title="Baseline" policy={result.assumptions.baseline} />
           <PolicySummary title="Modified" policy={result.assumptions.modified} />
         </div>
-        <Comparison rows={result.comparison} />
+        <Comparison rows={result.comparison} days={result.days} />
+        {result.engine === '2' && <>
+          <ScenarioChart baseline={result.baseline.rows} modified={result.modified.rows} days={result.days} />
+          {([['Baseline', result.baseline], ['Modified', result.modified]] as const).map(([title, side]) =>
+            <div key={title} className="da-panel-note">
+              {side.transfer_note && <p>{title}: {side.transfer_note}</p>}
+              {side.transfers?.map(row => <p key={JSON.stringify([row.donor, row.recipient])}>{title}: {row.donor} → {row.recipient} · {units(row.quantity)} units arriving {row.arrival_date}.</p>)}
+              {side.supplier_orders?.map(row => <p key={row.term_id}>{title}: {row.supplier ?? 'Supplier'} · {units(row.units)} {row.manual ? 'committed' : 'allocated'} units arriving {row.date}.</p>)}
+            </div>)}
+        </>}
         <p className="da-panel-note">Modified demand {result.assumptions.demand_pct}% · Assumed promotion lift {result.assumptions.promotion_lift_pct}% · Selling-price discount {result.assumptions.discount_pct}%</p>
         <p className="da-panel-note">Budget solver · Baseline {result.baseline.budget.optimization.replaceAll('_', ' ')} · Modified {result.modified.budget.optimization.replaceAll('_', ' ')}.
           Portfolio values require evidence for every series. Service targets and statistical buffers are planning estimates.</p>
@@ -299,14 +350,14 @@ export default function ScenarioPlanner() {
             Demand {policy.demand_pct}% · Promotion lift {policy.promotion_lift_pct}% · Discount {policy.discount_pct}%
           </div>)}
         </div>
-        <Comparison rows={cross.comparison} left={cross.baseline.name ?? 'Baseline'} right={cross.modified.name ?? 'Modified'} /></>}
+        <Comparison rows={cross.comparison} days={cross.days} left={cross.baseline.name ?? 'Baseline'} right={cross.modified.name ?? 'Modified'} /></>}
     </section>}
     <details className="panel sc-evidence"><summary>Calculation methods and limitations</summary>
       <ul className="sc-methods">
         <li><strong>Model-based input</strong> The verified artifact supplies the same fixed-origin demand forecast to both scenarios.</li>
-        <li><strong>Statistical estimate</strong> The holdout-based buffer uses screened one-day forecast errors, period length, and the service target. Proportional demand shocks also scale error magnitudes. Manual buffers replace this estimate.</li>
+        <li><strong>Statistical estimate</strong> Current scenarios use the same exact-horizon holdout calibration as Replenishment. Proportional demand shocks also scale error magnitudes. Manual buffers replace this estimate.</li>
         <li><strong>Planner assumptions</strong> Demand adjustment, promotion lift, discount, lead time, review period, cost, and budget are hypothetical inputs. Promotion lift is a planner assumption and supplies no causal evidence about discounts.</li>
-        <li><strong>Mathematical simulation</strong> Over 30 days, demand consumes available units and a planned order arrives after the lead-time day. The simulation counts unmet demand as missed sales. Inbound orders and transfers are outside the calculation.</li>
+        <li><strong>Mathematical simulation</strong> Dated receipts arrive before demand. Standard purchases arrive after the lead-time day. Transfers dispatch before day-one demand and arrive after the configured transit delay. Unmet demand is lost.</li>
         <li><strong>Revenue</strong> When enabled and priced, simulated units sold multiply by the latest eligible observed selling price and the modified discount. Gross revenue excludes taxes, returns, and margin effects.</li>
       </ul>
     </details>

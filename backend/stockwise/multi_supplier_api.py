@@ -90,6 +90,66 @@ def history(reader, body, end):
     return result, None
 
 
+def select_offers(reader, body, mapping, today, as_of, evidence, *, delay=0):
+    scale = 10 ** CURRENCY_SCALES[body.currency]
+    fmt = lambda amount: format(Decimal(amount) / scale, f".{CURRENCY_SCALES[body.currency]}f")
+    offers, info, suppliers = [], [], set()
+    manual_rejected = False
+    item = reader.get(StockItem, mapping.stock_item_id)
+    for requested in body.quotes:
+        term = reader.get(SupplierItem, str(requested.term_id))
+        supplier = reader.get(Supplier, term.supplier_id) if term and term.stock_item_id == item.id else None
+        info_row = {"term_id": str(requested.term_id), "supplier": supplier.name if supplier else None,
+                    "status": "eligible", "reason": None}
+        info.append(info_row)
+        if supplier is None or term.archived or supplier.archived or term.unit != "each" or term.currency != body.currency:
+            reason = "Quote is unavailable for this exact item, unit or currency."
+        elif supplier.id in suppliers:
+            return [], info, True, "Choose one quote per supplier for this exact item."
+        else:
+            suppliers.add(supplier.id)
+            reason = None
+        if reason is None and (terms_data(term, item, supplier)["quote_revision"] != requested.quote_revision
+                               or not 0 <= (today - requested.verified_on).days <= MAX_QUOTE_AGE):
+            reason = "Quote changed or its confirmation is missing, stale, or future-dated."
+        if reason is None and (term.unit_cost is None or term.unit_cost * scale != int(term.unit_cost * scale)):
+            reason = "No supported saved purchase quote is available in this currency."
+        if reason is None:
+            stats = evidence.get(supplier.id)
+            due = stats.due if stats else 0
+            otif = stats.otif / due if due >= MIN_RELIABILITY_LINES else None
+            actual = (format(stats.invoiced / stats.invoiced_units, ".3f")
+                      if stats and stats.invoiced_units > 0 else None)
+            info_row.update(otif=otif, due_lines=due, actual_invoiced_unit_price=actual,
+                            quoted_unit_price=fmt(int(term.unit_cost * scale)))
+            if body.minimum_otif is not None and (otif is None or otif < body.minimum_otif):
+                reason = "Supplier fails the requested OTIF evidence or minimum reliability threshold."
+        arrival = requested.arrival_date
+        if reason is None and arrival is None and term.lead_days is not None:
+            arrival = today + timedelta(days=term.lead_days)
+        if arrival is not None:
+            arrival = arrival + timedelta(days=delay) if arrival.toordinal() + delay <= date.max.toordinal() else None
+        if reason is None and (arrival is None or arrival <= today or arrival.toordinal() - as_of > body.horizon):
+            reason = "No confirmed or quoted arrival falls within the planning horizon."
+        if reason is not None:
+            info_row.update(status="ineligible", reason=reason)
+            manual_rejected |= bool(requested.manual_units)
+            continue
+        cap = min(requested.capacity, term.max_order if term.max_order is not None else ORDER_LIMIT)
+        minimum, maximum = supplier_order_bounds(term.pack_size, term.minimum_order, cap)
+        offer = Offer(str(requested.term_id), term.pack_size, minimum // term.pack_size,
+                      maximum // term.pack_size, int(term.unit_cost * scale),
+                      arrival.toordinal() - as_of, requested.manual_units, supplier.name)
+        if maximum < minimum:
+            info_row.update(status="ineligible", reason="Capacity or maximum cannot satisfy pack size and MOQ.")
+            manual_rejected |= bool(requested.manual_units)
+            continue
+        info_row.update(arrival_date=arrival.isoformat(), arrival_source="confirmed input" if requested.arrival_date else "quoted lead")
+        offers.append(offer)
+
+    return offers, info, manual_rejected, None
+
+
 def multi_supplier_router(engine, processed, artifacts, read_only):
     router = APIRouter(prefix="/api/multi-supplier", tags=["Multi-supplier advice"])
 
@@ -131,58 +191,9 @@ def multi_supplier_router(engine, processed, artifacts, read_only):
             scale = 10 ** CURRENCY_SCALES[body.currency]
             budget = int(body.budget * scale)
             fmt = lambda amount: format(Decimal(amount) / scale, f".{CURRENCY_SCALES[body.currency]}f")
-            offers, info, suppliers = [], [], set()
-            manual_rejected = False
-            item = reader.get(StockItem, mapping.stock_item_id)
-            for requested in body.quotes:
-                term = reader.get(SupplierItem, str(requested.term_id))
-                supplier = reader.get(Supplier, term.supplier_id) if term and term.stock_item_id == item.id else None
-                info_row = {"term_id": str(requested.term_id), "supplier": supplier.name if supplier else None,
-                            "status": "eligible", "reason": None}
-                info.append(info_row)
-                if supplier is None or term.archived or supplier.archived or term.unit != "each" or term.currency != body.currency:
-                    reason = "Quote is unavailable for this exact item, unit or currency."
-                elif supplier.id in suppliers:
-                    return {**base, "status": "infeasible", "reason": "Choose one quote per supplier for this exact item."}
-                else:
-                    suppliers.add(supplier.id)
-                    reason = None
-                if reason is None and (terms_data(term, item, supplier)["quote_revision"] != requested.quote_revision
-                                       or not 0 <= (today - requested.verified_on).days <= MAX_QUOTE_AGE):
-                    reason = "Quote changed or its confirmation is missing, stale, or future-dated."
-                if reason is None and (term.unit_cost is None or term.unit_cost * scale != int(term.unit_cost * scale)):
-                    reason = "No supported saved purchase quote is available in this currency."
-                if reason is None:
-                    stats = evidence.get(supplier.id)
-                    due = stats.due if stats else 0
-                    otif = stats.otif / due if due >= MIN_RELIABILITY_LINES else None
-                    actual = (format(stats.invoiced / stats.invoiced_units, ".3f")
-                              if stats and stats.invoiced_units > 0 else None)
-                    info_row.update(otif=otif, due_lines=due, actual_invoiced_unit_price=actual,
-                                    quoted_unit_price=fmt(int(term.unit_cost * scale)))
-                    if body.minimum_otif is not None and (otif is None or otif < body.minimum_otif):
-                        reason = "Supplier fails the requested OTIF evidence or minimum reliability threshold."
-                arrival = requested.arrival_date
-                if reason is None and arrival is None and term.lead_days is not None:
-                    arrival = today + timedelta(days=term.lead_days)
-                if reason is None and (arrival is None or arrival <= today or arrival.toordinal() - as_of > body.horizon):
-                    reason = "No confirmed or quoted arrival falls within the planning horizon."
-                if reason is not None:
-                    info_row.update(status="ineligible", reason=reason)
-                    manual_rejected |= bool(requested.manual_units)
-                    continue
-                cap = min(requested.capacity, term.max_order if term.max_order is not None else ORDER_LIMIT)
-                minimum, maximum = supplier_order_bounds(term.pack_size, term.minimum_order, cap)
-                offer = Offer(str(requested.term_id), term.pack_size, minimum // term.pack_size,
-                              maximum // term.pack_size, int(term.unit_cost * scale),
-                              arrival.toordinal() - as_of, requested.manual_units)
-                if maximum < minimum:
-                    info_row.update(status="ineligible", reason="Capacity or maximum cannot satisfy pack size and MOQ.")
-                    manual_rejected |= bool(requested.manual_units)
-                    continue
-                info_row.update(arrival_date=arrival.isoformat(), arrival_source="confirmed input" if requested.arrival_date else "quoted lead")
-                offers.append(offer)
-
+            offers, info, manual_rejected, problem = select_offers(reader, body, mapping, today, as_of, evidence)
+            if problem:
+                return {**base, "status": "infeasible", "reason": problem}
             base["offers"] = info
             if manual_rejected:
                 return {**base, "status": "manual_infeasible", "reason": "An explicit manual commitment uses an ineligible quote."}

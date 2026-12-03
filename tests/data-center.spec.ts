@@ -742,6 +742,11 @@ test('Scenario Planner compares assumptions and preserves named snapshots across
   await page.getByRole('button', { name: 'Run comparison' }).click()
 
   const current = page.getByRole('region', { name: 'Baseline versus modified' })
+  await expect(current.getByRole('region', { name: 'Daily scenario stock and unmet demand chart' })).toBeVisible()
+  await page.getByText('Inspect series inputs and outcomes', { exact: true }).click()
+  await page.getByRole('button', { name: 'SCN-01', exact: true }).click()
+  await page.getByText('Baseline daily projection', { exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Baseline daily inventory' }).getByRole('row')).toHaveCount(31)
   const demandRow = current.getByRole('row', { name: /Forecast demand/ })
   await expect(demandRow.getByRole('cell', { name: '385', exact: true })).toBeVisible()
   await expect(demandRow.getByRole('cell', { name: '+77', exact: true })).toBeVisible()
