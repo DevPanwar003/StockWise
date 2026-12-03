@@ -215,6 +215,12 @@ On-time means at least one accepted unit by the promise. OTIF requires the full 
 
 Scores are normalized weighted observations. Defaults weight on-time, fulfilment and OTIF at 30/30/40. Invoice matching is optional. Each weighted metric must meet the configurable minimum evidence count. No predictive rating is inferred. The report is read-only and requires narrowing above 5,000 scoped order lines.
 
+## Advisory multi-supplier allocation
+
+Multi-supplier advice uses one exact stock item and currency, one saved each-unit quote per supplier, and explicitly supplied remaining capacity. A quote confirmation dated within 30 days and a match to the loaded quote revision are required because the saved-terms schema has no quote timestamp. New arrivals use an entered confirmation or the saved quoted lead. Historical OTIF uses the trailing 180-day issued-order cohort, requires five due lines and can be an optional eligibility gate. Invoiced unit prices net of credits are separate from quoted optimization costs.
+
+The bounded integer solver first minimizes lost demand, then quoted spend, then purchased units. Daily cumulative availability includes authoritative dated inbound. Automatic purchases cannot leave ending stock above the greater of the entered reserve allowance and the manual-only ending balance. A pack that forces excess stock can be unavailable. Manual supplier quantities, including zero, are fixed and reserve their budget before optimization. Issued orders appear once as ledger inbound. Snapshot-mode advice is unavailable when open orders could overlap snapshot inbound, and unresolved overdue orders block advice. Solver incumbents are replayed through the shared inventory timeline and are only labeled optimal when the solver certifies all three objectives and independent checks agree. Advice has no conversion receipt or write path.
+
 ## Advisory inter-store transfers
 
 Transfer analysis requires exact persistent store mappings for one product and an operator confirmation of common each units. It uses same-date observed stock from the reconciled ledger or the authoritative snapshot, complete compatible forecasts, and confirmed dated inbound. Simulated or stale stock is ineligible. Explicit store reserves, including zero, take precedence over calibrated protection reserves. Recommendations use only on-hand units for dispatch and preserve the donor reserve throughout the projected timeline.

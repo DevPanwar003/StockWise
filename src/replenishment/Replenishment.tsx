@@ -11,6 +11,7 @@ import './purchase.css'
 import { PurchaseOrders } from './PurchaseOrders'
 import { JointEvidence, JointSafetyStock, type JointOptions } from './JointSafetyStock'
 import { useReadOnly } from '../capabilities'
+import { MultiSupplierAdvice } from './MultiSupplierAdvice'
 import { TransferAdvice } from './TransferAdvice'
 import { SavedSupplierTerms } from './SavedSupplierTerms'
 import { InventoryPolicy } from '../insights/InventoryPolicy'
@@ -387,7 +388,8 @@ export default function Replenishment() {
         </ul>
       </details>
     </form>}
-    {!readOnly && dataset && <TransferAdvice key={dataset.version} version={dataset.version} plannerInputs={inputs} />}
+    {!readOnly && dataset && <MultiSupplierAdvice key={'multi-' + dataset.version} version={dataset.version} />}
+    {!readOnly && dataset && <TransferAdvice key={'transfer-' + dataset.version} version={dataset.version} plannerInputs={inputs} />}
     <PurchaseOrders version={dataset?.version}
       verified={plan?.evidence && plan.summary?.export_ready && calculatedInputs.current && !dirty && !loading &&
         (exportState === 'idle' || exportState === 'exported') && plan.rows.some(row => row.planned_units > 0)

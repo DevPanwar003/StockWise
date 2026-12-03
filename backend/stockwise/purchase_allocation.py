@@ -45,6 +45,11 @@ def verified_counts(solution, lots: list[Lot], budget: int) -> list[int] | None:
     return counts
 
 
+def solve_milp(cost, integrality, bounds, constraints):
+    return milp(cost, integrality=integrality, bounds=bounds, constraints=constraints,
+                options={"time_limit": TIME_LIMIT, "mip_rel_gap": 0.})
+
+
 def allocate(lots: list[Lot], budget: int) -> tuple[dict[int, int], str]:
     if not lots:
         return {}, "optimal"
@@ -71,17 +76,13 @@ def allocate(lots: list[Lot], budget: int) -> tuple[dict[int, int], str]:
         matrix[-1, k] = lot.cents
     upper[-1] = budget
     bounds = Bounds(0, limits)
-    options = {"time_limit": TIME_LIMIT, "mip_rel_gap": 0.}
-
-    def solve(cost, constraints):
-        return milp(cost, integrality=integrality, bounds=bounds, constraints=constraints, options=options)
 
     def outcome(counts):
         return math.fsum(lot.benefit(count) for lot, count in zip(lots, counts))
 
     try:
         constraints = LinearConstraint(matrix, lower, upper)
-        primary = solve(-objective, constraints)
+        primary = solve_milp(-objective, integrality, bounds, constraints)
         counts = verified_counts(primary.x, lots, budget) if primary.status in (0, 1) else None
         if counts is None:
             return {}, "not_solved"
@@ -93,7 +94,8 @@ def allocate(lots: list[Lot], budget: int) -> tuple[dict[int, int], str]:
                 state = "optimal"
             elif certified:
                 cost = matrix[-1]
-                secondary = solve(cost, [constraints, LinearConstraint(objective, target - OBJECTIVE_TOLERANCE, np.inf)])
+                secondary = solve_milp(cost, integrality, bounds,
+                                       [constraints, LinearConstraint(objective, target - OBJECTIVE_TOLERANCE, np.inf)])
                 # Keep the verified primary result when the cost solve times out.
                 alternate = verified_counts(secondary.x, lots, budget) if secondary.status == 0 else None
                 if (alternate is not None and outcome(alternate) >= target - OBJECTIVE_TOLERANCE

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from .db import WorkspaceDataset
 from .demand_api import get_active, load_index
 from .feature_api import feature_index
+from .replenishment_export import digest
 from .replenishment import MAX_UNIT_COST, ORDER_LIMIT, supplier_order_bounds
 from .supplier_intelligence import CurrencyCode
 from .supplier_models import DatasetStockMapping, StockItem, Supplier, SupplierItem
@@ -87,11 +88,12 @@ def supplier_data(row):
 
 
 def terms_data(row, item, supplier):
-    return dict(id=row.id, supplier_id=supplier.id, supplier_name=supplier.name, stock_code=item.code,
+    data = dict(id=row.id, supplier_id=supplier.id, supplier_name=supplier.name, stock_code=item.code,
                 supplier_sku=row.supplier_sku, unit=row.unit, currency=row.currency,
                 unit_cost=format(row.unit_cost, ".2f") if row.unit_cost is not None else None,
                 pack_size=row.pack_size, minimum_order=row.minimum_order, max_order=row.max_order,
                 lead_days=row.lead_days, archived=row.archived)
+    return {**data, "quote_revision": digest(data)}
 
 
 def supplier_router(engine, processed, read_only):
