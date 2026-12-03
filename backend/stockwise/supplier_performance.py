@@ -5,6 +5,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from statistics import fmean, median, stdev
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field, model_validator
@@ -17,6 +18,7 @@ from .purchase_orders import Input
 from .receipt_models import GoodsReceipt, GoodsReceiptLine
 from .replenishment_api import evidence_reader
 from .supplier_models import Supplier
+from .supplier_lead_time import DeliveryMilestones
 
 MAX_LINES = 5000
 Weight = Annotated[float, Field(strict=True, ge=0, le=100)]
@@ -41,6 +43,7 @@ class PerformanceInput(Input):
     start: date
     end: date
     currency: str = Field(pattern=r"^[A-Z]{3}$")
+    supplier_id: UUID | None = None
     product: str | None = Field(None, min_length=1, max_length=4096)
     store: str | None = Field(None, min_length=1, max_length=4096)
     storeless: bool = False
@@ -77,6 +80,7 @@ class Evidence:
     overdue_units: int = 0
     cancelled_units: int = 0
     lead_times: list = field(default_factory=list)
+    delivery_milestones: DeliveryMilestones = field(default_factory=DeliveryMilestones)
     posted_invoices: set = field(default_factory=set)
     credits: set = field(default_factory=set)
     examined_drafts: set = field(default_factory=set)
@@ -92,6 +96,7 @@ class Evidence:
 
 def delivery(result, order, line, issued, cancelled, receipts, end):
     result.orders.add(order.id)
+    result.delivery_milestones.record(line.quantity, issued, cancelled, receipts, end)
     received = sum(quantity for _, quantity in receipts)
     unresolved = line.quantity - received
     if cancelled is not None:
@@ -147,6 +152,7 @@ def supplier_result(supplier, record, body, current):
             "overdue_units": record.overdue_units, "cancelled_units": record.cancelled_units,
             "due_lines": record.due, "due_units": record.due_units, "fulfilled_due_units": record.fulfilled,
             "on_time_lines": record.on_time, "otif_lines": record.otif, **components,
+            "historical_lead_time": record.delivery_milestones.summarize(body.end, body.min_samples),
             "lead_samples": samples, "lead_mean_days": fmean(record.lead_times) if samples else None,
             "lead_median_days": median(record.lead_times) if samples else None,
             "lead_std_days": stdev(record.lead_times) if samples > 1 else None,
@@ -177,6 +183,8 @@ def bucket_lines(session, body, cutoff):
              .where(PurchaseOrder.dataset_version == body.version, PurchaseOrder.currency == body.currency,
                     PurchaseOrderLine.terms["unit"].as_string() == "each",
                     issued.c.at >= datetime.combine(body.start, time.min, timezone.utc), issued.c.at < cutoff))
+    if body.supplier_id is not None:
+        query = query.where(PurchaseOrder.supplier_id == str(body.supplier_id))
     if body.product is not None:
         query = query.where(PurchaseOrderLine.terms["product"].as_string() == body.product)
     if body.storeless:

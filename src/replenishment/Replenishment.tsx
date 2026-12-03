@@ -81,7 +81,7 @@ function Explanation({ row, edits, change, version, leadDays, applyTerms, applyL
         <span>{label}</span><input type="number" min={min} max={max} step={step} value={edits[field] ?? ''}
           placeholder="Not configured" onChange={event => change(field, event.target.value)} />
       </label>)}</div>
-      <SavedSupplierTerms version={version} product={row.product} store={row.store} values={edits}
+      <SavedSupplierTerms version={version} product={row.product} store={row.store} values={edits} leadDays={leadDays}
         apply={applyTerms} applyLead={applyLead} />
       <InventoryPolicy leadDays={leadDays} scope={{ version, target_product: row.product, target_store: row.store,
         supplier: { product: row.product, store: row.store, unit_cost: edits.unit_cost || undefined,

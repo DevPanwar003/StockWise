@@ -215,6 +215,12 @@ On-time means at least one accepted unit by the promise. OTIF requires the full 
 
 Scores are normalized weighted observations. Defaults weight on-time, fulfilment and OTIF at 30/30/40. Invoice matching is optional. Each weighted metric must meet the configurable minimum evidence count. No predictive rating is inferred. The report is read-only and requires narrowing above 5,000 scoped order lines.
 
+## Historical supplier lead times
+
+The supplier scorecard measures calendar days from issuance to the first positive net receipt and to the day cumulative net receipts reach the issued quantity. The cohort uses exact stored identifiers, eaches, and one currency within a dataset version. Only events posted by the UTC end-date cutoff are eligible. Corrections known by the cutoff reduce the original receipt. An unobserved milestone is right-censored if open and classified separately if cancelled. Each issued line contributes at most one observation per milestone.
+
+Means, medians, sample deviations and nearest-rank percentiles describe observed milestones only. They can understate lead time when many orders remain open. Evidence freshness is the age of the newest observed milestone at the cutoff. Below the requested minimum or with invalid evidence, statistics are unavailable. Replenishment shows the last 90 days as advice and keeps quoted and planner-entered lead times separate.
+
 ## Reconciled inventory ledger
 
 Revision `0011_inventory_ledger` preserves snapshot authority until an operator enables a ledger for an exact mapped stock item. Stage a whole-unit opening count from the active observed closing snapshot on the UTC day before cutoff. Certify the external sales, returns and adjustments through a chosen UTC day and independently count matching physical stock. Certification is an operator attestation. Imported sales history remains forecasting evidence and is never automatically posted to stock.

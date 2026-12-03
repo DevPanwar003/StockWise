@@ -1,12 +1,59 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useReadOnly } from '../capabilities'
 import { supplierRequest, type SupplierTerm } from '../insights/supplierApi'
+import { HistoricalLeadTimeEvidence, leadDate, type HistoricalLeadTime } from '../insights/HistoricalLeadTime'
 import type { Inputs } from './api'
+
+function SupplierLeadHistory({ version, product, store, term, leadDays }: {
+  version: number; product: string; store: string | null; term: SupplierTerm; leadDays: number
+}) {
+  const [minimum, setMinimum] = useState('5')
+  const [data, setData] = useState<HistoricalLeadTime | null>(null)
+  const [status, setStatus] = useState('')
+  const [busy, setBusy] = useState(false)
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
+
+  async function review() {
+    const controller = new AbortController()
+    pending.current?.abort()
+    pending.current = controller
+    setBusy(true); setData(null); setStatus('')
+    try {
+      const response = await fetch('/api/supplier-performance', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+        body: JSON.stringify({ version, product, store, storeless: store === null, supplier_id: term.supplier_id,
+          currency: term.currency, min_samples: Number(minimum), start: leadDate(-89), end: leadDate(0) }),
+      })
+      const report = await response.json()
+      if (!response.ok) throw Error('Supplier lead-time history could not be loaded.')
+      if (controller.signal.aborted) return
+      if (report.rows.length) setData(report.rows[0].historical_lead_time)
+      else setStatus(report.limited ? 'The exact scope exceeds the history limit.' : 'No issued orders match this supplier, item, store and currency.')
+    } catch (cause) {
+      if (!controller.signal.aborted) setStatus(cause instanceof Error ? cause.message : 'Supplier lead-time history could not be loaded.')
+    } finally {
+      if (!controller.signal.aborted) setBusy(false)
+    }
+  }
+
+  return <details className="da-table-details">
+    <summary>Historical lead time</summary>
+    <p>Calculated plan lead time: {leadDays} days. The history below is advisory and does not change your plan.</p>
+    <label>Minimum lead-time samples<input type="number" min={1} max={100} step={1} value={minimum}
+      onChange={event => { pending.current?.abort(); setBusy(false); setData(null); setStatus(''); setMinimum(event.target.value) }} /></label>
+    <button type="button" className="da-text-button" disabled={busy || !/^([1-9][0-9]?|100)$/.test(minimum)}
+      onClick={() => void review()}>Review historical lead time</button>
+    {busy && <p role="status">Loading supplier lead-time history…</p>}
+    {status && <p role="status">{status}</p>}
+    {data && <HistoricalLeadTimeEvidence data={data} />}
+  </details>
+}
 
 type Lookup = { rows: SupplierTerm[]; stock_code: string | null; limited: boolean }
 
-export function SavedSupplierTerms({ version, product, store, values, apply, applyLead }: {
-  version: number; product: string; store: string | null; values: Inputs
+export function SavedSupplierTerms({ version, product, store, values, leadDays, apply, applyLead }: {
+  version: number; product: string; store: string | null; values: Inputs; leadDays: number
   apply: (values: Inputs) => void; applyLead: (days: number) => void
 }) {
   const readOnly = useReadOnly()
@@ -49,6 +96,7 @@ export function SavedSupplierTerms({ version, product, store, values, apply, app
           {' '}Minimum {term.minimum_order ?? 'unconfigured'} · Maximum {term.max_order ?? 'unconfigured'} ·
           {' '}Quoted lead {term.lead_days ?? 'unavailable'} days.</p>
         {term.unit !== 'each' ? <p>Replenishment copies only terms quoted per each. Verify a unit conversion before entering other terms manually.</p> : <>
+          <SupplierLeadHistory key={JSON.stringify([term.id, version, product, store])} version={version} product={product} store={store} term={term} leadDays={leadDays} />
           {term.unit_cost !== null && <label><input type="checkbox" checked={currencyConfirmed}
             onChange={event => setCurrencyConfirmed(event.target.checked)} /> The plan uses {term.currency}</label>}
           <button type="button" className="button" onClick={() => {

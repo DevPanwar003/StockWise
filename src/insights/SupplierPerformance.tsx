@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { HistoricalLeadTimeEvidence, leadDate, type HistoricalLeadTime } from './HistoricalLeadTime'
 import { percent, units } from '../demand-analytics/api'
 
 const defaults = { on_time_rate: '30', fulfilment_rate: '30', otif_rate: '40', invoice_match_rate: '0' }
 const labels = { on_time_rate: 'On-time weight', fulfilment_rate: 'Fulfilment weight',
   otif_rate: 'OTIF weight', invoice_match_rate: 'Invoice matching weight' }
 const weights = Object.keys(defaults) as (keyof typeof defaults)[]
-const dateAt = (days: number) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10)
+const dateAt = leadDate
 const formatted = (value: number | null, style = units) => value === null ? 'Unavailable' : style(value)
 type Supplier = {
   supplier_id: string; code: string; name: string; archived: boolean; score: number | null
@@ -13,7 +14,7 @@ type Supplier = {
   outstanding_units: number; overdue_units: number; cancelled_units: number
   due_lines: number; due_units: number; fulfilled_due_units: number; on_time_lines: number; otif_lines: number
   on_time_rate: number | null; fulfilment_rate: number | null; otif_rate: number | null
-  lead_samples: number; lead_mean_days: number | null; lead_median_days: number | null; lead_std_days: number | null
+  historical_lead_time: HistoricalLeadTime
   posted_invoices: number; credit_notes: number; credited_units: number; net_invoiced_units: number
   invoice_samples: number | null; draft_invoice_discrepancies: number | null; invoice_match_rate: number | null
   agreed_value: string | null; invoiced_value: string | null; price_variance: string | null
@@ -92,7 +93,7 @@ export function SupplierPerformance({ version }: { version?: number }) {
       </form>
       <p className="da-panel-note">On-time requires accepted units by the promised date. OTIF requires the full line quantity by that date.
         Fulfilment counts net received units by period end. Lines cancelled by their promised day are excluded from service rates.
-        Lead-time variability is sample standard deviation across accepted receipt lines. Scores are weighted summaries of observed rates.</p>
+        Lead-time percentiles use the empirical nearest rank. Scores are weighted summaries of observed rates.</p>
       {busy && <p className="da-panel-note" role="status">Calculating supplier evidence…</p>}
       {error && <p className="da-panel-note" role="alert">{error}</p>}
       {report?.limited && <p className="da-panel-note">Narrow the exact scope or period. More than {report.max_lines} lines match this report.</p>}
@@ -114,8 +115,7 @@ export function SupplierPerformance({ version }: { version?: number }) {
           <p className="da-panel-note">{row.on_time_lines} on-time and {row.otif_lines} OTIF of {row.due_lines} due lines.
             {' '}{row.fulfilled_due_units}/{row.due_units} due units fulfilled.
             {' '}{row.outstanding_units} outstanding, {row.overdue_units} overdue and {row.cancelled_units} cancelled units across {row.cancelled_orders} cancelled orders.</p>
-          <p className="da-panel-note">Actual lead days · Mean {formatted(row.lead_mean_days)} · Median {formatted(row.lead_median_days)}
-            {' '}· Sample SD {formatted(row.lead_std_days)} · {row.lead_samples} accepted receipt lines.</p>
+          <HistoricalLeadTimeEvidence data={row.historical_lead_time} />
           <p className="da-panel-note">{row.posted_invoices} posted invoices · {row.credit_notes} credits · {row.net_invoiced_units} net invoiced units ·
             {' '}Draft discrepancies {row.draft_invoice_discrepancies ?? 'unavailable for historical dates'} · Matching {formatted(row.invoice_match_rate, percent)}.</p>
           <p className="da-panel-note">Agreed {row.agreed_value ?? 'unavailable'} · Invoiced {row.invoiced_value ?? 'unavailable'} ·
