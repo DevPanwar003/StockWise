@@ -39,7 +39,7 @@ def supplier_order_bounds(pack, minimum, maximum):
     return lower, upper
 
 
-def product_policy(stock, forecast, errors, lead, review, service, settings, cost, *, calibration=None):
+def product_policy(stock, forecast, errors, lead, review, service, settings, cost, *, calibration=None, inbound_schedule=None):
     if (type(lead) is not int or type(review) is not int or not 1 <= lead <= 30 or not 1 <= review <= 30
             or not valid_units(service) or not .5 <= service <= .999):
         raise ValueError("Invalid replenishment planning window or service target.")
@@ -92,10 +92,11 @@ def product_policy(stock, forecast, errors, lead, review, service, settings, cos
         cost = {**cost, "cents": None, "source": "unavailable", "date": None}
     inbound_day = settings.get("inbound_day")
     inbound_units = settings.get("inbound_units") or 0
-    eligible_inbound = inbound_units if inbound_day is not None and inbound_day <= lead else 0
-    review_inbound = inbound_units if inbound_day is not None and lead < inbound_day <= protection else 0
+    receipts = inbound_schedule if inbound_schedule is not None else ({inbound_day: inbound_units} if inbound_day is not None else {})
+    eligible_inbound = sum(units for day, units in receipts.items() if day <= lead)
+    review_inbound = sum(units for day, units in receipts.items() if lead < day <= protection)
     window = forecast[:protection]
-    baseline = simulate_inventory(amount, window, inbound_day=inbound_day, inbound_units=inbound_units)
+    baseline = simulate_inventory(amount, window, receipts=receipts)
     if stock.get("invalid_inbound"):
         baseline = []
     unsafe_balance = (amount is not None and not stock.get("invalid_inbound") and
@@ -116,11 +117,11 @@ def product_policy(stock, forecast, errors, lead, review, service, settings, cos
     need = None
     if receipt_target is not None and before is not None and len(baseline) == protection and not unsafe_target:
         peak = max(
-            math.fsum(window[lead:day]) - (review_inbound if review_inbound and inbound_day <= day else 0) - before
+            math.fsum(window[lead:day]) - sum(qty for arrival, qty in receipts.items() if lead < arrival <= day) - before
             for day in range(lead + 1, protection + 1)
         )
         need = max(0., peak, receipt_target - review_inbound - before)
-    projection = (amount, window, lead, inbound_day, inbound_units, buffer) if len(baseline) == protection else None
+    projection = (amount, window, lead, receipts, buffer) if len(baseline) == protection else None
     suggestion = None
     feasibility = "needs_input"
     if amount is None:
@@ -198,8 +199,8 @@ def product_policy(stock, forecast, errors, lead, review, service, settings, cos
 def project_order(projection, quantity):
     if projection is None or quantity is None:
         return None
-    amount, forecast, lead, inbound_day, inbound_units, buffer = projection
-    days = simulate_inventory(amount, forecast, inbound_day=inbound_day, inbound_units=inbound_units,
+    amount, forecast, lead, receipts, buffer = projection
+    days = simulate_inventory(amount, forecast, receipts=receipts,
                               order_day=lead + 1, order=quantity)
     if len(days) != len(forecast):
         return None

@@ -9,6 +9,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .db import timestamp, utc_now
+from .ledger import validate_movements
 from .invoice_balances import corrected_by_receipt, invoiced_by_receipt_line
 from .purchase_models import PurchasingEvent
 from .purchase_orders import Change, Input, order_lines, order_row, received_by_line, write_order
@@ -116,12 +117,13 @@ def stage_lines(session, receipt, lines):
 
 
 def post_movements(session, order, receipt, lines, by_id, sign):
+    validate_movements(session, receipt.actual_date, {by_id[line.order_line_id].stock_item_id: sign * line.quantity for line in lines})
     receipt.status = "posted"
     receipt.posted_at = utc_now()
     order.revision += 1
     session.add_all(InventoryMovement(id=str(uuid4()), receipt_line_id=line.id,
         stock_item_id=by_id[line.order_line_id].stock_item_id, quantity_delta=sign * line.quantity,
-        effective_date=receipt.actual_date) for line in lines)
+        effective_date=receipt.actual_date, kind="receipt" if sign == 1 else "receipt_correction") for line in lines)
 
 
 def receipts_router(engine, read_only):

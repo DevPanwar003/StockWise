@@ -18,6 +18,7 @@ from .advanced_forecasting import ADVANCED_MODELS
 from .forecasting import BASELINE_FEATURES, day_string
 from .inventory_risk import Inventory, MAX_FORECAST_AGE, inventory_index, stock_at
 from .inventory_timeline import valid_units
+from .ledger import ledger_stocks
 from .model_api import load_artifact
 from .db import DatasetVersion, InventorySnapshot, ModelRun, PlanningForecast
 from .inventory_snapshots import active_snapshot, snapshot_summary
@@ -38,16 +39,22 @@ class SupplyContext:
     snapshot: InventorySnapshot | None = None
     snapshot_rows: dict | None = None
     path: Path | None = None
+    ledger_rows: dict | None = None
+
+    def assessment_day(self, key):
+        return (self.ledger_rows or {}).get(key, {}).get("assessment_day", self.as_of)
 
     def keys(self, scope: str) -> list[Key]:
         query = scope.strip().casefold()
         return sorted(
-            (key for key in self.index.series.keys() | self.inventory.snapshots.keys()
+            (key for key in self.index.series.keys() | self.inventory.snapshots.keys() | (self.ledger_rows or {}).keys()
              if query in key[0].casefold() or (key[1] is not None and query in key[1].casefold())),
             key=lambda key: (key[0].casefold(), (key[1] or "").casefold(), key[0], key[1] or ""),
         )
 
     def stock(self, key: Key, estimate: bool):
+        if key in (self.ledger_rows or {}):
+            return self.ledger_rows[key]
         row = self.snapshot_rows.get(key) if self.snapshot_rows is not None else None
         dates = self.inventory.snapshots.get(key, {})
         source = "embedded"
@@ -76,6 +83,7 @@ class SupplyContext:
         _, candidates = detect_mapping(self.dataset.preview["columns"])
         return {"id": self.dataset.id, "version": self.dataset.version, "filename": self.dataset.filename,
                 "as_of": day_string(self.as_of), "inventory_mapped": self.mapped,
+                "inventory_ledger_series": len(self.ledger_rows or {}),
                 "inventory_column": self.dataset.mapping.get("inventory"),
                 "inventory_candidates": candidates,
                 "inventory_series_with_snapshots": len(self.snapshot_rows if self.snapshot_rows is not None else self.inventory.snapshots),
@@ -89,14 +97,21 @@ def supply_context(dataset, processed: Path, *, inventory_engine=None, reader: S
     inventory = inventory_index(path)
     snapshot = (active_snapshot(inventory_engine, dataset.version, reader=reader)
                 if inventory_engine is not None else None)
-    if snapshot:
-        rows = {(row["product"], row["store"]): row for row in snapshot.payload["rows"]}
-        return SupplyContext(dataset, indexed, inventory, True,
-                             max(indexed.latest.toordinal(), date.fromisoformat(snapshot.snapshot_date).toordinal()),
-                             snapshot, rows, path)
-    return SupplyContext(dataset, indexed, inventory, "inventory" in (dataset.mapping or {}),
-                         max(indexed.latest.toordinal(), inventory.latest or 0), path=path)
-
+    legacy_day = max(indexed.latest.toordinal(), date.fromisoformat(snapshot.snapshot_date).toordinal()
+                     if snapshot else inventory.latest or 0)
+    ledger = {}
+    if reader is not None:
+        ledger = ledger_stocks(reader, dataset.version, legacy_day)
+    elif inventory_engine is not None:
+        with Session(inventory_engine) as session:
+            if inventory_engine.dialect.name == "postgresql":
+                session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+            elif inventory_engine.dialect.name == "sqlite":
+                session.connection().exec_driver_sql("BEGIN")
+            ledger = ledger_stocks(session, dataset.version, legacy_day)
+    rows = {(row["product"], row["store"]): row for row in snapshot.payload["rows"]} if snapshot else None
+    return SupplyContext(dataset, indexed, inventory, bool(snapshot) or "inventory" in (dataset.mapping or {}),
+                         legacy_day, snapshot, rows, path, ledger)
 
 def models_for(session: Session, version: int, keys, *, prefer_planning: bool = False):
     remaining = set(keys)
@@ -207,7 +222,8 @@ def forecast_evidence(ctx: SupplyContext, key: Key, selection, artifacts: Path, 
         return [], [], None, "The saved forecast origin is invalid. Generate and save a new planning forecast."
     if saved and not isinstance(saved.values, list):
         return [], [], None, "The saved forecast values are invalid. Generate and save a new planning forecast."
-    gap = ctx.as_of - origin
+    as_of = ctx.assessment_day(key)
+    gap = as_of - origin
     evidence = {"name": model["name"], "version": model["artifact_version"], "origin": day_string(origin),
                 "run_id": run.id, "holdout": model["test"],
                 "source": "forecast_studio" if saved else "model_lab", "status": "ready",
@@ -217,7 +233,7 @@ def forecast_evidence(ctx: SupplyContext, key: Key, selection, artifacts: Path, 
             f"The forecast origin must match the latest series observation and be within {MAX_FORECAST_AGE} days "
             "of assessment. Review dataset coverage and save an updated forecast in Forecast Studio."
         )
-    if ctx.as_of + horizon > date.max.toordinal():
+    if as_of + horizon > date.max.toordinal():
         return [], [], {**evidence, "status": "unavailable"}, "The forecast horizon exceeds the supported calendar."
     try:
         payload = load_artifact(artifacts / run.id, run, model["model"], model["artifact_version"], ctx.dataset.sha256)

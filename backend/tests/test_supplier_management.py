@@ -26,6 +26,8 @@ API = "/api/suppliers"
      {"goods_receipts", "goods_receipt_lines", "inventory_movements"}),
     ("0009_goods_receipts", "0010_purchase_invoices",
      {"purchase_invoices", "purchase_invoice_lines", "invoice_receipt_allocations"}),
+    ("0010_purchase_invoices", "0011_inventory_ledger",
+     {"inventory_ledger_accounts", "inventory_reconciliations"}),
 ])
 def test_additive_upgrade_preserves_legacy_tables_and_data(before, after, added):
     with TemporaryDirectory(prefix=PREFIX) as temp:

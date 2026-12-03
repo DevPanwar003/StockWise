@@ -13,7 +13,7 @@ type Provenance = 'observed' | 'estimated' | 'unavailable'
 type Sort = 'product' | 'store' | 'stock' | 'forecast' | 'supply' | 'risk' | 'date' | 'health'
 interface Row {
   product: string; store: string | null; category: string | null
-  stock: { units: number | null; provenance: Provenance; source_date: string | null; source_units: number | null; source_age_days: number | null; reason: string; source_kind?: string }
+  stock: { units: number | null; provenance: Provenance; source_date: string | null; source_units: number | null; source_age_days: number | null; reason: string; source_kind?: string; assessment_date?: string }
   forecast_demand: number | null; average_daily_demand: number | null; forecast_days: number
   days_of_supply: number | null; lead_time_demand: number | null; safety_stock: number | null
   reorder_point: number | null; overstock_threshold: number | null; stockout_date: string | null
@@ -60,7 +60,7 @@ function exportRows(rows: Row[], report: Report) {
     'forecast_horizon_days', 'forecast_demand', 'average_daily_demand', 'days_supply', 'lead_days', 'service_level', 'lead_time_demand',
     'safety_stock', 'reorder_point', 'stockout_date', 'overstock_threshold', 'risk', 'health_score', 'action', 'model_version', 'forecast_origin', 'inventory_source', 'current_out_of_stock', 'first_depletion_date', 'first_unmet_date', 'temporary_shortage']
   const records = rows.map(row => [
-    report.dataset!.as_of, row.product, row.store, row.stock.units, row.stock.provenance, row.stock.source_date,
+    row.stock.assessment_date ?? report.dataset!.as_of, row.product, row.store, row.stock.units, row.stock.provenance, row.stock.source_date,
     report.assumptions.horizon, row.forecast_demand, row.average_daily_demand, row.days_of_supply, report.assumptions.lead_days,
     report.assumptions.service_level, row.lead_time_demand, row.safety_stock, row.reorder_point, row.stockout_date,
     row.overstock_threshold, row.risk_label, row.health, row.action, row.forecast_model?.version ?? null, row.forecast_model?.origin ?? null,
@@ -75,7 +75,7 @@ function exportRows(rows: Row[], report: Report) {
 function Details({ row, horizon }: { row: Row; horizon: number }) {
   return <div className="ir-details">
     <div><h3>Stock evidence</h3><p>{row.stock.reason}</p>
-      {row.stock.source_date && <p>Snapshot {row.stock.source_date} · {row.stock.source_age_days} days old · {fmt(row.stock.source_units)} units</p>}
+      {row.stock.source_date && <p>{row.stock.source_kind === 'ledger' ? 'Reconciled through' : 'Snapshot'} {row.stock.source_date} · {row.stock.source_age_days} days old · {fmt(row.stock.source_units)} units</p>}
       {row.stock.source_kind && row.stock.source_kind !== 'embedded' && <p>{inventorySourceLabel(row.stock.source_kind)}</p>}
       <p>Currently out of stock · {row.current_out_of_stock === null ? 'Unknown' : row.current_out_of_stock ? 'Yes' : 'No'}</p>
       <p>First depletion · {row.first_depletion_date ?? (row.stockout_window_complete ? 'None in window' : 'Unknown')}</p>

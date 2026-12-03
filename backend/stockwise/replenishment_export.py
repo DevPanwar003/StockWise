@@ -69,7 +69,7 @@ def purchase_csv(plan, receipt):
         "protection_buffer_method", "protection_buffer_horizon", "protection_buffer_evidence",
         "protection_buffer_usable_blocks", "automatic_units", "manual_units", "budget_shortfall_units",
         "solver_status", "budget_basis", "quoted_cost_cents", "proxy_cost_cents", "budget_remaining_cents",
-        "scope_mode", "scope_product", "scope_store", "scope_query",
+        "scope_mode", "scope_product", "scope_store", "scope_query", "ledger_stock_item_id", "ledger_revision", "ledger_cutoff",
     )
     dataset, assumptions = plan["dataset"], plan["assumptions"]
     selection = assumptions.get("selection") or {}
@@ -77,7 +77,7 @@ def purchase_csv(plan, receipt):
     snapshot = dataset.get("inventory_snapshot") or {}
     lines = [",".join(columns)]
     labels = {"uploaded": "Uploaded inventory", "manual": "Manually entered inventory",
-              "simulated": "DEMO/SIMULATED inventory"}
+              "simulated": "DEMO/SIMULATED inventory", "ledger": "Reconciled inventory ledger"}
     for row in plan["rows"]:
         if row["planned_units"] <= 0:
             continue
@@ -85,8 +85,9 @@ def purchase_csv(plan, receipt):
         projection = row["planned_projection"] or {}
         cost, planned_cost = row["cost"]["cents"], row["planned_cost_cents"]
         lead, protection = row["lead_calibration"] or {}, row["protection_calibration"] or {}
+        ledger = stock.get("source_kind") == "ledger"
         cells = (
-            dataset["as_of"], row["product"], row["store"], stock["units"], stock["provenance"],
+            stock.get("assessment_date", dataset["as_of"]), row["product"], row["store"], stock["units"], stock["provenance"],
             assumptions["lead_days"], assumptions["review_days"], assumptions["service_level"],
             row["lead_time_demand"], row["review_demand"], row["safety_stock"], row["reorder_point"],
             row["target_inventory"], row["eligible_inbound"], row["needed_units"], row["prearrival_shortfall"],
@@ -97,7 +98,8 @@ def purchase_csv(plan, receipt):
             row["review_inbound"], row["inbound_note"], row["current_out_of_stock"], row["first_depletion_day"],
             row["first_unmet_day"], row["temporary_shortage"], projection.get("review_unmet_units"),
             projection.get("ending_stock"), projection.get("safety_stock_deficit"), receipt["calculated_at"],
-            dataset["version"], snapshot.get("id"), snapshot.get("snapshot_date"), model.get("name"), model.get("run_id"),
+            dataset["version"], stock.get("source_snapshot_id") if ledger else snapshot.get("id"),
+            None if ledger else snapshot.get("snapshot_date"), model.get("name"), model.get("run_id"),
             receipt["id"], receipt["policy"],
             lead.get("method"), lead.get("horizon"), lead.get("evidence_digest"), lead.get("usable_blocks"),
             protection.get("method"), protection.get("horizon"), protection.get("evidence_digest"),
@@ -105,6 +107,7 @@ def purchase_csv(plan, receipt):
             summary["optimization"], summary["budget_basis"], summary["quoted_cost_cents"], summary["proxy_cost_cents"],
             summary["budget_remaining_cents"], selection.get("kind", "search"), selection.get("product"),
             selection.get("store"), assumptions["scope"] or None,
+            stock.get("ledger_stock_item_id"), stock.get("ledger_revision"), stock.get("ledger_cutoff"),
         )
         lines.append(",".join(map(csv_cell, cells)))
     return "\r\n".join(lines) + "\r\n"

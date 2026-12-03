@@ -31,8 +31,9 @@ type ExportState = 'idle' | 'checking' | 'stale' | 'unverifiable' | 'failed' | '
 function Explanation({ row, edits, change, version, leadDays, applyTerms, applyLead }: { row: Row; edits: Inputs; version: number; leadDays: number; applyTerms: (values: Inputs) => void; applyLead: (days: number) => void; change: (field: keyof Inputs, value: string) => void }) {
   return <div className="rp-detail">
     <div><h3>Recommendation evidence</h3><p>{row.reason}</p>
-      <p>{row.stock.reason} {row.stock.source_date && `Snapshot ${row.stock.source_date} · ${row.stock.source_age_days} days old.`}</p>
+      <p>{row.stock.reason} {row.stock.source_date && `${row.stock.source_kind === 'ledger' ? 'Reconciled through' : 'Snapshot'} ${row.stock.source_date} · ${row.stock.source_age_days} days old.`}</p>
       {row.stock.source_kind && row.stock.source_kind !== 'embedded' && <p>{inventorySourceLabel(row.stock.source_kind)}</p>}
+      {row.stock.ledger_receipts?.map(receipt => <p key={receipt.line_id}>Outstanding purchase order: {quantity(receipt.units)} units promised {receipt.date}</p>)}
       {!!row.stock.inbound_units && <p>Snapshot inbound · {quantity(row.stock.inbound_units)} · {row.stock.arrival_date ?? 'arrival unknown'}.
         </p>}
       {row.inbound_note && <p>{row.inbound_note}</p>}

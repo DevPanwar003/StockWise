@@ -11,7 +11,7 @@ from scipy import stats
 
 from .features import Series, Key
 from .forecasting import day_string
-from .inventory_timeline import simulate_inventory, snapshot_receipt, stock_events, valid_units
+from .inventory_timeline import simulate_inventory, receipt_schedule, stock_events, valid_units
 
 HORIZON = 30
 ESTIMATION_MAX_AGE = 7
@@ -146,9 +146,8 @@ def evaluate(stock: dict, forecasts: list[float | None], errors: list[dict], as_
     )
     mean = total / horizon if total is not None else None
     amount = stock["units"] if valid_units(stock["units"]) else None
-    inbound_day, inbound_note = snapshot_receipt(stock, as_of, max(horizon, lead))
-    timeline = simulate_inventory(amount, forecasts, inbound_day=inbound_day,
-                                  inbound_units=stock.get("inbound_units") or 0)
+    receipts, inbound_note = receipt_schedule(stock, as_of, max(horizon, lead))
+    timeline = simulate_inventory(amount, forecasts, receipts=receipts)
     first_depletion, first_unmet, temporary = stock_events(timeline)
     complete = len(timeline) == max(horizon, lead)
     supply = amount / mean if amount is not None and mean and math.isfinite(amount / mean) else None

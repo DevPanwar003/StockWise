@@ -6,7 +6,7 @@ const metrics = [
   ['quoted_cogs', 'Estimated cost of goods sold', 'Recorded units × entered purchase quote'],
   ['current_inventory_value', 'Current inventory valuation', 'Observed on-hand units × entered purchase quote'],
   ['working_capital', 'Working capital in stock', 'Same on-hand valuation estimate'],
-  ['average_inventory_value', 'Average daily inventory value', 'Embedded daily stock × entered purchase quote'],
+  ['average_inventory_value', 'Average daily inventory value', 'Observed daily stock × entered purchase quote'],
   ['turnover', 'Period inventory turnover', 'Estimated cost of goods sold ÷ average daily inventory value'],
   ['annual_holding_cost', 'Estimated annual holding cost', 'Current stock value × assumed annual carrying rate'],
   ['estimated_stockout_cost', 'Estimated stockout cost', 'Forecast unmet units × assumed penalty'],
@@ -18,6 +18,9 @@ type Report = Record<typeof metrics[number][0], number | null> & {
   start: string; end: string; currency: string; currency_matched: boolean; forecast_days: number
   observed_sales_days: number; period_days: number; inventory_days: number; forecast_unmet_units: number | null
   warnings: string[]; forecast_note: string
+  valuation_source: 'entered_quote' | 'net_historical_invoice_average' | null
+  valuation_period: { start: string; end: string } | null
+  acquisition: { start: string; end: string; net_units: number; credited_units: number; documents: number; net_purchase_cost: string; net_tax: string; net_discount: string } | null
 }
 type Scope = {
   version: number; product: string; store: string | null; category?: string; lookback: number
@@ -66,8 +69,8 @@ export function FinancialReview({ scope }: { scope: Scope }) {
 
   return <details className="da-table-details">
     <summary>Financial intelligence</summary>
-    <p className="da-panel-note">Recorded revenue reflects sales records. Actual inventory costs, margins, holding and stockout expenses require accounting records the workspace does not store.
-      {' '}{scope.quote ? 'Using the quote entered in ABC–XYZ.' : 'Enter a purchase unit cost in ABC–XYZ for quote-based estimates.'}</p>
+    <p className="da-panel-note">Recorded revenue reflects sales records. Posted invoice amounts are purchasing records. Stock valuation, margins, holding costs and stockout costs are estimates.
+      {' '}{scope.quote ? 'Using the quote entered in ABC–XYZ.' : 'Using matching historical invoice costs when available.'}</p>
     <form className="ins-class-controls" onSubmit={calculate}>
       <label>Estimate currency<input required maxLength={3} pattern="[A-Za-z]{3}" placeholder="USD" value={currency}
         onChange={event => { reset(); setMatched(false); setCurrency(event.target.value.toUpperCase()) }} /></label>
@@ -85,7 +88,9 @@ export function FinancialReview({ scope }: { scope: Scope }) {
     {error && <p className="da-panel-note" role="alert">{error}</p>}
     {report && <>
       <p className="da-panel-note">{report.start} to {report.end} · {report.observed_sales_days}/{report.period_days} observed sales days ·
-        {' '}{report.inventory_days}/{report.period_days} consistent embedded stock counts.</p>
+        {' '}{report.inventory_days}/{report.period_days} consistent stock counts.</p>
+      <p className="da-panel-note">{report.acquisition ? <>{report.acquisition.start} to {report.acquisition.end} · Posted purchase cost net of credits: {report.acquisition.net_purchase_cost} {report.currency} before tax, across {report.acquisition.documents} documents and {report.acquisition.net_units} net units. Credited units: {report.acquisition.credited_units}. Net tax: {report.acquisition.net_tax}. Net discount: {report.acquisition.net_discount}.</> : 'No recent posted acquisition costs for this scope and currency.'}</p>
+      {report.valuation_period && <p className="da-panel-note">Valuation estimate uses net invoice costs posted from {report.valuation_period.start} to {report.valuation_period.end}.</p>}
       <div className="table-scroll da-table ins-table" tabIndex={0} role="region" aria-label="Financial metrics">
         <table><thead><tr><th scope="col">Metric</th><th scope="col">Value</th><th scope="col">Evidence</th></tr></thead>
           <tbody>{metrics.map(([key, label, source]) => {
@@ -93,7 +98,7 @@ export function FinancialReview({ scope }: { scope: Scope }) {
             const formatted = value === null ? 'Unavailable' : key === 'gross_margin_rate' ? percent(value) :
               key === 'turnover' || key === 'gmroi' ? units(value) + '×' :
                 amount(value) + (key === 'recorded_revenue' && !report.currency_matched ? ' · dataset currency unverified' : ' ' + report.currency)
-            return <tr key={key}><th scope="row">{label}</th><td>{formatted}</td><td>{source}</td></tr>
+            return <tr key={key}><th scope="row">{label}</th><td>{formatted}</td><td>{source.replace('entered purchase quote', report.valuation_source === 'net_historical_invoice_average' ? 'historical net invoice average' : 'entered purchase quote').replace('quote-based cost of goods sold', 'estimated cost of goods sold')}</td></tr>
           })}</tbody></table>
       </div>
       <p className="da-panel-note">{report.forecast_unmet_units === null ? 'Unmet demand unavailable' :

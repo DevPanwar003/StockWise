@@ -27,6 +27,7 @@ from .forecast_studio_api import forecast_router
 from .inventory_risk_api import assess_router
 from .inventory_snapshot_api import inventory_snapshot_router
 from .goods_receipts import receipts_router
+from .ledger_api import ledger_router
 from .purchase_invoices import invoices_router
 from .purchase_orders import purchase_router
 from .replenishment_api import replenishment_router
@@ -279,6 +280,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(purchase_router(engine, settings.read_only))
     api.include_router(receipts_router(engine, settings.read_only))
     api.include_router(invoices_router(engine, settings.read_only))
+    api.include_router(ledger_router(engine, settings.read_only))
     api.include_router(supplier_router(engine, processed, settings.read_only))
     api.include_router(supplier_performance_router(engine, settings.read_only))
     api.include_router(scenario_router(engine, processed, settings.storage / "models", settings.read_only))

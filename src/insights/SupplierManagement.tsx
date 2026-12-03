@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { LedgerReconciliation } from './LedgerReconciliation'
 import { SupplierPerformance } from './SupplierPerformance'
 import { supplierRequest, type Page, type Supplier, type SupplierTerm } from './supplierApi'
 
@@ -104,6 +105,7 @@ export function SupplierManagement({ version }: { version?: number }) {
     <summary>Supplier Management</summary>
     {open && <div className="ins-results">
       <SupplierPerformance key={version} version={version} />
+      {version && <LedgerReconciliation key={`ledger-${version}`} version={version} />}
       <p className="da-panel-note">Manage quotes and exact dataset mappings. Archiving hides terms from new selections while preserving records.</p>
       {error && <p className="da-panel-note" role="alert">{error}</p>}
       {notice && <p className="da-panel-note" role="status">{notice}</p>}

@@ -1,7 +1,7 @@
-"""Receipt documents and non-authoritative inventory movement journal."""
+"""Receipt documents and append-only inventory movement journal."""
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base, utc_now
@@ -38,11 +38,22 @@ class GoodsReceiptLine(Base):
 
 class InventoryMovement(Base):
     __tablename__ = "inventory_movements"
-    __table_args__ = (Index("ix_movements_stock_date", "stock_item_id", "effective_date"),)
+    __table_args__ = (
+        Index("ix_movements_stock_date", "stock_item_id", "effective_date"),
+        UniqueConstraint("stock_item_id", "source_reference", name="uq_movement_source"),
+        UniqueConstraint("reverses_id", name="uq_movement_reversal"),
+        CheckConstraint("(receipt_line_id IS NOT NULL AND source_reference IS NULL) OR "
+                        "(receipt_line_id IS NULL AND source_reference IS NOT NULL AND request_hash IS NOT NULL)",
+                        name="ck_movement_source"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    receipt_line_id: Mapped[str] = mapped_column(ForeignKey("goods_receipt_lines.id"), unique=True)
+    receipt_line_id: Mapped[str | None] = mapped_column(ForeignKey("goods_receipt_lines.id"), unique=True)
     stock_item_id: Mapped[str] = mapped_column(ForeignKey("stock_items.id"))
     quantity_delta: Mapped[int]
     effective_date: Mapped[date] = mapped_column(Date)
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    kind: Mapped[str] = mapped_column(String(20), default="receipt")
+    source_reference: Mapped[str | None] = mapped_column(String(240))
+    request_hash: Mapped[str | None] = mapped_column(String(64))
+    reverses_id: Mapped[str | None] = mapped_column(ForeignKey("inventory_movements.id", name="fk_movement_reversal"))

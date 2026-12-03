@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal
 from math import fsum
 
-from .inventory_timeline import simulate_inventory, snapshot_receipt, stock_events, valid_units
+from .inventory_timeline import receipt_schedule, simulate_inventory, snapshot_receipt, stock_events, valid_units
 from .replenishment import ORDER_LIMIT
 
 
@@ -43,16 +43,23 @@ def financial_metrics(sales, stock, history, invalid_days, start, end, quote, ca
     turnover = cogs / average_value if cogs is not None and average_value and not missing_sales else None
     gmroi = margin / average_value if margin is not None and average_value and not missing_sales else None
 
-    inbound_day, inbound_note = snapshot_receipt(stock, end, date.max.toordinal() - end)
-    inbound = stock.get("inbound_units")
-    if inbound is not None and not valid_units(inbound, ORDER_LIMIT):
-        inbound_note = "The inbound quantity is outside the supported range."
-    timeline = (simulate_inventory(current, forecast[:horizon], inbound_day=inbound_day, inbound_units=inbound or 0)
+    if stock.get("source_kind") == "ledger":
+        receipts, ledger_inbound_note = receipt_schedule(stock, end, horizon)
+        inbound_note = None
+    else:
+        inbound_day, inbound_note = snapshot_receipt(stock, end, date.max.toordinal() - end)
+        inbound = stock.get("inbound_units")
+        if inbound is not None and not valid_units(inbound, ORDER_LIMIT):
+            inbound_note = "The inbound quantity is outside the supported range."
+        receipts = {inbound_day: inbound} if inbound_day is not None else {}
+    timeline = (simulate_inventory(current, forecast[:horizon], receipts=receipts)
                 if stock["provenance"] == "observed" and not inbound_note else [])
     missed = fsum(day.unmet for day in timeline) if len(timeline) == horizon else None
     stockout_cost = money(missed) * stockout_penalty if missed is not None and stockout_penalty is not None else None
 
     warnings = []
+    if stock.get("source_kind") == "ledger" and ledger_inbound_note:
+        warnings.append(ledger_inbound_note)
     if quote is None:
         warnings.append("Enter an explicit purchase quote to estimate stock value, cost of goods sold and returns on inventory.")
     if stock["provenance"] != "observed":
@@ -60,7 +67,7 @@ def financial_metrics(sales, stock, history, invalid_days, start, end, quote, ca
     if missing_sales:
         warnings.append("Incomplete daily sales evidence prevents period turnover and GMROI.")
     if len(historical_units) != duration:
-        warnings.append("Complete daily embedded inventory is required for the historical average. The active snapshot supplies current stock only.")
+        warnings.append("Complete daily inventory evidence is required for the historical average. A snapshot supplies a count for its own date only.")
     if missing_prices or invalid_days:
         warnings.append("Some sales records lack valid price or demand evidence. A complete recorded revenue total is unavailable.")
     if not currency_matched:

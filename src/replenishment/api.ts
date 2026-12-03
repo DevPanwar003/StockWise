@@ -11,7 +11,8 @@ interface OrderProjection { review_unmet_units: number; ending_stock: number; sa
 export interface Row {
   product: string; store: string | null
   stock: { units: number | null; provenance: string; reason: string; source_date: string | null; source_age_days: number | null
-    source_kind?: string; inbound_units?: number | null; arrival_date?: string | null }
+    source_kind?: string; inbound_units?: number | null; arrival_date?: string | null;
+    ledger_receipts?: { line_id: string; date: string; units: number }[] }
   inbound_source?: string | null
   inbound_note: string | null
   forecast_model: { name: string; version: string; origin: string; status: string } | null; forecast_note: string

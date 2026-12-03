@@ -14,7 +14,7 @@ from .db import WorkspaceDataset
 from .purchase_orders import ConversionInput, create_order, write_order
 from .demand_api import get_active
 from .forecasting import day_string
-from .inventory_timeline import snapshot_receipt, valid_units
+from .inventory_timeline import receipt_schedule, snapshot_receipt, valid_units
 from .replenishment import MAX_UNIT_COST, ORDER_LIMIT, finalize, money_cents, product_policy
 from .replenishment_export import COMPONENTS, POLICY, digest, issue_receipt, purchase_csv, sign
 from .replenishment_scope import ExactScope, matching_plan_keys
@@ -180,16 +180,22 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path) -> AP
             if inbound is not None and (type(inbound) is not int or not 0 <= inbound <= ORDER_LIMIT):
                 stock.update(inbound_units=None, invalid_inbound=True)
             protection = body.lead_days + body.review_days
+            schedule = None
+            as_of = ctx.assessment_day(key)
             inbound_source = "planner" if "inbound_units" in settings else None
             inbound_note = None
             if inbound_source:
-                if stock["inbound_units"] or stock.get("invalid_inbound"):
-                    inbound_note = "The planner override replaces snapshot inbound."
+                if stock["inbound_units"] or stock.get("ledger_receipts") or stock.get("invalid_inbound"):
+                    inbound_note = ("The planner override replaces purchase-order inbound." if stock.get("source_kind") == "ledger"
+                                    else "The planner override replaces snapshot inbound.")
                 stock.pop("invalid_inbound", None)
                 if settings["inbound_day"] > protection:
                     inbound_note = "Planner inbound arrives outside the protection period."
+            elif stock["source_kind"] == "ledger":
+                schedule, inbound_note = receipt_schedule(stock, as_of, protection)
+                inbound_source = "purchase_orders" if schedule else None
             else:
-                day, inbound_note = snapshot_receipt(stock, ctx.as_of, protection)
+                day, inbound_note = snapshot_receipt(stock, as_of, protection)
                 if day is not None:
                     settings.update(inbound_units=stock["inbound_units"], inbound_day=day)
                     inbound_source = stock["source_kind"]
@@ -205,9 +211,9 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path) -> AP
             calibration = (model or {}).get("safety_calibration", {})
             forecast_values.append([key, forecast, errors, calibration,
                                     [saved.series_id, saved.origin, saved.values] if saved else None])
-            cost = cost_for(item, ctx.index.series.get(key), ctx.as_of, body.use_price_proxy)
+            cost = cost_for(item, ctx.index.series.get(key), as_of, body.use_price_proxy)
             row = product_policy(stock, forecast, errors, body.lead_days, body.review_days, body.service_level, settings, cost,
-                                 calibration=calibration)
+                                 calibration=calibration, inbound_schedule=schedule)
             rows.append({**row, "product": key[0], "store": key[1], "stock": stock,
                          "forecast_model": model, "forecast_note": forecast_note, "inbound_source": inbound_source,
                          "inbound_note": inbound_note})

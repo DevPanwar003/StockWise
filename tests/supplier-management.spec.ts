@@ -16,6 +16,15 @@ test('supplier management saves exact terms and copies only empty planning field
     data: { report_id: reviewed.report_id, acknowledge_issues: true },
   })
   expect(activation.ok()).toBeTruthy()
+  const snapshot = await request.post('/api/inventory-snapshots', { data: {
+    version: draft.version, source: 'manual', snapshot_date: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10),
+    rows: [{ product: '0001', store: 'North', units: 20 }],
+  } })
+  expect(snapshot.status()).toBe(201)
+  const selected = await request.post('/api/inventory-snapshots/selection', { data: {
+    version: draft.version, snapshot_id: (await snapshot.json()).id, expected_snapshot_id: null, confirmed: true,
+  } })
+  expect(selected.ok()).toBeTruthy()
   await page.goto('/insights')
   await page.getByText('Supplier Management', { exact: true }).click()
   await page.getByLabel('Supplier code', { exact: true }).fill('0007')
@@ -136,4 +145,16 @@ test('supplier management saves exact terms and copies only empty planning field
   await page.getByText('0007 · North Quote Co evidence', { exact: true }).click()
   await expect(page.getByText(/1 posted invoices · 1 credits · 3 net invoiced units/)).toBeVisible()
   await expect(page.getByText(/20 outstanding, 0 overdue/)).toBeVisible()
+  await page.getByText('Inventory Ledger Reconciliation', { exact: true }).click()
+  await page.getByLabel('Ledger product ID').fill('0001')
+  await page.getByLabel('Ledger store ID').fill('North')
+  await page.getByRole('button', { name: 'Inspect stock ledger' }).click()
+  await page.getByRole('button', { name: 'Stage ledger opening' }).click()
+  await expect(page.getByText(/Opening staged.*Journal 25/)).toBeVisible()
+  await page.getByLabel('Physical count').fill('25')
+  await page.getByLabel('Reconciliation evidence reference').fill('Synthetic closing count')
+  await page.getByLabel('External movements are complete').check()
+  await page.getByLabel('Confirm ledger authority for this exact item').check()
+  await page.getByRole('button', { name: 'Reconcile and confirm' }).click()
+  await expect(page.getByText(/Ledger authority enabled.*Journal 25/)).toBeVisible()
 })

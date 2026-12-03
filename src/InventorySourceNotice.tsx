@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 
 export interface InventorySource {
   inventory_mapped: boolean
+  inventory_ledger_series?: number
   inventory_column?: string | null
   inventory_candidates?: { column: string; confidence: number }[]
   inventory_series_with_snapshots?: number
@@ -10,6 +11,7 @@ export interface InventorySource {
 
 export function inventorySourceLabel(source: string) {
   switch (source) {
+    case 'ledger': return 'Reconciled inventory ledger'
     case 'uploaded': return 'Uploaded inventory'
     case 'manual': return 'Manually entered inventory'
     case 'simulated': return 'DEMO/SIMULATED inventory'
@@ -19,6 +21,10 @@ export function inventorySourceLabel(source: string) {
 
 export function InventorySourceNotice({ dataset, className }: { dataset: InventorySource; className: string }) {
   const snapshot = dataset.inventory_snapshot
+  if (dataset.inventory_ledger_series) return <p className={className}>
+    <strong>Reconciled ledger</strong> governs {dataset.inventory_ledger_series} series. Other series retain snapshot inventory.
+    {snapshot?.source === 'simulated' && ' Remaining snapshot stock is DEMO/SIMULATED.'}
+  </p>
   if (snapshot) {
     return <p className={className}><strong>{inventorySourceLabel(snapshot.source)}</strong> · {snapshot.snapshot_date}
       {' · '}{snapshot.matched} matched series. {snapshot.source === 'simulated' && 'Synthetic stock for demonstration only. Do not use these figures to place orders. '}

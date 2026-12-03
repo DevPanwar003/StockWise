@@ -102,7 +102,7 @@ export function StockReview({ version, filters, lookback, revision, costs }: {
         </div>
         {row && <section className="ins-class-evidence" aria-label="Stock review evidence">
           <strong>{row.product}{row.store !== null && ' · ' + row.store}</strong>
-          <p>Snapshot {row.stock.source_date ?? 'unavailable'}{row.stock.source_age_days !== null && ' · ' + row.stock.source_age_days + ' days before assessment'}.
+          <p>{row.stock.source_kind === 'ledger' ? 'Ledger reconciled through' : 'Snapshot'} {row.stock.source_date ?? 'unavailable'}{row.stock.source_age_days !== null && ' · ' + row.stock.source_age_days + ' days before assessment'}.
             {' '}{row.observed_days} observed sales days · {row.missing_days} missing days · {row.zero_streak} confirmed trailing zero days · {value(row.daily_units)} units per observed day.</p>
           <p>Forecast demand {value(row.forecast_units)} · {row.forecast_note}
             {' '}Purchase cost {row.unit_cost === null ? 'unavailable' : amount(row.unit_cost) + ' per unit, entered quote'}.</p>

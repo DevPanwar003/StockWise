@@ -50,7 +50,7 @@ def assess_router(engine: Engine, processed: Path, artifacts: Path) -> APIRouter
             calibration = (evidence or {}).get("safety_calibration", {}).get(body.lead_days)
             if calibration is None:
                 calibration = calibration_result(body.lead_days, body.service_level, "A compatible current forecast is required for calibration.")
-            risk = evaluate(stock, predictions, errors, ctx.as_of, body.lead_days, body.service_level, body.horizon,
+            risk = evaluate(stock, predictions, errors, ctx.assessment_day(key), body.lead_days, body.service_level, body.horizon,
                             calibration=calibration)
             rows.append({**risk, "product": key[0], "store": key[1], "category": ctx.inventory.categories.get(key),
                          "forecast_model": evidence, "forecast_note": note})
