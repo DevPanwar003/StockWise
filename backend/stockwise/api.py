@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import os
 from shutil import copyfile
@@ -34,6 +35,8 @@ from .replenishment_api import replenishment_router
 from .insights_api import insights_router
 from .command_center import command_router
 from .alert_api import alert_router
+from .monitoring import monitor_until_stopped
+from .monitoring_api import monitoring_router
 from .scenario_api import scenario_router
 from .supplier_api import supplier_router
 from .supplier_performance import supplier_performance_router
@@ -103,10 +106,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(_: FastAPI):
         raw.mkdir(parents=True, exist_ok=True)
         processed.mkdir(parents=True, exist_ok=True)
+        stop = asyncio.Event()
+        worker = None
         if not settings.read_only:
             await run_in_threadpool(recover_interrupted_runs, engine)
-        yield
-        engine.dispose()
+            worker = asyncio.create_task(monitor_until_stopped(stop, engine, processed, settings.storage / "models"))
+        try:
+            yield
+        finally:
+            stop.set()
+            if worker is not None:
+                await worker
+            engine.dispose()
 
     api = FastAPI(title="StockWise Dataset API", lifespan=lifespan,
                   docs_url=None if settings.read_only else "/docs",
@@ -282,6 +293,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(replenishment_router(engine, processed, settings.storage / "models", read_only=settings.read_only))
     api.include_router(insights_router(engine, processed, settings.storage / "models"))
     api.include_router(command_router(engine, processed, settings.storage / "models", settings.read_only))
+    api.include_router(monitoring_router(engine, settings.read_only))
     api.include_router(alert_router(engine, processed, settings.storage / "models", settings.read_only))
     api.include_router(purchase_router(engine, settings.read_only))
     api.include_router(receipts_router(engine, settings.read_only))

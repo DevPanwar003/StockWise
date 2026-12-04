@@ -65,14 +65,19 @@ def observations(row, today, rules):
     yield issue("supplier_delay", delay > 0 if delay is not None else None,
                 "high" if delay is not None and delay >= rules.high_delay_days else "medium",
                 max(0, delay) if delay is not None else None, "days overdue")
+    demand_age = age("demand_observed_through")
     for category, names, severity in (("demand_drift", ("demand", "intermittency"), "medium"),
                                       ("forecast_deterioration", ("error", "bias"), "high")):
         statuses = {name: row["monitoring"].get(name, {}).get("status") for name in names}
         state = (True if "detected" in statuses.values() else
                  False if all(value == "clear" for value in statuses.values()) else None)
-        if not current or model_age is None or not 0 <= model_age <= rules.stale_days:
+        if category == "demand_drift" and demand_age is not None:
+            if not 0 <= demand_age <= rules.stale_days:
+                state = None
+        elif not current or model_age is None or not 0 <= model_age <= rules.stale_days:
             state = None
-        yield issue(category, state, severity, monitoring=statuses)
+        yield issue(category, state, severity, monitoring=statuses,
+                    demand_observed_through=row.get("demand_observed_through"))
     yield issue("stale_evidence", stale, "medium", stock_age_days=stock_age, forecast_age_days=model_age,
                 forecast_ready=row["forecast_ready"], stock_observed=row["stock_observed"])
     yield issue("purchasing_risk", row["purchasing_overlap"], "medium")

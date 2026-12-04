@@ -1,10 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { amount, units } from './demand-analytics/api'
 import { inventorySourceLabel } from './InventorySourceNotice'
 import './demand-analytics/demand.css'
 import './command-center.css'
+import MonitoringPanel from './MonitoringPanel'
 
 const kpis = [
   ['recorded_revenue', 'Recorded revenue', 'Recorded sales at confirmed currency', true],
@@ -32,6 +33,8 @@ const fmt = (v: number | null) => v === null ? 'Unavailable' : units(v)
 
 export default function CommandCenter() {
   const [query, setQuery] = useState<object>({})
+  const [monitoringRevision, setMonitoringRevision] = useState(0)
+  const refreshAfterMonitoring = useCallback(() => setMonitoringRevision(value => value + 1), [])
   const [report, setReport] = useState<Report | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -52,7 +55,7 @@ export default function CommandCenter() {
       }
     })()
     return () => controller.abort()
-  }, [query])
+  }, [query, monitoringRevision])
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -78,6 +81,7 @@ export default function CommandCenter() {
       </div>
       <p className="da-panel-note">Dates filter recorded sales. Stock, forecasts and open purchase orders use the latest available evidence for the same exact series.</p>
     </form>
+    <MonitoringPanel onComplete={refreshAfterMonitoring} />
     {loading && <div className="skeleton skeleton-chart" role="status" aria-label="Loading command center" />}
     {error && <p role="alert" className="da-status da-error">{error} <button className="da-text-button" onClick={() => setQuery({ ...query })}>Retry</button></p>}
     {report && !report.dataset && <section className="panel empty"><h2>No active dataset</h2><Link className="button" to="/data-center">Open Data Center</Link></section>}

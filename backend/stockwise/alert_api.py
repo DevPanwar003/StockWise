@@ -84,7 +84,7 @@ def alert_router(engine, processed, artifacts, read_only):
         with Session(engine) as session, session.begin():
             lock_workspace(session)
             report = dashboard_report(DashboardRequest(product=body.product, store=body.store),
-                                      session, engine, processed, artifacts, False)
+                                      session, engine, processed, artifacts, False, True)
             if report.get("limited"):
                 raise HTTPException(422, "Narrow the exact scope before evaluating alerts.")
             if not report["dataset"]:

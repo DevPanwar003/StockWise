@@ -29,6 +29,7 @@ API = "/api/suppliers"
     ("0010_purchase_invoices", "0011_inventory_ledger",
      {"inventory_ledger_accounts", "inventory_reconciliations"}),
     ("0011_inventory_ledger", "0012_alerts", {"alerts", "alert_events"}),
+    ("0012_alerts", "0013_monitoring", {"monitoring_schedule", "monitoring_runs"}),
 ])
 def test_additive_upgrade_preserves_legacy_tables_and_data(before, after, added):
     with TemporaryDirectory(prefix=PREFIX) as temp:

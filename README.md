@@ -10,6 +10,7 @@ A retailer can have enough stock overall and still run out of the wrong product 
 
 | Workspace | What it does |
 | --- | --- |
+| Automated monitoring | In Command Center, schedule or run bounded alert evaluations and review UTC-backed execution history in local time. |
 | Alert Center | Manually evaluate exceptions and review persistent alerts, evidence and transition history. |
 | Business Command Center | Review recorded sales, inventory estimates, open orders, forecast drift, and recommended actions across up to 20 exact product/store series. |
 | Data Center | Streams CSV uploads, maps fields, profiles data, and activates an immutable dataset version. |
@@ -18,6 +19,10 @@ A retailer can have enough stock overall and still run out of the wrong product 
 | Model Lab and Forecast Studio | Train eligible baselines, exponential smoothing, Ridge, Random Forest, and optional XGBoost. Compare chronological backtests and export saved-model forecasts. |
 | Inventory Risk and Replenishment | Examine observed or opt-in estimated stock, assess replenishment risk, and optimize a purchase plan under a budget. |
 | Insights and Scenario Planner | Reconcile next-day forecasts to model inputs, inspect business evidence, and compare saved demand and inventory scenarios. |
+
+### Automated monitoring
+
+A writable workspace can save one interval schedule (1–10,080 minutes), optionally scoped by exact product and store IDs. Run Now uses the saved scope, even when scheduling is disabled. Work already queued or retrying can finish after disabling future intervals. The API worker coalesces missed intervals and retries a failed or expired run twice. Evaluate up to 20 series per run and narrow the scope when the limit is exceeded. A refreshed baseline requires an exact series, a compatible saved forecast and newly activated observations. Candidate projections are advisory and remain in execution history. Stored forecasts, model selections, inventory, and orders retain their existing workflows.
 
 ## Architecture
 

@@ -13,6 +13,7 @@ from .demand import Filters
 from .demand_api import get_active, load_index
 from .financial_intelligence import financial_metrics
 from .forecasting import day_string
+from .forecast_monitoring import demand_drift
 from .inventory_risk import MAX_FORECAST_AGE
 from .insights_api import forecast_alerts, forecast_signals, observed_stock_demand
 from .ledger import outstanding_orders
@@ -79,7 +80,7 @@ def command_router(engine, processed, artifacts, read_only):
     return router
 
 
-def dashboard_report(body, reader, engine, processed, artifacts, read_only):
+def dashboard_report(body, reader, engine, processed, artifacts, read_only, live_monitoring=False):
     if body.currency is not None and body.currency not in CURRENCY_SCALES:
         raise HTTPException(422, "Choose a supported currency.")
     if body.confirmed_sales_currency and not body.currency:
@@ -126,6 +127,11 @@ def dashboard_report(body, reader, engine, processed, artifacts, read_only):
         observed = observed_stock_demand(ctx, key, max(1, as_of - 89))
         review = assess_stock(stock, observed, as_of, 90, StockThresholds(), usable, model, unit_cost)
         signals = forecast_alerts(models.get(key))
+        monitoring = forecast_signals(models.get(key))
+        demand_as_of = None
+        if live_monitoring:
+            demand_as_of = max(observed) if observed else None
+            monitoring.update(demand_drift(tuple(observed), tuple(observed.values()), demand_as_of or as_of))
         for name, value in {
             "recorded_revenue": finance["recorded_revenue"] if body.confirmed_sales_currency else None,
             "inventory_value": finance["current_inventory_value"],
@@ -141,7 +147,8 @@ def dashboard_report(body, reader, engine, processed, artifacts, read_only):
                      "stock_date": stock["source_date"], "assessment_date": day_string(as_of),
                      "forecast_origin": model["origin"] if model else None, "forecast_note": note,
                      "unmet": exposure["forecast_unmet_units"], "excess": review["excess_units"],
-                     "signals": signals, "warnings": review["notes"], "monitoring": forecast_signals(models.get(key)),
+                     "signals": signals, "warnings": review["notes"], "monitoring": monitoring,
+                     **({"demand_observed_through": day_string(demand_as_of)} if demand_as_of else {}),
                      "flags": review["flags"], "dead_evidence": stock["units"] == 0 or all(day in observed for day in range(as_of - 59, as_of + 1)),
                      "first_unmet_day": exposure["first_unmet_day"], "stock_observed": stock["provenance"] == "observed",
                      "forecast_ready": projected is not None, "purchasing_overlap": overlap if key in mapping else None,
