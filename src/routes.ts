@@ -16,22 +16,10 @@ export const routes = [
   { path: '/feature-studio', name: 'Feature Engineering Studio', icon: SlidersHorizontal, group: 'Intelligence', description: 'Inspect forecasting inputs and the observations available at each cutoff.' },
   { path: '/statistical-lab', name: 'Statistical Intelligence Lab', icon: ChartNoAxesCombined, group: 'Intelligence', description: 'Compare recorded sales with explicit assumptions, effect sizes, and uncertainty.' },
   { path: '/model-lab', name: 'Model Lab', icon: FlaskConical, group: 'Intelligence', description: 'Train and compare one-day-ahead demand forecasts on the active dataset.' },
-  { path: '/reports', name: 'Reports', icon: FileText, group: 'Intelligence', description: 'Reporting and exports will be available in a future phase.' },
+  { path: '/reports', name: 'Report Center', icon: FileText, group: 'Intelligence', description: 'Schedule and review immutable business reports.' },
   { path: '/settings', name: 'Settings', icon: Settings, group: 'Intelligence', description: 'Workspace settings will be available in a future phase.' },
 ] as const
 
 export type WorkspaceRoute = (typeof routes)[number]
 export type WorkspacePath = WorkspaceRoute['path']
 export const groups = ['Workspace', 'Planning', 'Intelligence'] as const
-
-
-
-
-
-
-
-
-
-
-
-

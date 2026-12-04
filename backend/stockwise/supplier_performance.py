@@ -248,6 +248,30 @@ def invoice_evidence(session, lines, accepted, cutoff, current, results):
                     record.discrepancies.add(invoice.id)
 
 
+def performance_report(session, body):
+    from .db import DatasetVersion
+
+    cutoff = datetime.combine(body.end + timedelta(days=1), time.min, timezone.utc)
+    current = body.end == utc_now().date()
+    if session.get(DatasetVersion, body.version) is None:
+        raise HTTPException(404, "Sales dataset version not found.")
+    scoped = bucket_lines(session, body, cutoff)
+    if len(scoped) > MAX_LINES:
+        return {"rows": [], "limited": True, "max_lines": MAX_LINES}
+    lines = {line.id: (line, supplier) for _, line, supplier, _, _ in scoped}
+    suppliers = {supplier.id: supplier for _, supplier in lines.values()}
+    results = defaultdict(Evidence)
+    receipts, accepted = ledger_receipts(session, lines, cutoff, body.end)
+    for order, line, supplier, issued, cancelled in scoped:
+        delivery(results[supplier.id], order, line, utc_day(issued), utc_day(cancelled) if cancelled else None,
+                 receipts.get(line.id, ()), body.end)
+    invoice_evidence(session, lines, accepted, cutoff, current, results)
+    rows = [supplier_result(supplier, results[key], body, current) for key, supplier in suppliers.items()]
+    rows.sort(key=lambda row: (row["score"] is None, -(row["score"] or 0), row["code"], row["supplier_id"]))
+    return {"rows": rows, "limited": False, "max_lines": MAX_LINES, "currency": body.currency, "unit": "each",
+            "historical_draft_matching_available": current, "line_count": len(lines)}
+
+
 def supplier_performance_router(engine, read_only):
     def private():
         if read_only:
@@ -257,27 +281,7 @@ def supplier_performance_router(engine, read_only):
 
     @router.post("")
     def report(body: PerformanceInput):
-        from .db import DatasetVersion
-
-        cutoff = datetime.combine(body.end + timedelta(days=1), time.min, timezone.utc)
-        current = body.end == utc_now().date()
         with evidence_reader(engine) as session:
-            if session.get(DatasetVersion, body.version) is None:
-                raise HTTPException(404, "Sales dataset version not found.")
-            scoped = bucket_lines(session, body, cutoff)
-            if len(scoped) > MAX_LINES:
-                return {"rows": [], "limited": True, "max_lines": MAX_LINES}
-            lines = {line.id: (line, supplier) for _, line, supplier, _, _ in scoped}
-            suppliers = {supplier.id: supplier for _, supplier in lines.values()}
-            results = defaultdict(Evidence)
-            receipts, accepted = ledger_receipts(session, lines, cutoff, body.end)
-            for order, line, supplier, issued, cancelled in scoped:
-                delivery(results[supplier.id], order, line, utc_day(issued), utc_day(cancelled) if cancelled else None,
-                         receipts.get(line.id, ()), body.end)
-            invoice_evidence(session, lines, accepted, cutoff, current, results)
-            rows = [supplier_result(supplier, results[key], body, current) for key, supplier in suppliers.items()]
-            rows.sort(key=lambda row: (row["score"] is None, -(row["score"] or 0), row["code"], row["supplier_id"]))
-            return {"rows": rows, "limited": False, "max_lines": MAX_LINES, "currency": body.currency, "unit": "each",
-                    "historical_draft_matching_available": current, "line_count": len(lines)}
+            return performance_report(session, body)
 
     return router

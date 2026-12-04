@@ -10,6 +10,7 @@ A retailer can have enough stock overall and still run out of the wrong product 
 
 | Workspace | What it does |
 | --- | --- |
+| Report Center | Schedule daily, weekly, or monthly UTC reports, generate on demand, and review, print, or export immutable snapshots. |
 | Decision Center | Preview current evidence, submit a proposal, and record approval or rejection without executing actions. Pending proposals expire after 24 hours. |
 | Automated monitoring | In Command Center, schedule or run bounded alert evaluations and review UTC-backed execution history in local time. |
 | Alert Center | Manually evaluate exceptions and review persistent alerts, evidence and transition history. |
@@ -20,6 +21,10 @@ A retailer can have enough stock overall and still run out of the wrong product 
 | Model Lab and Forecast Studio | Train eligible baselines, exponential smoothing, Ridge, Random Forest, and optional XGBoost. Compare chronological backtests and export saved-model forecasts. |
 | Inventory Risk and Replenishment | Examine observed or opt-in estimated stock, assess replenishment risk, and optimize a purchase plan under a budget. |
 | Insights and Scenario Planner | Reconcile next-day forecasts to model inputs, inspect business evidence, and compare saved demand and inventory scenarios. |
+
+### Automated reports
+
+Report Center schedules previous complete UTC calendar periods. Weekly reports use Monday–Sunday. Generate Now uses the saved scope and currency. Sales and supplier metrics cover the reporting period. On-hand, purchase commitments, forecast quality and pending decisions reflect evidence at capture. Blocked capital overlaps inventory value. Missing evidence produces a partial snapshot. The scheduler coalesces missed periods.
 
 ### Decision review
 

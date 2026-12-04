@@ -22,7 +22,7 @@ def monitoring_router(engine, read_only):
         response.headers["Cache-Control"] = "no-store"
         with Session(engine) as session:
             schedule = session.get(MonitoringSchedule, 1)
-            runs = session.scalars(select(MonitoringRun).order_by(MonitoringRun.id.desc()).limit(20))
+            runs = session.scalars(select(MonitoringRun).where(MonitoringRun.job_id == 1).order_by(MonitoringRun.id.desc()).limit(20))
             return {"schedule": Schedule(**schedule.configuration), "next_at": timestamp(schedule.next_at),
                     "history": [render(run) for run in runs]}
 

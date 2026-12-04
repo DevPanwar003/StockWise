@@ -1,0 +1,11 @@
+@media print {
+  body:has(.report-print) :is(.sidebar, .topbar, .drawer, .search-dialog, .report-toolbar),
+  .report-center > :not(.report-print) { display: none !important; }
+  body:has(.report-print) :is(.main-frame, #main-content) { margin: 0 !important; padding: 0 !important; width: auto !important; }
+  .report-print, .report-print * { color: #000 !important; background: #fff !important; box-shadow: none !important; }
+  .report-print { border: 0; }
+  .report-print .table-scroll { overflow: visible !important; max-height: none !important; }
+  .report-print table { min-width: 0; width: 100%; }
+  .report-print tr { break-inside: avoid; }
+  .report-print h3 { break-after: avoid; }
+}

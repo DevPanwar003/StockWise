@@ -85,7 +85,7 @@ def command_router(engine, processed, artifacts, read_only):
     return router
 
 
-def dashboard_report(body, reader, engine, processed, artifacts, read_only, live_monitoring=False, decision_evidence=False):
+def dashboard_report(body, reader, engine, processed, artifacts, read_only, live_monitoring=False, decision_evidence=False, include_forecast_quality=False):
     if body.currency is not None and body.currency not in CURRENCY_SCALES:
         raise HTTPException(422, "Choose a supported currency.")
     if body.confirmed_sales_currency and not body.currency:
@@ -159,6 +159,8 @@ def dashboard_report(body, reader, engine, processed, artifacts, read_only, live
                      "forecast_ready": projected is not None, "purchasing_overlap": overlap if key in mapping else None,
                      "overdue_days": max(((today - date.fromisoformat(line["date"])).days
                          for line in schedules.get(mapping.get(key), [])), default=0) if key in mapping else None})
+        if include_forecast_quality:
+            rows[-1]["forecast_quality"] = model
         if decision_evidence:
             rows[-1]["supply_revision"] = digest({
                 "dataset": dataset.sha256,

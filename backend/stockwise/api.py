@@ -4,6 +4,7 @@ import os
 from shutil import copyfile
 import unicodedata
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from urllib.parse import unquote
 from uuid import UUID, uuid4
@@ -38,6 +39,8 @@ from .alert_api import alert_router
 from .decision_api import decision_router
 from .monitoring import monitor_until_stopped
 from .monitoring_api import monitoring_router
+from .report_api import reports_router
+from .reporting import JOBS, tick_report
 from .scenario_api import scenario_router
 from .supplier_api import supplier_router
 from .supplier_performance import supplier_performance_router
@@ -108,16 +111,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         raw.mkdir(parents=True, exist_ok=True)
         processed.mkdir(parents=True, exist_ok=True)
         stop = asyncio.Event()
-        worker = None
+        workers = []
         if not settings.read_only:
             await run_in_threadpool(recover_interrupted_runs, engine)
-            worker = asyncio.create_task(monitor_until_stopped(stop, engine, processed, settings.storage / "models"))
+            artifacts = settings.storage / "models"
+            runners = [partial(tick_report, cadence=cadence) for cadence in JOBS]
+            workers = [asyncio.create_task(monitor_until_stopped(stop, engine, processed, artifacts))]
+            workers.extend(asyncio.create_task(monitor_until_stopped(stop, engine, processed, artifacts, runner))
+                           for runner in runners)
         try:
             yield
         finally:
             stop.set()
-            if worker is not None:
-                await worker
+            await asyncio.gather(*workers)
             engine.dispose()
 
     api = FastAPI(title="StockWise Dataset API", lifespan=lifespan,
@@ -295,6 +301,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(insights_router(engine, processed, settings.storage / "models"))
     api.include_router(command_router(engine, processed, settings.storage / "models", settings.read_only))
     api.include_router(decision_router(engine, processed, settings.storage / "models", settings.read_only))
+    api.include_router(reports_router(engine, settings.read_only))
     api.include_router(monitoring_router(engine, settings.read_only))
     api.include_router(alert_router(engine, processed, settings.storage / "models", settings.read_only))
     api.include_router(purchase_router(engine, settings.read_only))
@@ -310,17 +317,3 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 app = create_app()
-
-
-
-
-
-
-
-
-
-
-
-
-
-

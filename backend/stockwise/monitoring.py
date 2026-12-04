@@ -29,14 +29,14 @@ class Schedule(BaseModel):
     store: str | None = Field(None, min_length=1, max_length=4096)
 
 
-def locked_schedule(session):
-    session.execute(update(MonitoringSchedule).where(MonitoringSchedule.id == 1)
+def locked_schedule(session, job_id=1):
+    session.execute(update(MonitoringSchedule).where(MonitoringSchedule.id == job_id)
                     .values(next_at=MonitoringSchedule.next_at))
-    return session.get(MonitoringSchedule, 1)
+    return session.get(MonitoringSchedule, job_id)
 
 
-def pending(session):
-    return session.scalar(select(MonitoringRun).where(MonitoringRun.status.in_(ACTIVE))
+def pending(session, job_id=1):
+    return session.scalar(select(MonitoringRun).where(MonitoringRun.job_id == job_id, MonitoringRun.status.in_(ACTIVE))
                           .order_by(MonitoringRun.id).limit(1))
 
 
@@ -51,7 +51,7 @@ def render(run):
 
 
 def enqueue(session, schedule, trigger, now):
-    run = MonitoringRun(trigger=trigger, status="queued", configuration=schedule.configuration,
+    run = MonitoringRun(job_id=schedule.id, trigger=trigger, status="queued", configuration=schedule.configuration,
                         attempts=0, queued_at=now, due_at=now)
     session.add(run)
     session.flush()
@@ -68,10 +68,19 @@ def fail(run, now, message):
         run.status, run.ended_at = "failed", now
 
 
-def claim(engine, now):
+def claim(engine, now, *, job_id=1, config_class=Schedule, advance=None):
+    with Session(engine) as reader:
+        schedule = reader.get(MonitoringSchedule, job_id)
+        run = pending(reader, job_id)
+        if run is None and (schedule.next_at is None or utc(schedule.next_at) > now):
+            return None
+        if run is not None:
+            available = run.leased_until if run.status == "running" else run.due_at
+            if utc(available) > now:
+                return None
     with Session(engine) as session, session.begin():
-        schedule = locked_schedule(session)
-        run = pending(session)
+        schedule = locked_schedule(session, job_id)
+        run = pending(session, job_id)
         if run is not None and run.status == "running":
             if utc(run.leased_until) <= now:
                 fail(run, now, "Execution lease expired before completion.")
@@ -80,18 +89,36 @@ def claim(engine, now):
             if schedule.next_at is None or utc(schedule.next_at) > now:
                 return None
             # Coalesce missed intervals into one run.
-            schedule.next_at = now + timedelta(minutes=Schedule(**schedule.configuration).interval_minutes)
+            schedule.next_at = (advance(now, config_class(**schedule.configuration)) if advance else
+                                now + timedelta(minutes=Schedule(**schedule.configuration).interval_minutes))
             run = enqueue(session, schedule, "scheduled", now)
         if utc(run.due_at) > now:
             return None
         run.lease, run.leased_until = str(uuid4()), now + LEASE
         run.attempts += 1
         run.started_at, run.status = now, "running"
-        return run.id, run.lease, Schedule(**run.configuration)
+        return run.id, run.lease, config_class(**run.configuration)
 
 
 def owns(run, token, now):
     return run.status == "running" and run.lease == token and utc(run.leased_until) > now
+
+
+def complete(run, now, result, partial):
+    run.result = result
+    run.status = "partial" if partial else "succeeded"
+    run.ended_at, run.error, run.lease, run.leased_until = now, None, None, None
+    run.duration_seconds = max(0, int((now - utc(run.started_at)).total_seconds()))
+
+
+def fail_claim(engine, identifier, token, job_id, clock):
+    logger.exception("Monitoring execution %s failed", identifier)
+    with Session(engine) as session, session.begin():
+        locked_schedule(session, job_id)
+        run = session.get(MonitoringRun, identifier)
+        now = clock()
+        if owns(run, token, now):
+            fail(run, now, "Evaluation failed. See server logs for the execution ID.")
 
 
 def tick(engine, processed, artifacts, *, clock=utc_now):
@@ -126,24 +153,15 @@ def tick(engine, processed, artifacts, *, clock=utc_now):
                               any(row["monitoring"].get(name, {}).get("status") not in ("clear", "detected")
                                   for name in ("demand", "intermittency", "error", "bias"))
                               for row in rows) else None)
-            run.result = {"version": version, "alerts": alerts, "message": message, "refresh": refresh}
-            run.status = "partial" if message else "succeeded"
-            run.ended_at, run.error, run.lease, run.leased_until = now, None, None, None
-            run.duration_seconds = max(0, int((now - utc(run.started_at)).total_seconds()))
+            complete(run, now, {"version": version, "alerts": alerts, "message": message, "refresh": refresh}, bool(message))
     except Exception:
-        logger.exception("Monitoring execution %s failed", identifier)
-        with Session(engine) as session, session.begin():
-            locked_schedule(session)
-            run = session.get(MonitoringRun, identifier)
-            now = clock()
-            if owns(run, token, now):
-                fail(run, now, "Evaluation failed. See server logs for the execution ID.")
+        fail_claim(engine, identifier, token, 1, clock)
 
 
-async def monitor_until_stopped(stop, engine, processed, artifacts):
+async def monitor_until_stopped(stop, engine, processed, artifacts, runner=tick):
     while not stop.is_set():
         try:
-            await asyncio.to_thread(tick, engine, processed, artifacts)
+            await asyncio.to_thread(runner, engine, processed, artifacts)
         except Exception:
             logger.exception("Monitoring worker could not poll the job database")
         try:

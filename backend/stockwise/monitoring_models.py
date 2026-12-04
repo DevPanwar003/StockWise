@@ -1,7 +1,7 @@
 """Durable workspace monitoring schedule and execution records."""
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, Integer, String
+from sqlalchemy import JSON, DateTime, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -17,8 +17,11 @@ class MonitoringSchedule(Base):
 
 class MonitoringRun(Base):
     __tablename__ = "monitoring_runs"
+    __table_args__ = (Index("ix_monitoring_status", "status", "id"),
+                      Index("ix_monitoring_job_status", "job_id", "status", "id"))
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    job_id: Mapped[int] = mapped_column(Integer, server_default="1")
     trigger: Mapped[str] = mapped_column(String(12))
     status: Mapped[str] = mapped_column(String(12))
     configuration: Mapped[dict] = mapped_column(JSON)
