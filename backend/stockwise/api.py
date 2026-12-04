@@ -40,6 +40,7 @@ from .decision_api import decision_router
 from .monitoring import monitor_until_stopped
 from .monitoring_api import monitoring_router
 from .report_api import reports_router
+from .operational_api import operational_router
 from .reporting import JOBS, tick_report
 from .scenario_api import scenario_router
 from .supplier_api import supplier_router
@@ -301,6 +302,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(insights_router(engine, processed, settings.storage / "models"))
     api.include_router(command_router(engine, processed, settings.storage / "models", settings.read_only))
     api.include_router(decision_router(engine, processed, settings.storage / "models", settings.read_only))
+    api.include_router(operational_router(engine, settings.read_only))
     api.include_router(reports_router(engine, settings.read_only))
     api.include_router(monitoring_router(engine, settings.read_only))
     api.include_router(alert_router(engine, processed, settings.storage / "models", settings.read_only))

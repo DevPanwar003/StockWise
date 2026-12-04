@@ -10,6 +10,7 @@ A retailer can have enough stock overall and still run out of the wrong product 
 
 | Workspace | What it does |
 | --- | --- |
+| Operational History | Read a unified audit timeline, review measured holdout errors, and link approved purchase intentions to issued lines and posted evidence. |
 | Report Center | Schedule daily, weekly, or monthly UTC reports, generate on demand, and review, print, or export immutable snapshots. |
 | Decision Center | Preview current evidence, submit a proposal, and record approval or rejection without executing actions. Pending proposals expire after 24 hours. |
 | Automated monitoring | In Command Center, schedule or run bounded alert evaluations and review UTC-backed execution history in local time. |
@@ -21,6 +22,12 @@ A retailer can have enough stock overall and still run out of the wrong product 
 | Model Lab and Forecast Studio | Train eligible baselines, exponential smoothing, Ridge, Random Forest, and optional XGBoost. Compare chronological backtests and export saved-model forecasts. |
 | Inventory Risk and Replenishment | Examine observed or opt-in estimated stock, assess replenishment risk, and optimize a purchase plan under a budget. |
 | Insights and Scenario Planner | Reconcile next-day forecasts to model inputs, inspect business evidence, and compare saved demand and inventory scenarios. |
+
+### Operational history
+
+Operational History reads the existing audit sources. Alert response measures time to the first operator action. Resolution measures time to the first resolved event in the selected alert cohort. Recurrence counts repeat occurrences, and approval rate uses approved and rejected transitions. Forecast results compare predictions with recorded holdout observations.
+
+An approved purchase can be linked to one issued order line with the same dataset version and exact product/store. The link is immutable. The outcome view reflects posted receipts and net invoices, including corrections and credits. It compares ordered and received units and compares agreed and invoiced costs for the same net billed quantity. These comparisons do not establish stockout prevention or realized savings.
 
 ### Automated reports
 

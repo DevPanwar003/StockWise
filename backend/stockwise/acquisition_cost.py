@@ -24,6 +24,13 @@ def acquisition_cost(session, version, key, currency, start, end):
         .join(PurchaseOrderLine, PurchaseOrderLine.id == PurchaseInvoiceLine.order_line_id)
         .where(PurchaseOrderLine.stock_item_id == mapping.stock_item_id, PurchaseInvoice.currency == currency,
                PurchaseInvoice.status == "posted", PurchaseInvoice.posted_at >= lower, PurchaseInvoice.posted_at < upper))
+    cost, unit = net_posted_cost(rows, currency)
+    if cost is None:
+        return None, None
+    return {**cost, "start": date.fromordinal(start).isoformat(), "end": last.isoformat()}, unit
+
+
+def net_posted_cost(rows, currency):
     units = credits = 0
     base = tax = discount = Decimal(0)
     documents = set()
@@ -42,6 +49,6 @@ def acquisition_cost(session, version, key, currency, start, end):
     fmt = lambda value: format(currency_round(value, currency_quantum(currency)), "f")
     unit = net / units if units > 0 and 0 <= net <= units * 100_000 else None
     return {"source": "posted_invoices_net_of_credits", "currency": currency,
-            "start": date.fromordinal(start).isoformat(), "end": last.isoformat(), "net_units": units,
+            "net_units": units,
             "credited_units": credits, "documents": len(documents), "net_purchase_cost": fmt(net),
             "net_tax": fmt(tax), "net_discount": fmt(discount)}, unit

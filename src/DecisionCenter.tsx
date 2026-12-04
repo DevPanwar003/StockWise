@@ -172,6 +172,7 @@ export default function DecisionCenter() {
         <button className="button" value="approved" disabled={waiting}>Approve intent</button>
         <button className="button" value="rejected" disabled={waiting}>Reject proposal</button>
       </form>}
+      <p><Link to={'/operations?decision=' + selected.id}>Review operational outcome</Link></p>
       <h3>Decision history</h3>
       <ol>{selected.history?.map((event, index) => <li key={index}>{event.status} · {date(event.timestamp)} · {event.reason}</li>)}</ol>
     </section>}

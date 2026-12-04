@@ -15,6 +15,7 @@ const FeatureStudio = lazy(() => import('./feature-studio/FeatureStudio'))
 const StatisticalLab = lazy(() => import('./statistical-lab/StatisticalLab'))
 const DemandAnalytics = lazy(() => import('./demand-analytics/DemandAnalytics'))
 const DecisionCenter = lazy(() => import('./DecisionCenter'))
+const OperationalHistory = lazy(() => import('./OperationalHistory'))
 const ReportCenter = lazy(() => import('./ReportCenter'))
 const AlertCenter = lazy(() => import('./AlertCenter'))
 const CommandCenter = lazy(() => import('./CommandCenter'))
@@ -154,6 +155,7 @@ export function App() {
           <Route path="/model-lab" element={<PageBoundary key="model-lab" name="Model Lab"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Model Lab" />}><ModelLab /></Suspense></PageBoundary>} />
           <Route path="/scenario-planner" element={<PageBoundary key="scenario-planner" name="Scenario Planner"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Scenario Planner" />}><ScenarioPlanner /></Suspense></PageBoundary>} />
           <Route path="/decisions" element={<PageBoundary key="decisions" name="Decision Center"><Suspense fallback={<LoadingOverview />}><DecisionCenter /></Suspense></PageBoundary>} />
+          <Route path="/operations" element={<PageBoundary key="operations" name="Operational History"><Suspense fallback={<LoadingOverview />}><OperationalHistory /></Suspense></PageBoundary>} />
           <Route path="/reports" element={<PageBoundary key="reports" name="Report Center"><Suspense fallback={<LoadingOverview />}><ReportCenter /></Suspense></PageBoundary>} />
           <Route path="/alerts" element={<PageBoundary key="alerts" name="Alert Center"><Suspense fallback={<LoadingOverview />}><AlertCenter /></Suspense></PageBoundary>} />
           <Route path="/command-center" element={<PageBoundary key="command-center" name="Business Command Center"><Suspense fallback={<LoadingOverview />}><CommandCenter /></Suspense></PageBoundary>} />
@@ -161,7 +163,7 @@ export function App() {
           <Route path="/replenishment" element={<PageBoundary key="replenishment" name="Replenishment"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Replenishment" />}><Replenishment /></Suspense></PageBoundary>} />
           <Route path="/inventory-risk" element={<PageBoundary key="inventory-risk" name="Inventory Risk"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Inventory Risk" />}><InventoryRisk /></Suspense></PageBoundary>} />
           <Route path="/forecast-studio" element={<PageBoundary key="forecast-studio" name="Forecast Studio"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Forecast Studio" />}><ForecastStudio /></Suspense></PageBoundary>} />
-          {routes.filter(item => item.path !== '/reports' && item.path !== '/decisions' && item.path !== '/' && item.path !== '/data-center' && item.path !== '/demand-analytics' && item.path !== '/statistical-lab' && item.path !== '/feature-studio' && item.path !== '/model-lab' && item.path !== '/forecast-studio' && item.path !== '/inventory-risk' && item.path !== '/replenishment' && item.path !== '/insights' && item.path !== '/scenario-planner').map(item => <Route key={item.path} path={item.path} element={<EmptyPage route={item} />} />)}
+          {routes.filter(item => item.path !== '/operations' && item.path !== '/reports' && item.path !== '/decisions' && item.path !== '/' && item.path !== '/data-center' && item.path !== '/demand-analytics' && item.path !== '/statistical-lab' && item.path !== '/feature-studio' && item.path !== '/model-lab' && item.path !== '/forecast-studio' && item.path !== '/inventory-risk' && item.path !== '/replenishment' && item.path !== '/insights' && item.path !== '/scenario-planner').map(item => <Route key={item.path} path={item.path} element={<EmptyPage route={item} />} />)}
           <Route path="*" element={<EmptyPage />} />
         </Routes>
       </main>
