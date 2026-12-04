@@ -1,6 +1,10 @@
 import type { InventorySource } from '../InventorySourceNotice'
 
 export interface Dataset extends InventorySource { version: number; filename: string; as_of: string }
+export type QuoteReference = { term_id: string; quote_revision: string }
+export type LeadQuote = QuoteReference & { product: string; store: string | null }
+export type QuotedField = 'unit_cost' | 'minimum_order' | 'pack_size' | 'max_order'
+export type QuoteSources = Partial<Record<QuotedField, QuoteReference>>
 export interface Inputs {
   unit_cost?: string; minimum_order?: string; pack_size?: string; max_order?: string;
   importance?: string; safety_stock?: string; order_units?: string; inbound_units?: string; inbound_day?: string

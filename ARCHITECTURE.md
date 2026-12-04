@@ -215,6 +215,10 @@ On-time means at least one accepted unit by the promise. OTIF requires the full 
 
 Scores are normalized weighted observations. Defaults weight on-time, fulfilment and OTIF at 30/30/40. Invoice matching is optional. Each weighted metric must meet the configurable minimum evidence count. No predictive rating is inferred. The report is read-only and requires narrowing above 5,000 scoped order lines.
 
+## Signed supplier evidence and advisory separation
+
+A purchase plan can attach a saved quote revision to each copied field and to a copied global lead assumption. On calculation, export, and draft conversion, the server resolves the active quote against the exact dataset stock mapping and checks both the revision and field value. Stale or archived quotes require recalculation. Manual edits detach only the edited field from its source. Conversion must use the attached terms and the supplier attached to a quoted lead. Older receipts that contain only manual planning inputs retain their original signature contract. Transfer routes and joint optimization remain scenario assumptions and cannot be included in an executable plan receipt.
+
 ## Joint purchase and transfer optimization
 
 The opt-in Scenario Planner solver minimizes estimated quote spend, transfer charges, daily ending-stock holding costs, and unmet-unit penalties. It applies a hard portfolio unit-fill target and an acquisition budget for purchases and transfers. Manual supplier quantities are fixed. Daily stockout indicators prevent the solver from withholding available stock to improve cost. Transfer roles are mutually exclusive, so no store can receive and dispatch in the same plan. Donors ship from opening stock and preserve their reserve and demand coverage throughout the horizon.

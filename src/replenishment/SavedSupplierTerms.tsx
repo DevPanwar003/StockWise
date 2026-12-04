@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useReadOnly } from '../capabilities'
 import { supplierRequest, type SupplierTerm } from '../insights/supplierApi'
 import { HistoricalLeadTimeEvidence, leadDate, type HistoricalLeadTime } from '../insights/HistoricalLeadTime'
-import type { Inputs } from './api'
+import type { Inputs, LeadQuote, QuoteReference } from './api'
 
 function SupplierLeadHistory({ version, product, store, term, leadDays }: {
   version: number; product: string; store: string | null; term: SupplierTerm; leadDays: number
@@ -54,7 +54,7 @@ type Lookup = { rows: SupplierTerm[]; stock_code: string | null; limited: boolea
 
 export function SavedSupplierTerms({ version, product, store, values, leadDays, apply, applyLead }: {
   version: number; product: string; store: string | null; values: Inputs; leadDays: number
-  apply: (values: Inputs) => void; applyLead: (days: number) => void
+  apply: (values: Inputs, source: QuoteReference) => void; applyLead: (days: number, source: LeadQuote) => void
 }) {
   const readOnly = useReadOnly()
   const [open, setOpen] = useState(false)
@@ -79,7 +79,7 @@ export function SavedSupplierTerms({ version, product, store, values, leadDays, 
   return <details className="da-table-details" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Saved supplier terms</summary>
     {open && <>
-      <p>Copy values explicitly into this draft. Existing row values stay in place. Updates in Supplier Management do not change copied plans.</p>
+      <p>Copy values explicitly into empty fields. Changed or archived quotes require review before export. Editing a copied field makes it a manual assumption.</p>
       <button type="button" className="da-text-button" onClick={() => {
         setResult(null); setSelected(''); setStatus(''); setError(''); setCurrencyConfirmed(false); setRevision(value => value + 1)
       }}>Refresh saved terms</button>
@@ -107,12 +107,12 @@ export function SavedSupplierTerms({ version, product, store, values, leadDays, 
                   (field !== 'unit_cost' || currencyConfirmed)) patch[field] = String(value)
             }
             if (Object.keys(patch).length) {
-              apply(patch); setStatus('Terms copied into empty fields. Recalculate to use them.')
+              apply(patch, { term_id: term.id, quote_revision: term.quote_revision }); setStatus('Terms copied into empty fields. Recalculate to use them.')
             } else setStatus('No eligible empty fields to copy.')
           }}>Copy saved terms to empty fields</button>
           {term.lead_days !== null && term.lead_days <= 30 &&
             <button type="button" className="da-text-button" onClick={() => {
-              applyLead(term.lead_days!); setStatus('Quoted lead applied to all draft series. Recalculate to use it.')
+              applyLead(term.lead_days!, { term_id: term.id, quote_revision: term.quote_revision, product, store }); setStatus('Quoted lead applied to all draft series. Recalculate to use it.')
             }}>Use quoted lead for entire draft</button>}
         </>}
       </>}

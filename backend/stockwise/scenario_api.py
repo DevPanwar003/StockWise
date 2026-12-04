@@ -102,6 +102,8 @@ class ScenarioRequest(BaseModel):
     def consistent_evidence(self):
         if self.selection and self.scope.strip():
             raise ValueError("Choose either exact identifiers or a scope search.")
+        if any(row.quote_sources for row in self.items):
+            raise ValueError("Use hypothetical cost and constraint assumptions or the scenario saved-quote selectors.")
         if len({(row.product, row.store) for row in self.items}) != len(self.items):
             raise ValueError("Use one settings row per exact series.")
         if self.currency is not None and self.currency not in CURRENCY_SCALES:
@@ -146,7 +148,7 @@ def simulate_comparison(ctx, reader, dataset, artifacts, body):
     if not keys or len(keys) > MAX_SERIES:
         raise HTTPException(422, f"Select 1 to {MAX_SERIES} matching series. This scope matched {len(keys)}.")
     policies = (body.baseline, body.modified)
-    settings = {(row.product, row.store): row.model_dump(exclude={"product", "store"}, exclude_none=True)
+    settings = {(row.product, row.store): row.model_dump(exclude={"product", "store", "quote_sources"}, exclude_none=True)
                 for row in body.items}
     if set(settings) - set(keys):
         raise HTTPException(422, "Planning settings must belong to a series in the scenario scope.")

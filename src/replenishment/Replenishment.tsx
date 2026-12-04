@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { InventorySourceNotice, inventorySourceLabel } from '../InventorySourceNotice'
 import { units, percent, amount } from '../demand-analytics/api'
 import { saveFile } from '../forecast-studio/api'
-import { ReplenishmentError, request, verifiedCsv, type Dataset, type ExactScope, type Inputs, type Plan, type Row } from './api'
+import { ReplenishmentError, request, verifiedCsv, type Dataset, type ExactScope, type Inputs, type LeadQuote, type QuoteReference, type QuoteSources, type QuotedField, type Plan, type Row } from './api'
 import '../demand-analytics/demand.css'
 import './purchase.css'
 
@@ -32,7 +32,7 @@ const fields = [
 
 type ExportState = 'idle' | 'checking' | 'stale' | 'unverifiable' | 'failed' | 'exported'
 
-function Explanation({ row, edits, change, version, leadDays, applyTerms, applyLead }: { row: Row; edits: Inputs; version: number; leadDays: number; applyTerms: (values: Inputs) => void; applyLead: (days: number) => void; change: (field: keyof Inputs, value: string) => void }) {
+function Explanation({ row, edits, change, version, leadDays, applyTerms, applyLead }: { row: Row; edits: Inputs; version: number; leadDays: number; applyTerms: (values: Inputs, source: QuoteReference) => void; applyLead: (days: number, source: LeadQuote) => void; change: (field: keyof Inputs, value: string) => void }) {
   return <div className="rp-detail">
     <div><h3>Recommendation evidence</h3><p>{row.reason}</p>
       <p>{row.stock.reason} {row.stock.source_date && `${row.stock.source_kind === 'ledger' ? 'Reconciled through' : 'Snapshot'} ${row.stock.source_date} · ${row.stock.source_age_days} days old.`}</p>
@@ -97,7 +97,7 @@ function Explanation({ row, edits, change, version, leadDays, applyTerms, applyL
 function Results({ plan, inputs, dirty, loading, exportState, onExport, change, previousAuto, applyTerms, applyLead }: {
   plan: Plan; inputs: Record<string, Inputs>; dirty: boolean; loading: boolean
   exportState: ExportState; onExport: () => void; previousAuto: Record<string, number>
-  applyTerms: (row: Row, values: Inputs) => void; applyLead: (days: number) => void
+  applyTerms: (row: Row, values: Inputs, source: QuoteReference) => void; applyLead: (days: number, source: LeadQuote) => void
   change: (row: Row, field: keyof Inputs, value: string) => void
 }) {
   const [opened, setOpened] = useState<string | null>(null)
@@ -156,7 +156,7 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change, 
                 {!!row.planned_projection?.review_unmet_units && <small>{quantity(row.planned_projection.review_unmet_units)} units of review demand projected unmet</small>}</td>
             </tr>
             {id(row) === opened && <tr><td colSpan={8}><Explanation row={row} version={plan.dataset.version} leadDays={plan.assumptions.lead_days} edits={inputs[id(row)] ?? {}}
-              applyTerms={values => applyTerms(row, values)} applyLead={applyLead}
+              applyTerms={(values, source) => applyTerms(row, values, source)} applyLead={applyLead}
               change={(field, value) => change(row, field, value)} /></td></tr>}
           </Fragment>)}</tbody>
         </table>
@@ -183,6 +183,14 @@ export default function Replenishment() {
   const [estimate, setEstimate] = useState(false)
   const [proxy, setProxy] = useState(false)
   const [inputs, setInputs] = useState<Record<string, Inputs>>({})
+  const quoteReferences = useRef<Record<string, QuoteSources>>({})
+  const leadQuote = useRef<LeadQuote | null>(null)
+
+  function clearInputs() {
+    setInputs({})
+    quoteReferences.current = {}
+    leadQuote.current = null
+  }
   const [loading, setLoading] = useState(false)
   const [plan, setPlan] = useState<Plan | null>(null)
   const [dirty, setDirty] = useState(false)
@@ -208,7 +216,7 @@ export default function Replenishment() {
     setScope(query)
     setSelection(exact)
     setAmbiguity(null)
-    setInputs({})
+    clearInputs()
     setPlan(null)
     setPreviousAuto({})
     calculatedInputs.current = null
@@ -233,12 +241,15 @@ export default function Replenishment() {
         }
         const entries = Object.entries(values).filter(([, value]) => value !== '')
           .map(([field, value]) => [field, field === 'unit_cost' ? value : Number(value)])
-        return entries.length ? [{ product, store, ...Object.fromEntries(entries) }] : []
+        const quote_sources = quoteReferences.current[key]
+        return entries.length ? [{ product, store, ...Object.fromEntries(entries),
+          ...(quote_sources && Object.keys(quote_sources).length ? { quote_sources } : {}) }] : []
       })
       const submitted = {
         version: dataset.version, scope: selection ? '' : scope, selection, lead_days: Number(lead), review_days: Number(review),
         service_level: Number((Number(service) / 100).toFixed(5)), budget: budget || null, estimate_stock: estimate,
         use_price_proxy: proxy, items, ...(joint ? { joint } : {}),
+        ...(leadQuote.current ? { lead_quote: leadQuote.current } : {}),
       }
       const result = await request<Plan>(controller.signal, submitted)
       if (running.current === controller && !controller.signal.aborted) {
@@ -256,7 +267,7 @@ export default function Replenishment() {
         if (failure instanceof ReplenishmentError && failure.code === 'dataset_changed') {
           setPlan(null)
           calculatedInputs.current = null
-          setInputs({})
+          clearInputs()
           setSelection(null)
           setScope('')
           setDirty(true)
@@ -288,7 +299,7 @@ export default function Replenishment() {
         setExportState(unverifiable ? 'unverifiable' : 'stale')
         setError(unverifiable ? failure.message : 'Stale plan. ' + failure.message)
         if (failure.code === 'dataset_changed') {
-          setInputs({})
+          clearInputs()
           setCatalogReady(false)
           setRevision(value => value + 1)
         }
@@ -355,7 +366,7 @@ export default function Replenishment() {
           <div className="da-filter-heading"><h2 id="rp-settings">Planning assumptions</h2></div>
           <div className="rp-fields">
             <label><span>Supplier lead days</span><input required type="number" min={1} max={30} value={lead}
-              onChange={event => { setLead(event.target.value); setDirty(true) }} /></label>
+              onChange={event => { setLead(event.target.value); leadQuote.current = null; setDirty(true) }} /></label>
             <label><span>Review period (days)</span><input required type="number" min={1} max={30} value={review}
               onChange={event => { setReview(event.target.value); setDirty(true) }} /></label>
             <label><span>Service target (%)</span><input type="number" required min={50} max={99.9} step=".1" value={service}
@@ -375,9 +386,17 @@ export default function Replenishment() {
         </section>
         {loading && <p className="da-status" role="status">Calculating order quantities and checking constraints…</p>}
         {plan && <Results plan={plan} inputs={inputs} dirty={dirty} loading={loading} exportState={exportState} previousAuto={previousAuto} onExport={() => void exportCurrent()}
-          applyTerms={(row, values) => { setInputs(previous => ({ ...previous, [id(row)]: { ...previous[id(row)], ...values } })); setDirty(true) }}
-          applyLead={days => { setLead(String(days)); setDirty(true) }}
-          change={(row, field, value) => { setInputs({ ...inputs, [id(row)]: { ...inputs[id(row)], [field]: value } }); setDirty(true) }} />}
+          applyTerms={(row, values, source) => {
+            const key = id(row)
+            quoteReferences.current[key] = { ...quoteReferences.current[key], ...Object.fromEntries(Object.keys(values).map(field => [field, source])) }
+            setInputs(previous => ({ ...previous, [key]: { ...previous[key], ...values } })); setDirty(true)
+          }}
+          applyLead={(days, source) => { leadQuote.current = source; setLead(String(days)); setDirty(true) }}
+          change={(row, field, value) => {
+            const key = id(row)
+            if (quoteReferences.current[key]) delete quoteReferences.current[key][field as QuotedField]
+            setInputs({ ...inputs, [key]: { ...inputs[key], [field]: value } }); setDirty(true)
+          }} />}
       </fieldset>
       <details className="panel rp-rules"><summary>How the planner calculates recommendations</summary>
         <ul>

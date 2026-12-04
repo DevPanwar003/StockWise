@@ -3,7 +3,8 @@ import secrets
 from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -19,6 +20,7 @@ from .inventory_timeline import receipt_schedule, snapshot_receipt, valid_units
 from .replenishment import MAX_UNIT_COST, ORDER_LIMIT, finalize, money_cents, product_policy
 from .replenishment_export import COMPONENTS, POLICY, digest, issue_receipt, purchase_csv, sign
 from .replenishment_scope import ExactScope, matching_plan_keys
+from .supplier_models import DatasetStockMapping, StockItem, Supplier, SupplierItem
 from .supply import MAX_SERIES, forecast_evidence, models_for, supply_context
 
 
@@ -26,6 +28,21 @@ def numeric_input(value):
     if isinstance(value, bool):
         raise ValueError("Enter a number rather than a Boolean.")
     return value
+
+
+Fingerprint = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+QuotedField = Literal["unit_cost", "minimum_order", "pack_size", "max_order"]
+
+
+class QuoteReference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    term_id: UUID
+    quote_revision: Fingerprint
+
+
+class LeadQuote(QuoteReference):
+    product: str = Field(min_length=1, max_length=4096)
+    store: str | None = Field(None, max_length=4096)
 
 
 class ItemSettings(BaseModel):
@@ -41,6 +58,7 @@ class ItemSettings(BaseModel):
     order_units: int | None = Field(None, ge=0, le=ORDER_LIMIT)
     inbound_units: int | None = Field(None, ge=1, le=ORDER_LIMIT)
     inbound_day: int | None = Field(None, ge=1, le=60)
+    quote_sources: dict[QuotedField, QuoteReference] | None = Field(None, min_length=1, max_length=4)
 
     validate_numbers = field_validator(
         "unit_cost", "minimum_order", "pack_size", "max_order", "importance",
@@ -66,6 +84,7 @@ class PlanRequest(BaseModel):
     estimate_stock: bool = False
     use_price_proxy: bool = False
     joint: JointOptions | None = None
+    lead_quote: LeadQuote | None = None
     items: list[ItemSettings] = Field(default_factory=list, max_length=MAX_SERIES)
 
     validate_numbers = field_validator("version", "lead_days", "review_days", "service_level", "budget",
@@ -78,9 +97,6 @@ class PlanRequest(BaseModel):
         if len({(row.product, row.store) for row in self.items}) != len(self.items):
             raise ValueError("Each product and store may have only one settings entry.")
         return self
-
-
-Fingerprint = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
 class EvidenceReceipt(BaseModel):
@@ -104,8 +120,9 @@ class ConvertRequest(ExportRequest):
 
 def input_digest(body: PlanRequest):
     values = body.model_dump(mode="json", exclude={"items"})
-    if body.joint is None:
-        values.pop("joint")
+    for optional in ("joint", "lead_quote"):
+        if values[optional] is None:
+            values.pop(optional)
     values["budget"] = money_cents(body.budget) if body.budget is not None else None
     items = []
     for item in sorted(body.items, key=lambda entry: (entry.product, entry.store is not None, entry.store or "")):
@@ -146,6 +163,19 @@ def cost_for(item, series, as_of, proxy: bool):
     return {"cents": None, "source": "unavailable", "date": None}
 
 
+def verify_quote(reader, version, key, reference, field, value):
+    from .supplier_api import terms_data
+
+    mapping = reader.get(DatasetStockMapping, (version, key[0], key[1] or ""))
+    term = reader.get(SupplierItem, str(reference.term_id))
+    supplier = reader.get(Supplier, term.supplier_id) if term else None
+    if (mapping is None or term is None or supplier is None or term.stock_item_id != mapping.stock_item_id
+            or term.archived or supplier.archived or term.unit != "each" or value is None or getattr(term, field) != value
+            or terms_data(term, reader.get(StockItem, term.stock_item_id), supplier)["quote_revision"] != reference.quote_revision):
+        raise conflict("supplier_changed", "A saved supplier quote changed or no longer matches the plan. Refresh it or enter a manual assumption.")
+    return supplier.id
+
+
 def replenishment_router(engine: Engine, processed: Path, artifacts: Path, *, read_only: bool = False) -> APIRouter:
     router = APIRouter(prefix="/api/replenishment", tags=["Replenishment"])
     secret = secrets.token_bytes(32)
@@ -157,15 +187,21 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path, *, re
         return {"dataset": supply_context(dataset, processed, inventory_engine=engine).metadata() if dataset is not None else None}
 
     def calculate(body: PlanRequest, reader: Session):
-        if body.joint is not None and read_only:
+        if read_only and (body.joint is not None or body.lead_quote or any(item.quote_sources for item in body.items)):
             raise HTTPException(403, "Supplier history is unavailable in the public demo.")
         dataset = get_active(engine, reader=reader)
         if dataset is None or dataset.version != body.version:
             raise conflict("dataset_changed", "The active sales dataset changed. Refresh and recalculate the purchase plan.")
         ctx = supply_context(dataset, processed, inventory_engine=engine, reader=reader)
         keys = matching_plan_keys(ctx.keys(""), body.scope, body.selection)
+        lead_supplier = None
+        if body.lead_quote:
+            key = body.lead_quote.product, body.lead_quote.store
+            if key not in keys:
+                raise HTTPException(422, "The saved lead quote must belong to a series in scope.")
+            lead_supplier = verify_quote(reader, body.version, key, body.lead_quote, "lead_days", body.lead_days)
         overview = {"dataset": ctx.metadata(), "matching_series": len(keys), "max_series": MAX_SERIES,
-                    "assumptions": body.model_dump(mode="json", exclude={"items", "version"} | ({"joint"} if body.joint is None else set()))}
+                    "assumptions": body.model_dump(mode="json", exclude={"items", "version"} | {name for name in ("joint", "lead_quote") if getattr(body, name) is None})}
         if len(keys) > MAX_SERIES:
             return {**overview, "limited": True, "rows": [], "summary": None}, None
         item_settings = {(item.product, item.store): item for item in body.items}
@@ -175,7 +211,10 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path, *, re
         rows, inventory, model_evidence, forecast_values = [], [], [], []
         for key in keys:
             item = item_settings.get(key)
-            settings = item.model_dump(mode="json", exclude={"product", "store"}, exclude_none=True) if item else {}
+            quote_sources = item.quote_sources if item else None
+            for field, ref in (quote_sources or {}).items():
+                verify_quote(reader, body.version, key, ref, field, getattr(item, field))
+            settings = item.model_dump(mode="json", exclude={"product", "store", "quote_sources"}, exclude_none=True) if item else {}
             stock = dict(ctx.stock(key, body.estimate_stock))
             if stock["units"] is not None and not valid_units(stock["units"]):
                 stock.update(units=None, provenance="unavailable", reason="Current stock evidence is invalid.",
@@ -225,10 +264,13 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path, *, re
                                  calibration=calibration, inbound_schedule=schedule)
             rows.append({**row, "product": key[0], "store": key[1], "stock": stock,
                          "forecast_model": model, "forecast_note": forecast_note, "inbound_source": inbound_source,
-                         "inbound_note": inbound_note})
+                         "inbound_note": inbound_note,
+                         **({"quote_sources": item.model_dump(mode="json")["quote_sources"]} if quote_sources else {})})
         rows.sort(key=lambda row: (not bool(row["suggested_units"]), -(row["priority"] or 0), row["product"], row["store"] or ""))
         summary = finalize(rows, money_cents(body.budget) if body.budget is not None else None)
         result = {**overview, "limited": False, "rows": rows, "summary": summary}
+        if lead_supplier is not None:
+            result["lead_supplier_id"] = lead_supplier
         snapshot = ctx.snapshot
         components = {
             "dataset": digest([dataset.id, dataset.version, dataset.sha256, dataset.report_id, dataset.mapping]),
@@ -288,6 +330,8 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path, *, re
             session.execute(update(WorkspaceDataset).where(WorkspaceDataset.id == 1)
                             .values(active_version=WorkspaceDataset.active_version))
             result, receipt = verified_plan(body, session)
+            if result.get("lead_supplier_id") not in (None, str(body.purchase.supplier_id)):
+                raise HTTPException(422, "The order supplier must match the quote used for the signed lead time.")
             rows = {(row["product"], row["store"]): row for row in result["rows"] if row["planned_units"] > 0}
             return create_order(session, body.purchase, body.inputs.version, source_plan_id=receipt["id"], plan_rows=rows)
 

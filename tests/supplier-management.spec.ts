@@ -70,6 +70,15 @@ test('supplier management saves exact terms and copies only empty planning field
   await page.getByRole('button', { name: 'Use quoted lead for entire draft' }).click()
   await expect(page.getByLabel('Supplier lead days', { exact: true })).toHaveValue('8')
   await expect(page.getByRole('button', { name: 'Export purchase plan' })).toBeDisabled()
+  const boundPlan = page.waitForResponse(response => new URL(response.url()).pathname === '/api/replenishment'
+    && response.request().method() === 'POST')
+  await page.getByRole('button', { name: 'Calculate purchase plan' }).click()
+  const signed = await boundPlan
+  expect(signed.ok()).toBeTruthy()
+  const submitted = signed.request().postDataJSON()
+  expect(submitted.items[0].quote_sources.pack_size.quote_revision).toMatch(/^[a-f0-9]{64}$/)
+  expect(submitted.items[0].quote_sources.unit_cost).toBeUndefined()
+  expect(submitted.lead_quote.term_id).toBe(submitted.items[0].quote_sources.pack_size.term_id)
 
   await page.getByText('Inter-store transfer advice', { exact: true }).click()
   await page.getByLabel('Transfer product ID').fill('0001')

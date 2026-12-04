@@ -237,6 +237,8 @@ def populate_lines(session, order, requested, existing=(), plan_rows=None):
             row = plan_rows.pop((snapshot["product"], snapshot["store"]), None)
             if row is None or quote is None or row["cost"]["source"] != "configured" or Decimal(row["cost"]["cents"]) != quote * 100:
                 raise HTTPException(422, "Each converted line must match the exact planned series and saved supplier quote. Selling-price proxies are ineligible.")
+            if any(source["term_id"] != key for source in row.get("quote_sources", {}).values()):
+                raise HTTPException(422, "The order terms must match the saved quote attached to the signed plan.")
             quantity, cost = row["planned_units"], quote
         else:
             quantity, cost = item.quantity, item.unit_cost if item.unit_cost is not None else quote
