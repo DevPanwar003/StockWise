@@ -10,6 +10,7 @@ A retailer can have enough stock overall and still run out of the wrong product 
 
 | Workspace | What it does |
 | --- | --- |
+| Business Command Center | Review recorded sales, inventory estimates, open orders, forecast drift, and recommended actions across up to 20 exact product/store series. |
 | Data Center | Streams CSV uploads, maps fields, profiles data, and activates an immutable dataset version. |
 | Demand Analytics and Statistical Lab | Explore observed demand, compare product and store volume, and inspect statistical assumptions, effect sizes, and intervals. |
 | Feature Engineering Studio | Inspect historical and fixed-cutoff future features, missingness, and lag availability. |

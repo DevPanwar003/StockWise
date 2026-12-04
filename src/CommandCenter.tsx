@@ -1,0 +1,132 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { amount, units } from './demand-analytics/api'
+import { inventorySourceLabel } from './InventorySourceNotice'
+import './demand-analytics/demand.css'
+import './command-center.css'
+
+const kpis = [
+  ['recorded_revenue', 'Recorded revenue', 'Recorded sales at confirmed currency', true],
+  ['inventory_value', 'Inventory value', 'Estimated from trailing posted invoice costs', true],
+  ['stockout_exposure', 'Stockout exposure', 'Forecast unmet units over 30 days', false],
+  ['excess_stock', 'Excess stock', 'On-hand above 30-day forecast demand', false],
+  ['blocked_capital', 'Blocked capital', 'Estimated value within inventory value', true],
+  ['forecast_units', 'Demand outlook', 'Projected units over 30 days', false],
+] as const
+type Metric = { value: number | null; covered: number; series: number }
+type Report = {
+  dataset: { version: number; filename: string; as_of: string } | null; series: number; limited?: boolean; limit: number
+  start: string; end: string; currency: string | null
+  metrics: Record<typeof kpis[number][0], Metric>
+  outlook: { date: string; units: number }[]
+  purchasing: { orders: number | null; mapped: number; overdue: number;
+    delays: { order: string; product: string; store: string | null; promised_date: string; units: number }[] } | null
+  rows: { product: string; store: string | null; stock: number | null; stock_source: string; stock_date: string | null;
+    assessment_date: string; forecast_origin: string | null; forecast_note: string; unmet: number | null; excess: number | null;
+    signals: string[]; warnings: string[] }[]
+  recommendations: { product: string; store: string | null; urgency: string; quality: string; title: string; action: string; module: string }[]
+}
+const fmt = (v: number | null) => v === null ? 'Unavailable' : units(v)
+
+export default function CommandCenter() {
+  const [query, setQuery] = useState<object>({})
+  const [report, setReport] = useState<Report | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoading(true); setError(''); setReport(null)
+    void (async () => {
+      try {
+        const response = await fetch('/api/command-center', { method: 'POST', signal: controller.signal,
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(query) })
+        const data = await response.json()
+        if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : data.detail?.[0]?.msg ?? 'Dashboard could not load.')
+        if (!controller.signal.aborted) setReport(data)
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Dashboard could not load.')
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    })()
+    return () => controller.abort()
+  }, [query])
+
+  function apply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    setQuery({ product: fields.get('product') || null, store: fields.get('store') || null,
+      start: fields.get('start') || null, end: fields.get('end') || null,
+      currency: String(fields.get('currency') ?? '').toUpperCase() || null,
+      confirmed_sales_currency: fields.has('confirmed') })
+  }
+  return <div className="demand-analytics command-center">
+    <div className="overview-head da-heading"><div><h1>Business Command Center</h1>
+      <p>Review demand, inventory exposure and purchasing exceptions.</p></div>
+      {report?.dataset && <div className="da-version"><strong>Dataset v{report.dataset.version}</strong> · {report.dataset.filename}</div>}
+    </div>
+    <form className="panel da-filters" onSubmit={apply}>
+      <div className="cc-filters">
+        <label>Exact product ID<input name="product" maxLength={4096} placeholder="All products" /></label>
+        <label>Exact store ID<input name="store" maxLength={4096} placeholder="All stores" /></label>
+        <label>Sales start<input type="date" name="start" /></label><label>Sales end<input type="date" name="end" /></label>
+        <label>Reporting currency<input name="currency" pattern="[A-Za-z]{3}" maxLength={3} placeholder="USD" /></label>
+        <label className="cc-check"><input type="checkbox" name="confirmed" /> Source sales use this currency</label>
+        <button type="submit" className="button" disabled={loading}>Apply filters</button>
+      </div>
+      <p className="da-panel-note">Dates filter recorded sales. Stock, forecasts and open purchase orders use the latest available evidence for the same exact series.</p>
+    </form>
+    {loading && <div className="skeleton skeleton-chart" role="status" aria-label="Loading command center" />}
+    {error && <p role="alert" className="da-status da-error">{error} <button className="da-text-button" onClick={() => setQuery({ ...query })}>Retry</button></p>}
+    {report && !report.dataset && <section className="panel empty"><h2>No active dataset</h2><Link className="button" to="/data-center">Open Data Center</Link></section>}
+    {report?.dataset && (report.limited || !report.series) && <section className="panel empty"><h2>{report.limited ? 'Narrow the scope' : 'No matching series'}</h2>
+      {report.limited && <p>{report.series} series matched. Select up to {report.limit}.</p>}</section>}
+    {report?.dataset && !!report.series && !report.limited && <>
+      <p className="da-panel-note">{report.start} to {report.end} recorded sales · {report.series} exact series. Blocked capital is included in inventory value.</p>
+      <section className="cc-kpis" aria-label="Executive metrics">
+        {kpis.map(([id, label, description, monetary]) => {
+          const item = report.metrics[id]
+          return <article key={id} className="panel cc-card"><h2>{label}</h2>
+            <strong>{item.value === null ? 'Unavailable' : monetary ? amount(item.value) + ' ' + report.currency : units(item.value)}</strong>
+            <p>{description}</p><small>{item.covered}/{item.series} series supported</small></article>
+        })}
+        <article className="panel cc-card"><h2>Pending purchase orders</h2><strong>{fmt(report.purchasing?.orders ?? null)}</strong>
+          <p>Unique issued orders with outstanding scoped lines</p><small>{report.purchasing?.mapped ?? 0}/{report.series} series mapped</small></article>
+      </section>
+      <div className="cc-grid">
+        <section className="panel cc-card"><h2>Demand outlook</h2>
+          {report.outlook.length ? <div role="region" aria-label="30-day forecast chart"><ResponsiveContainer width="100%" height={235}>
+            <LineChart data={report.outlook}><XAxis dataKey="date" minTickGap={28} /><YAxis width={48} />
+              <Tooltip formatter={value => units(Number(value))} /><Line dataKey="units" name="Forecast units" stroke="#6297ff" dot={false} /></LineChart>
+          </ResponsiveContainer></div> : <p>Chart needs complete forecasts with a common assessment date.</p>}
+        </section>
+        <section className="panel cc-card"><h2>Supplier delays</h2>
+          <p>{report.purchasing ? `${report.purchasing.overdue} overdue scoped lines across mapped series` : 'Purchasing evidence unavailable.'}</p>
+          {report.purchasing?.delays.map(row => <p key={JSON.stringify(row)}><strong>{row.order}</strong> · {row.product} / {row.store ?? 'Storeless'} ·
+            {' '}{units(row.units)} outstanding · promised {row.promised_date}</p>)}
+          <Link to="/replenishment">Review purchasing</Link>
+        </section>
+      </div>
+      <section className="panel cc-card"><h2>Prioritized recommendations</h2>
+        {!report.recommendations.length && <p>No actions flagged in the available evidence.</p>}
+        {report.recommendations.map(row => <article className="cc-action" key={JSON.stringify([row.product, row.store])}>
+          <strong>{row.title}</strong><small>{row.product} / {row.store ?? 'Storeless'} · {row.urgency} · {row.quality}</small>
+          <p>{row.action}</p><Link to={'/' + row.module}>Open {row.module.replaceAll('-', ' ')}</Link></article>)}
+      </section>
+      <section className="panel cc-card"><h2>Inventory health and forecast evidence</h2>
+        <div className="table-scroll da-table" tabIndex={0} role="region" aria-label="Series evidence">
+          <table><thead><tr>{['Product', 'Store', 'On hand', 'Stock date', 'Forecast origin', 'Unmet', 'Excess', 'Drift and evidence'].map(x => <th key={x} scope="col">{x}</th>)}</tr></thead>
+            <tbody>{report.rows.map(row => <tr key={JSON.stringify([row.product, row.store])}>
+              <th scope="row">{row.product}</th><td>{row.store ?? 'Storeless'}</td>
+              <td>{fmt(row.stock)}<small>{inventorySourceLabel(row.stock_source)}</small></td>
+              <td>{row.stock_date ?? 'Unknown'}<small>Assessed {row.assessment_date}</small></td>
+              <td>{row.forecast_origin ?? 'Unknown'}</td><td>{fmt(row.unmet)}</td><td>{fmt(row.excess)}</td>
+              <td><details><summary>{row.signals.length ? row.signals.join(', ').replaceAll('_', ' ') : 'Review evidence'}</summary>
+                <p>{row.forecast_note}</p>{row.warnings.map(note => <p key={note}>{note}</p>)}</details></td></tr>)}</tbody>
+          </table>
+        </div>
+      </section>
+    </>}
+  </div>
+}

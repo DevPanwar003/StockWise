@@ -215,6 +215,10 @@ On-time means at least one accepted unit by the promise. OTIF requires the full 
 
 Scores are normalized weighted observations. Defaults weight on-time, fulfilment and OTIF at 30/30/40. Invoice matching is optional. Each weighted metric must meet the configurable minimum evidence count. No predictive rating is inferred. The report is read-only and requires narrowing above 5,000 scoped order lines.
 
+## Business Command Center
+
+The read-only overview uses one consistent evidence transaction for up to 20 exact product/store series. The selected date range filters recorded sales. Inventory, open order quantities, drift and 30-day projections use their current evidence dates. Revenue requires a confirmed common sales currency. Stock valuation and blocked capital use eligible prior posted invoice costs net of credits, and blocked capital is part of inventory value. Incomplete monetary or unit totals remain unavailable with visible coverage. Purchasing counts distinct issued orders with outstanding lines, and delay counts use promised dates and remaining quantities. The dashboard reuses forecast, stock review, financial and recommendation rules and has no inventory or purchasing write path.
+
 ## Signed supplier evidence and advisory separation
 
 A purchase plan can attach a saved quote revision to each copied field and to a copied global lead assumption. On calculation, export, and draft conversion, the server resolves the active quote against the exact dataset stock mapping and checks both the revision and field value. Stale or archived quotes require recalculation. Manual edits detach only the edited field from its source. Conversion must use the attached terms and the supplier attached to a quoted lead. Older receipts that contain only manual planning inputs retain their original signature contract. Transfer routes and joint optimization remain scenario assumptions and cannot be included in an executable plan receipt.

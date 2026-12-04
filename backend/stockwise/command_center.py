@@ -1,0 +1,146 @@
+"""Bounded exact-scope overview built from existing planning evidence."""
+from collections import defaultdict
+from datetime import timedelta
+from math import fsum
+
+from fastapi import APIRouter, HTTPException, Response
+from sqlalchemy import select
+
+from .acquisition_cost import acquisition_cost
+from .business_recommendations import prioritized, recommend
+from .db import utc_now
+from .demand import Filters
+from .demand_api import get_active, load_index
+from .financial_intelligence import financial_metrics
+from .forecasting import day_string
+from .inventory_risk import MAX_FORECAST_AGE
+from .insights_api import forecast_alerts, observed_stock_demand
+from .ledger import outstanding_orders
+from .purchase_invoices import CURRENCY_SCALES
+from .purchase_models import PurchaseOrder, PurchaseOrderLine
+from .replenishment_api import evidence_reader
+from .replenishment import total_if_complete
+from .stock_review import StockThresholds, assess_stock
+from .supplier_models import DatasetStockMapping
+from .supply import forecast_evidence, models_for, supply_context
+
+LIMIT = 20
+HORIZON = 30
+
+
+class DashboardRequest(Filters):
+    currency: str | None = None
+    confirmed_sales_currency: bool = False
+
+
+def total(values):
+    known = [value for value in values if value is not None]
+    return {"value": fsum(known) if known and len(known) == len(values) else None,
+            "covered": len(known), "series": len(values)}
+
+
+def purchase_status(reader, version, keys, today):
+    mappings = reader.scalars(select(DatasetStockMapping).where(DatasetStockMapping.dataset_version == version)).all()
+    ids = {row.stock_item_id: (row.product, row.store_key or None) for row in mappings
+           if (row.product, row.store_key or None) in keys}
+    schedules = outstanding_orders(reader, list(ids)) if ids else {}
+    outstanding = {entry["line_id"]: entry for entries in schedules.values() for entry in entries}
+    details, order_ids = [], set()
+    if outstanding:
+        lines = reader.execute(select(PurchaseOrderLine, PurchaseOrder)
+            .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderLine.order_id)
+            .where(PurchaseOrderLine.id.in_(outstanding))).all()
+        for line, order in lines:
+            order_ids.add(order.id)
+            remaining = outstanding[line.id]
+            if line.promised_date < today:
+                product, store = ids[line.stock_item_id]
+                details.append({"order": order.order_number, "product": product, "store": store,
+                                "promised_date": remaining["date"], "units": remaining["units"]})
+    details.sort(key=lambda row: (row["promised_date"], row["order"], row["product"], row["store"] or ""))
+    return {"orders": len(order_ids) if ids else None, "mapped": len(ids), "overdue": len(details),
+            "delays": details[:20]}, schedules, {key: stock_id for stock_id, key in ids.items()}
+
+
+def command_router(engine, processed, artifacts, read_only):
+    router = APIRouter(prefix="/api/command-center", tags=["Business Command Center"])
+
+    @router.post("")
+    def dashboard(body: DashboardRequest, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        if body.currency is not None and body.currency not in CURRENCY_SCALES:
+            raise HTTPException(422, "Choose a supported currency.")
+        if body.confirmed_sales_currency and not body.currency:
+            raise HTTPException(422, "Declare the recorded sales currency.")
+        with evidence_reader(engine) as reader:
+            dataset = get_active(engine, reader=reader)
+            if dataset is None:
+                return {"dataset": None}
+            sales = load_index(dataset, processed)
+            ctx = supply_context(dataset, processed, inventory_engine=engine, reader=reader)
+            keys = [key for key in ctx.keys("") if (body.product is None or key[0] == body.product)
+                    and (body.store is None or key[1] == body.store)]
+            overview = {"dataset": ctx.metadata(), "series": len(keys), "limit": LIMIT}
+            if len(keys) > LIMIT or not keys:
+                return {**overview, "limited": len(keys) > LIMIT}
+            end = body.end or sales.dates[-1]
+            start = body.start or end - timedelta(days=min(29, end.toordinal() - 1))
+            if start > end or (end - start).days >= 366:
+                raise HTTPException(422, "Choose an inclusive sales period of at most 366 days.")
+            observations = defaultdict(list)
+            for row in sales.matching(Filters(start=start, end=end, product=body.product, store=body.store)):
+                observations[row.product, row.store].append(row)
+            models = models_for(reader, dataset.version, keys, prefer_planning=True)
+            today = utc_now().date()
+            purchasing, schedules, mapping = (purchase_status(reader, dataset.version, set(keys), today)
+                                              if not read_only else (None, {}, {}))
+            metrics = defaultdict(list)
+            rows, advice, outlook = [], [], []
+            for key in keys:
+                as_of = ctx.assessment_day(key)
+                stock = ctx.stock(key, False)
+                forecast, _, model, note = forecast_evidence(ctx, key, models.get(key), artifacts, HORIZON)
+                usable = forecast if model and model["status"] == "ready" else []
+                projected = total_if_complete(usable, HORIZON)
+                outlook.append((as_of, usable))
+                invalid = ctx.inventory.invalid_demand_days.get(key, set())
+                _, unit_cost = (acquisition_cost(reader, dataset.version, key, body.currency, max(1, as_of - 179), as_of)
+                                if body.currency and not read_only and stock["source_kind"] != "simulated" else (None, None))
+                overlap = stock["source_kind"] != "ledger" and bool(schedules.get(mapping.get(key)))
+                finance = financial_metrics(observations[key], stock, {},
+                    {day for day in invalid if start.toordinal() <= day <= end.toordinal()},
+                    start.toordinal(), end.toordinal(), unit_cost, None, None, False, [], HORIZON)
+                exposure = financial_metrics([], stock, {}, set(), as_of, as_of, None, None, None, False,
+                                             [] if overlap else usable, HORIZON)
+                observed = observed_stock_demand(ctx, key, max(1, as_of - 89))
+                review = assess_stock(stock, observed, as_of, 90, StockThresholds(), usable, model, unit_cost)
+                signals = forecast_alerts(models.get(key))
+                for name, value in {
+                    "recorded_revenue": finance["recorded_revenue"] if body.confirmed_sales_currency else None,
+                    "inventory_value": finance["current_inventory_value"],
+                    "stockout_exposure": exposure["forecast_unmet_units"], "excess_stock": review["excess_units"],
+                    "blocked_capital": review["blocked_capital"], "forecast_units": projected,
+                }.items():
+                    metrics[name].append(value)
+                if today.toordinal() - as_of > MAX_FORECAST_AGE:
+                    review["notes"].append("Historical assessment is stale for live decisions.")
+                if overlap:
+                    review["notes"].append("Snapshot inbound cannot be reconciled with open orders for this item.")
+                rows.append({"product": key[0], "store": key[1], "stock": stock["units"], "stock_source": stock["source_kind"],
+                             "stock_date": stock["source_date"], "assessment_date": day_string(as_of),
+                             "forecast_origin": model["origin"] if model else None, "forecast_note": note,
+                             "unmet": exposure["forecast_unmet_units"], "excess": review["excess_units"],
+                             "signals": signals, "warnings": review["notes"]})
+                finding = recommend(key, {"abc": None, "xyz": None}, review, exposure,
+                    {"monitoring_priority": None, "review_days": None, "warnings": []}, signals, None, body.currency, None)
+                if finding and finding["impact"] and finding["topic"] == "excess":
+                    finding["impact"]["kind"] = "invoice_cost_estimate_of_excess"
+                advice.append(finding)
+            dates = {day for day, _ in outlook}
+            trend = ([{"date": day_string(outlook[0][0] + i + 1), "units": fsum(values[i] for _, values in outlook)}
+                      for i in range(HORIZON)] if len(dates) == 1 and all(len(values) == HORIZON for _, values in outlook) else [])
+            return {**overview, "limited": False, "start": start, "end": end, "currency": body.currency,
+                    "metrics": {name: total(values) for name, values in metrics.items()}, "purchasing": purchasing,
+                    "outlook": trend, "rows": rows, "recommendations": prioritized(advice)}
+
+    return router

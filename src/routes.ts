@@ -2,6 +2,7 @@ import { LayoutDashboard, Database, ChartNoAxesCombined, Activity, ShieldAlert, 
 
 export const routes = [
   { path: '/', name: 'Overview', icon: LayoutDashboard, group: 'Workspace', description: 'Review the retail operations dashboard.' },
+  { path: '/command-center', name: 'Business Command Center', icon: Activity, group: 'Workspace', description: 'Review current business evidence and planning exceptions.' },
   { path: '/data-center', name: 'Data Center', icon: Database, group: 'Workspace', description: 'Upload a retail CSV, review its quality, and choose the active version.' },
   { path: '/demand-analytics', name: 'Demand Analytics', icon: ChartNoAxesCombined, group: 'Workspace', description: 'Explore sales volume, product performance, and demand patterns.' },
   { path: '/forecast-studio', name: 'Forecast Studio', icon: Activity, group: 'Planning', description: 'Generate multi-day demand forecasts from trained models.' },
