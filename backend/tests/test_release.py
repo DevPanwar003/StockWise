@@ -39,8 +39,13 @@ def test_public_mode_preserves_read_routes_and_does_not_persist_previews(client,
         assert public.get("/api/health/ready").status_code == 200
         assert public.get("/api/capabilities").json() == {"read_only": True}
         assert public.get("/openapi.json").status_code == 404
+        for path in ("/api/alerts", "/api/monitoring", "/api/decisions", "/api/reports",
+                     "/api/reports/schedules", "/api/operations", "/api/operations/csv"):
+            assert public.get(path).status_code == 403
         assert public.get(f"/api/datasets/{draft['id']}/original").status_code == 403
         for path in [
+            "/api/command-center", "/api/alerts/evaluate", "/api/monitoring/run", "/api/decisions",
+            "/api/reports/schedules/daily/run", f"/api/operations/outcomes/{draft['id']}",
             "/api/datasets", f"/api/datasets/{draft['id']}/activate", "/api/models/runs",
             f"/api/datasets/{draft['id']}/remap", "/api/forecasts/save",
             f"/api/models/runs/{draft['id']}/selection", f"/api/scenarios/{draft['id']}/save",

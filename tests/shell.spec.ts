@@ -4,6 +4,14 @@ import { routes } from '../src/routes'
 test.use({ baseURL: async ({}, use) => { await use(process.env.STOCKWISE_TEST_URL) } })
 
 test('every page loads through the sidebar and as a direct URL without browser errors', async ({ page }) => {
+  test.setTimeout(90_000)
+  const workspaces: Record<string, string> = {
+    '/operations': 'History filters',
+    '/decisions': 'New proposal',
+    '/alerts': 'Alert inbox',
+    '/command-center': 'Automated monitoring',
+    '/reports': 'Report schedule',
+  }
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
@@ -16,7 +24,11 @@ test('every page loads through the sidebar and as a direct URL without browser e
     await expect(link).toHaveAttribute('aria-current', 'page')
     await page.reload()
     await expect(page.getByRole('heading', { level: 1, name: route.name, exact: true })).toBeVisible()
-    if (route.path !== '/') await expect(page.getByText(route.description)).toBeVisible()
+    if (workspaces[route.path]) {
+      await expect(page.getByRole('region', { name: workspaces[route.path], exact: true })).toBeVisible()
+    } else if (route.path !== '/') {
+      await expect(page.getByText(route.description)).toBeVisible()
+    }
   }
   await page.goto('/missing')
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
@@ -70,9 +82,11 @@ for (const width of [320, 768]) {
     await page.getByRole('button', { name: 'Open navigation' }).click()
     const drawer = page.getByRole('dialog', { name: 'Workspace navigation' })
     await expect(drawer).toBeVisible()
-    await drawer.getByRole('link', { name: 'Reports' }).click()
+    await drawer.getByRole('link', { name: 'Report Center', exact: true }).click()
     await expect(drawer).toHaveCount(0)
-    await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Report Center', exact: true })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Report schedule' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await expect(page.getByRole('button', { name: 'Open navigation' })).toBeFocused()
   })
 }
