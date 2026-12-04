@@ -1,4 +1,6 @@
-import { units } from './demand-analytics/api'
+import { EvidenceState } from './ui/PageState'
+import { TableRegion } from './ui/TableRegion'
+import { formatCurrency, formatValue, percent as formatPercent } from './ui/format'
 
 type Scope = { product: string | null; store: string | null }
 type Quality = { name: string; status: string; holdout: Record<string, number | null> | null }
@@ -15,8 +17,8 @@ export type Snapshot = {
   priority_decisions: { pending: number; rows: { id: string; action: string; scope: Scope }[] } | null
 }
 
-const unavailable = (value: number | null | undefined) => value == null ? 'Unavailable' : units(value)
-const percent = (value: number | null) => value === null ? 'Unavailable' : (value * 100).toFixed(1) + '%'
+const unavailable = formatValue
+const percent = (value: number | null) => formatValue(value, formatPercent)
 const money = new Set(['recorded_revenue', 'inventory_value', 'blocked_capital'])
 const local = (at: string) => new Date(at).toLocaleString()
 
@@ -36,15 +38,15 @@ export default function ReportPreview({ report }: { report: Snapshot }) {
     {report.warnings.length > 0 && <section><h3>Coverage and limitations</h3><ul>{report.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul></section>}
     <section><h3>Business metrics</h3>
       <p>Revenue uses recorded sales in the period. Stock, forecasts and purchasing reflect evidence at capture. Blocked capital is included in inventory value.</p>
-      <div className="table-scroll da-table" tabIndex={0}><table>
+      <TableRegion className="da-table" label="Business metrics table"><table>
         <thead><tr><th>Metric</th><th>Value</th><th>Provenance</th><th>Series covered</th></tr></thead>
         <tbody>{report.metrics.map(item => <tr key={item.metric}><th scope="row">{item.label}</th>
-          <td>{unavailable(item.value)}{item.value !== null && money.has(item.metric) && ' ' + report.currency}</td>
+          <td>{money.has(item.metric) ? formatCurrency(item.value, report.currency) : unavailable(item.value)}</td>
           <td>{item.provenance}</td><td>{item.covered} / {item.series}</td></tr>)}</tbody>
-      </table></div>
+      </table></TableRegion>
     </section>
     <section><h3>Inventory health and forecast quality</h3>
-      {!report.series.length ? <p>Series evidence unavailable.</p> : <div className="table-scroll da-table" tabIndex={0}><table>
+      {!report.series.length ? <EvidenceState kind="unavailable">Series evidence unavailable.</EvidenceState> : <TableRegion className="da-table" label="Inventory health and forecasts table"><table>
         <thead><tr><th>Exact series</th><th>On hand</th><th>Projected shortages</th><th>Estimated excess</th><th>Forecast evidence</th></tr></thead>
         <tbody>{report.series.map(row => <tr key={JSON.stringify([row.product, row.store])}>
           <th scope="row">{row.product} / {row.store ?? 'Storeless'}</th>
@@ -55,16 +57,16 @@ export default function ReportPreview({ report }: { report: Snapshot }) {
             <small>Holdout MAE {unavailable(row.forecast_quality?.holdout?.mae)}</small>
             <small>{Object.entries(row.monitoring).filter(([, value]) => value.status === 'detected').map(([key]) => key).join(', ')}</small></td>
         </tr>)}</tbody>
-      </table></div>}
+      </table></TableRegion>}
     </section>
     <section><h3>Purchasing and supplier performance</h3>
       <p>Recorded outstanding orders {unavailable(report.purchasing?.orders)} · Overdue lines {unavailable(report.purchasing?.overdue)}</p>
-      {!report.supplier?.rows.length ? <p>Comparable supplier evidence unavailable.</p> : <div className="table-scroll da-table" tabIndex={0}><table>
+      {!report.supplier?.rows.length ? <EvidenceState kind="unavailable">Comparable supplier evidence unavailable.</EvidenceState> : <TableRegion className="da-table" label="Supplier performance table"><table>
         <thead><tr><th>Supplier ({report.supplier.currency})</th><th>Due lines</th><th>On time</th><th>OTIF</th><th>Mean lead days</th></tr></thead>
         <tbody>{report.supplier.rows.map(row => <tr key={row.supplier_id}><th scope="row">{row.name}</th>
           <td>{row.due_lines}</td><td>{percent(row.on_time_rate)}</td><td>{percent(row.otif_rate)}</td>
           <td>{unavailable(row.lead_mean_days)} ({row.lead_samples} observations)</td></tr>)}</tbody>
-      </table></div>}
+      </table></TableRegion>}
     </section>
     <section><h3>Priority decisions</h3>
       <p>{report.priority_decisions ? report.priority_decisions.pending + ' pending intents at capture · up to ten shown' : 'Decision evidence unavailable.'}</p>

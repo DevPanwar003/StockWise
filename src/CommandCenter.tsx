@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { amount, units } from './demand-analytics/api'
+import { formatCurrency, formatValue as fmt, units } from './ui/format'
 import { inventorySourceLabel } from './InventorySourceNotice'
 import './demand-analytics/demand.css'
 import './command-center.css'
@@ -31,7 +31,6 @@ type Report = {
   recommendations: { product: string; store: string | null; urgency: string; quality: string; topic: string; title: string; action: string; module: string }[]
 }
 const recommendationKinds: Record<string, string> = { shortage: 'purchase', excess: 'excess_stock', forecast: 'model_review', supplier: 'supplier' }
-const fmt = (v: number | null) => v === null ? 'Unavailable' : units(v)
 
 export default function CommandCenter() {
   const [query, setQuery] = useState<object>({})
@@ -99,7 +98,7 @@ export default function CommandCenter() {
         {kpis.map(([id, label, description, monetary]) => {
           const item = report.metrics[id]
           return <article key={id} className="panel cc-card"><h2>{label}</h2>
-            <strong>{item.value === null ? 'Unavailable' : monetary ? amount(item.value) + ' ' + report.currency : units(item.value)}</strong>
+            <strong>{monetary ? formatCurrency(item.value, report.currency) : fmt(item.value)}</strong>
             <p>{description}</p><small>{item.covered}/{item.series} series supported</small></article>
         })}
         <article className="panel cc-card"><h2>Pending purchase orders</h2><strong>{fmt(report.purchasing?.orders ?? null)}</strong>

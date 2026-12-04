@@ -23,4 +23,5 @@ export const routes = [
 
 export type WorkspaceRoute = (typeof routes)[number]
 export type WorkspacePath = WorkspaceRoute['path']
+export const plannedPaths: ReadonlySet<WorkspacePath> = new Set(['/settings', '/promotion-lab'])
 export const groups = ['Workspace', 'Planning', 'Intelligence'] as const

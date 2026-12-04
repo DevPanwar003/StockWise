@@ -1,3 +1,4 @@
+import { TableRegion } from './ui/TableRegion'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useReadOnly } from './capabilities'
@@ -153,13 +154,13 @@ export default function DecisionCenter() {
         <button className="button" disabled={loading}>Apply decision filters</button>
       </form>
       {loading ? <p role="status">Loading decisions…</p> : rows.length === 0 ? <p>No decisions match these filters.</p> :
-        <div className="table-scroll da-table" tabIndex={0}><table>
+        <TableRegion className="da-table" label="Decision inbox table"><table>
           <thead><tr><th>Proposal</th><th>Product</th><th>Store</th><th>State</th></tr></thead>
           <tbody>{rows.map(row => <tr key={row.id}>
             <td><button className="da-text-button" disabled={waiting} onClick={() => void perform(() => show(row.id))}>{kinds[row.scope.kind]}</button></td>
             <td>{row.scope.product}</td><td>{row.scope.store ?? 'Storeless'}</td><td>{row.status}</td>
           </tr>)}</tbody>
-        </table></div>}
+        </table></TableRegion>}
       {offset > 0 && <button className="button" onClick={() => setOffset(offset - 50)}>Previous</button>}
       {nextOffset !== null && <button className="button" onClick={() => setOffset(nextOffset)}>Next</button>}
     </section>

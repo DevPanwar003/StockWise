@@ -1,3 +1,5 @@
+import { units } from '../ui/format'
+
 export type Dimension = 'store' | 'product' | 'category'
 export type Grain = 'day' | 'week' | 'month'
 
@@ -97,10 +99,7 @@ export const loadOptions = (filters: Filters, version: number, dimension: Dimens
 export const loadRecords = (filters: Filters, version: number, offset: number, start: string | undefined, end: string | undefined, signal: AbortSignal) =>
   request<Records>('/records', { ...filters, version, offset, start_for_rows: start, end_for_rows: end }, signal)
 
-export const units = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 6 })
-export const amount = (value: number) => value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-export const percent = (value: number) => value.toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 1 })
-export const compact = (value: number) => value.toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: 1 })
+export { units, amount, percent, compact } from '../ui/format'
 export const display = (value: number | null, format = units) => value === null ? '—' : format(value)
 
 export function dayLabel(day: string) {
@@ -111,4 +110,3 @@ export function dayLabel(day: string) {
 export function monthLabel(month: number) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2020, month - 1, 1)))
 }
-

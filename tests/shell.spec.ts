@@ -5,6 +5,7 @@ test.use({ baseURL: async ({}, use) => { await use(process.env.STOCKWISE_TEST_UR
 
 test('every page loads through the sidebar and as a direct URL without browser errors', async ({ page }) => {
   test.setTimeout(90_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
   const workspaces: Record<string, string> = {
     '/operations': 'History filters',
     '/decisions': 'New proposal',
@@ -22,6 +23,7 @@ test('every page loads through the sidebar and as a direct URL without browser e
     await link.click()
     await expect(page.getByRole('heading', { level: 1, name: route.name, exact: true })).toBeVisible()
     await expect(link).toHaveAttribute('aria-current', 'page')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440)
     await page.reload()
     await expect(page.getByRole('heading', { level: 1, name: route.name, exact: true })).toBeVisible()
     if (workspaces[route.path]) {
@@ -45,6 +47,14 @@ test('theme persists, sidebar collapses, and page search handles matches and emp
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await page.getByRole('button', { name: 'Switch to dark theme' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' })
+  const intelligence = navigation.getByRole('button', { name: 'Intelligence', exact: true })
+  await intelligence.click()
+  await expect(intelligence).toHaveAttribute('aria-expanded', 'false')
+  await expect(navigation.getByRole('link', { name: 'Settings', exact: true })).toBeHidden()
+  await intelligence.press('Enter')
+  await expect(intelligence).toHaveAttribute('aria-expanded', 'true')
+  await expect(navigation.getByText('Planned', { exact: true }).first()).toBeVisible()
   await page.getByRole('button', { name: 'Collapse sidebar' }).click()
   await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
   await page.keyboard.press('Control+k')
@@ -73,7 +83,7 @@ test('the sales period updates sample figures and the chart supports keyboard to
   await expect(page.getByRole('heading', { name: 'Forecast Studio' })).toBeVisible()
 })
 
-for (const width of [320, 768]) {
+for (const width of [320, 390, 768]) {
   test(`mobile navigation and layout at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     await page.goto('/')
@@ -90,4 +100,3 @@ for (const width of [320, 768]) {
     await expect(page.getByRole('button', { name: 'Open navigation' })).toBeFocused()
   })
 }
-

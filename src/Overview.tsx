@@ -1,3 +1,4 @@
+import { TableRegion } from './ui/TableRegion'
 import { useState, type ReactNode } from 'react'
 import { Activity, ArrowUpRight, Boxes, CalendarDays, ChevronDown, ChevronRight, Database, DollarSign, FlaskConical, Package, PackagePlus, ShieldAlert, ShoppingBag, type LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -64,7 +65,7 @@ export default function Overview() {
       </div><span className="period-date">{sample.range}</span></div>
     </div>
 
-    <div className="dataset-status"><FlaskConical size={17} aria-hidden /><strong>Demo dataset</strong><span>Illustrative retail figures · Jun 2025 snapshot</span><Link to="/data-center">Data Center <ChevronRight size={15} aria-hidden /></Link></div>
+    <div className="dataset-status"><FlaskConical size={17} aria-hidden /><strong>Demo dataset</strong><span>Illustrative retail figures from June 2025. Command Center shows active workspace evidence.</span><Link to="/command-center">Open Command Center <ChevronRight size={15} aria-hidden /></Link></div>
 
     <div className="kpi-grid">
       <Kpi title="Sales revenue" value={sample.revenue} change={sample.changes[0]} detail="vs. previous period" icon={DollarSign} tone="good" />
@@ -80,10 +81,10 @@ export default function Overview() {
         <ul className="inventory-list">{inventory.map(item => <li key={item.label}><i className={item.tone} aria-hidden /><span>{item.label}</span><strong>{item.count}</strong><small>{item.share}</small></li>)}</ul>
       </Panel>
       <Panel id="top-products" title="Top-selling products" subtitle="Ranked by sample units sold · Jun 1–30">
-        <div className="table-scroll" tabIndex={0} role="region" aria-label="Top-selling products table">
+        <TableRegion label="Top-selling products table">
           <table><thead><tr><th scope="col">Product</th><th scope="col">Category</th><th scope="col">Units</th><th scope="col">Revenue</th></tr></thead>
             <tbody>{products.map(product => <tr key={product.sku}><td><strong>{product.name}</strong><small>{product.sku}</small></td><td>{product.category}</td><td>{product.units}</td><td>{product.revenue}</td></tr>)}</tbody></table>
-        </div>
+        </TableRegion>
       </Panel>
       <Panel id="stockout-risk" title="Stockout risk" subtitle="3 of 18 sample at-risk SKUs · Jun 30">
         <ul className="detail-list risk-list">{risks.map(risk => <li key={risk.sku}><span className="row-icon warning"><Package size={16} aria-hidden /></span><div><strong>{risk.name}</strong><small>{risk.stock} · {risk.sku}</small></div><span className={`severity ${risk.severity === 'High' ? 'high' : 'warning'}`}>{risk.severity}</span></li>)}</ul>
@@ -102,4 +103,3 @@ export default function Overview() {
     </div>
   </m.div></LazyMotion>
 }
-

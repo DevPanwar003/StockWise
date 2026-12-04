@@ -24,7 +24,15 @@ test('Report Center schedules, generates, prints and downloads a snapshot', asyn
   await expect(history.getByRole('button', { name: 'Open report' })).toBeVisible({ timeout: 15_000 })
   await history.getByRole('button', { name: 'Open report' }).click()
   const preview = page.getByRole('article', { name: 'Report preview' })
-  await expect(preview.getByText('20 USD', { exact: true })).toBeVisible()
+  await expect(preview.getByText('20.00 USD', { exact: true })).toBeVisible()
+  const tableRegion = preview.getByRole('region', { name: 'Business metrics table' })
+  await tableRegion.focus()
+  await expect(tableRegion).toBeFocused()
+  await expect(tableRegion.getByRole('columnheader', { name: 'Metric', exact: true })).toHaveCSS('position', 'sticky')
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 850 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
   const href = await preview.getByRole('link', { name: 'Download report CSV' }).getAttribute('href')
   expect(href).toBeTruthy()
   const csv = await request.get(href!)

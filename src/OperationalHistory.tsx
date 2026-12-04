@@ -1,3 +1,6 @@
+import { EvidenceState } from './ui/PageState'
+import { formatValue, percent as formatPercent } from './ui/format'
+import { TableRegion } from './ui/TableRegion'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useReadOnly } from './capabilities'
@@ -19,7 +22,7 @@ type History = {
     wape: number | null; bias: number; artifact_version: string }[] }
 }
 const number = (value: number | null) => value === null ? 'Unavailable' : value.toLocaleString(undefined, { maximumFractionDigits: 2 })
-const percent = (value: number | null) => value === null ? 'Unavailable' : (100 * value).toFixed(1) + '%'
+const percent = (value: number | null) => formatValue(value, formatPercent)
 const duration = (value: Duration) => value.seconds === null ? 'Unavailable' : number(value.seconds / 3600) + ' h · ' + value.sample_count + ' alerts'
 
 export default function OperationalHistory() {
@@ -95,7 +98,7 @@ export default function OperationalHistory() {
       <button className="button" disabled={busy || !history} onClick={() => void exportCsv()}>Export history CSV</button>
       {exportError && <p role="alert">{exportError}</p>}
     </section>
-    {busy && <p role="status">Loading operational history…</p>}
+    {busy && <EvidenceState kind="loading">Loading operational history…</EvidenceState>}
     {error && <p role="alert">{error} <button className="da-text-button" onClick={() => refresh(value => value + 1)}>Retry</button></p>}
     {history && <>
       <section className="panel cc-card" aria-label="Operational metrics">
@@ -111,7 +114,7 @@ export default function OperationalHistory() {
       </section>
       <section className="panel cc-card" aria-label="Operational timeline">
         <h2>Operational timeline</h2>
-        {!history.rows.length ? <p>No events match the selected filters.</p> : <div className="table-scroll da-table" tabIndex={0}>
+        {!history.rows.length ? <EvidenceState kind="empty">No events match the selected filters.</EvidenceState> : <TableRegion className="da-table" label="Operational events table">
           <table><thead><tr><th>Local time</th><th>Category</th><th>Event</th><th>Recorded scope</th><th>Evidence</th></tr></thead>
             <tbody>{history.rows.map(row => <tr key={row.category + row.id}>
               <td>{new Date(row.at).toLocaleString()}</td><td>{row.category}</td>
@@ -123,7 +126,7 @@ export default function OperationalHistory() {
                 <Link to={categoryLinks[row.category]}>Open workspace</Link>}
                 <small>{row.reference}</small></td>
             </tr>)}</tbody></table>
-        </div>}
+        </TableRegion>}
         {offset > 0 && <button className="button" onClick={() => setOffset(offset - 50)}>Previous events</button>}
         {history.next_offset !== null && <button className="button" onClick={() => setOffset(history.next_offset!)}>Next events</button>}
       </section>
@@ -131,14 +134,14 @@ export default function OperationalHistory() {
         <h2>Observed forecast performance</h2>
         <p>Recorded holdout observations from completed runs in this period. These are backtest results. Live forecast outcomes require separate dated evidence.</p>
         {history.forecast.limited && <p>Showing evidence from the latest 30 scoped runs.</p>}
-        {!history.forecast.rows.length ? <p>No compatible holdout evidence.</p> : <div className="table-scroll da-table" tabIndex={0}>
+        {!history.forecast.rows.length ? <p>No compatible holdout evidence.</p> : <TableRegion className="da-table" label="Observed forecast performance table">
           <table><thead><tr><th>Series and model</th><th>Holdout dates</th><th>Observations</th><th>MAE</th><th>RMSE</th><th>WAPE</th><th>Bias</th></tr></thead>
             <tbody>{history.forecast.rows.map(row => <tr key={row.run_id}><th scope="row">{row.product} / {row.store ?? 'Storeless'}
               <small>{row.model} · Dataset v{row.version} · artifact {row.artifact_version.slice(0, 8)}</small></th>
               <td>{row.first} to {row.last}</td><td>{row.observations}</td><td>{number(row.mae)}</td>
               <td>{number(row.rmse)}</td><td>{percent(row.wape)}</td><td>{number(row.bias)}</td></tr>)}</tbody>
           </table>
-        </div>}
+        </TableRegion>}
         <Link to="/model-lab">Open Model Lab</Link>
       </section>
     </>}

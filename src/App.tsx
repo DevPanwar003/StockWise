@@ -1,8 +1,9 @@
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
-import { ArrowLeft, Boxes, ChevronRight, CircleHelp, Database, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, X } from 'lucide-react'
+import { ArrowLeft, Boxes, ChevronDown, ChevronRight, CircleHelp, Database, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, X } from 'lucide-react'
 import { useReadOnly } from './capabilities'
-import { groups, routes, type WorkspaceRoute } from './routes'
+import { PageState } from './ui/PageState'
+import { groups, plannedPaths, routes, type WorkspaceRoute } from './routes'
 
 const DataCenter = lazy(() => import('./data-center/DataCenter'))
 const ScenarioPlanner = lazy(() => import('./scenarios/ScenarioPlanner'))
@@ -27,23 +28,45 @@ class PageBoundary extends Component<{ children: ReactNode; name: string }, { fa
   static getDerivedStateFromError() { return { failed: true } }
 
   render() {
-    if (this.state.failed) return <section className="panel empty" role="alert">
-      <h2>{this.props.name} could not load</h2>
+    if (this.state.failed) return <PageState title={this.props.name + ' could not load'} kind="error">
       <button className="button" onClick={() => window.location.reload()}>Reload page</button>
-    </section>
+    </PageState>
     return this.props.children
   }
 }
 
-function Navigation({ onNavigate }: { onNavigate?: () => void }) {
+function Navigation({ onNavigate, compact = false }: { onNavigate?: () => void; compact?: boolean }) {
+  const id = useId()
+  const { pathname } = useLocation()
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set())
+  useEffect(() => {
+    const group = routes.find(route => route.path === pathname)?.group
+    if (group) setClosed(previous => new Set([...previous].filter(item => item !== group)))
+  }, [pathname])
+
   return <nav aria-label="Main navigation" className="navigation">
-    {groups.map(group => <div className="nav-group" key={group}>
-      <div className="group-label">{group}</div>
-      {routes.filter(route => route.group === group).map(({ path, name, icon: Icon }) =>
-        <NavLink key={path} end={path === '/'} to={path} onClick={onNavigate} className="nav-link" title={name}>
-          <Icon size={17} aria-hidden /><span>{name}</span>
-        </NavLink>)}
-    </div>)}
+    {groups.map(group => {
+      const expanded = compact || !closed.has(group)
+      const groupId = id + group
+      return <div className="nav-group" key={group}>
+        {!compact && <button className="group-label" aria-expanded={expanded} aria-controls={groupId} onClick={() => {
+          setClosed(current => {
+            const next = new Set(current)
+            if (next.has(group)) next.delete(group)
+            else next.add(group)
+            return next
+          })
+        }}>{group}<ChevronDown size={14} aria-hidden /></button>}
+        <div id={groupId} hidden={!expanded}>
+          {routes.filter(route => route.group === group).map(({ path, name, icon: Icon }) =>
+            <NavLink key={path} end={path === '/'} to={path} onClick={onNavigate} className="nav-link"
+              title={plannedPaths.has(path) ? name + ' (planned)' : name}>
+              <Icon size={17} aria-hidden /><span>{name}</span>
+              {plannedPaths.has(path) && <small className="planned-label" aria-hidden>Planned</small>}
+            </NavLink>)}
+        </div>
+      </div>
+    })}
   </nav>
 }
 
@@ -63,16 +86,14 @@ function WorkspaceBadge() {
 function EmptyPage({ route }: { route?: WorkspaceRoute }) {
   const Icon = route?.icon ?? CircleHelp
   return <><h1>{route?.name ?? 'Page not found'}</h1>
-    <section className="panel empty">
-      <span className="empty-icon"><Icon size={26} aria-hidden /></span>
-      <h2>{route ? 'Available in a future phase' : 'This page could not be found'}</h2>
+    <PageState title={route ? 'Planned workspace' : 'This page could not be found'} icon={<Icon size={26} aria-hidden />}>
       <p>{route?.description ?? 'Choose a workspace page from the navigation.'}</p>
       <Link className="button" to="/"><ArrowLeft size={16} /> Back to Overview</Link>
-    </section></>
+    </PageState></>
 }
 
 function LoadingOverview() {
-  return <div role="status" aria-label="Loading overview" className="loading">
+  return <div role="status" aria-label="Loading workspace" className="loading">
     <div className="skeleton skeleton-heading" />
     <div className="kpi-grid">{Array.from({ length: 4 }, (_, i) => <div className="skeleton skeleton-kpi" key={i} />)}</div>
     <div className="skeleton skeleton-chart" />
@@ -129,7 +150,7 @@ export function App() {
   const results = routes.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()))
   return <div className={collapsed ? 'shell collapsed' : 'shell'}>
     <a href="#main-content" className="skip-link">Skip to content</a>
-    <aside className="sidebar"><Brand /><Navigation /><WorkspaceBadge /></aside>
+    <aside className="sidebar"><Brand /><Navigation compact={collapsed} /><WorkspaceBadge /></aside>
     <dialog ref={drawer} className="drawer" aria-label="Workspace navigation" onClose={() => mobileMenu.current?.focus()}>
       <div className="drawer-head"><Brand onNavigate={() => drawer.current?.close()} /><button className="icon-button" aria-label="Close navigation" onClick={() => drawer.current?.close()}><X size={20} /></button></div>
       <Navigation onNavigate={() => drawer.current?.close()} /><WorkspaceBadge />

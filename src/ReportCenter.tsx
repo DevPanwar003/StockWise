@@ -1,3 +1,5 @@
+import { EvidenceState } from './ui/PageState'
+import { TableRegion } from './ui/TableRegion'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useReadOnly } from './capabilities'
 import ReportPreview, { type Snapshot } from './ReportPreview'
@@ -83,7 +85,7 @@ export default function ReportCenter() {
   return <div className="demand-analytics command-center report-center">
     <header className="overview-head da-heading"><div><h1>Report Center</h1>
       <p>Generate a snapshot of the previous complete UTC day, Monday–Sunday week, or calendar month.</p></div></header>
-    {error && <p role="alert">{error}</p>}
+    {error && <EvidenceState kind="error">{error}</EvidenceState>}
     {notice && <p role="status">{notice}</p>}
     <section className="panel cc-card" aria-label="Report schedule">
       <h2>Report schedule</h2>
@@ -106,7 +108,7 @@ export default function ReportCenter() {
           setFilters(''); setOffset(0); reload(value => value + 1)
         })}>Generate now</button>
         {dirty && <p>Save schedule changes before generating.</p>}
-      </> : <p role="status">Loading schedules…</p>}
+      </> : <EvidenceState kind="loading">Loading schedules…</EvidenceState>}
     </section>
     <section className="panel cc-card" aria-label="Report history">
       <h2>Report history</h2>
@@ -124,8 +126,8 @@ export default function ReportCenter() {
         <label>History store ID<input name="store" maxLength={4096} defaultValue={new URLSearchParams(filters).get('store') ?? ''} /></label>
         <button className="button">Apply history filters</button>
       </form>
-      {!history ? <p role="status">Loading report history…</p> : history.rows.length === 0 ? <p>No reports match these filters.</p> :
-        <div className="table-scroll da-table" tabIndex={0}><table>
+      {!history ? <EvidenceState kind="loading">Loading report history…</EvidenceState> : history.rows.length === 0 ? <EvidenceState kind="empty">No reports match these filters.</EvidenceState> :
+        <TableRegion className="da-table" label="Report history table"><table>
           <thead><tr><th>Run</th><th>Exact scope filters</th><th>Reporting period</th><th>Status</th><th>Snapshot</th></tr></thead>
           <tbody>{history.rows.map(run => <tr key={run.id}>
             <td>#{run.id} · {run.cadence}<small>{run.trigger} · {local(run.queued_at)}</small></td>
@@ -136,7 +138,7 @@ export default function ReportCenter() {
               setPreview(await api<Snapshot>('/' + run.result?.report_id))
             })}>{run.result.duplicate ? 'Open existing report' : 'Open report'}</button>}</td>
           </tr>)}</tbody>
-        </table></div>}
+        </table></TableRegion>}
       {offset > 0 && <button className="button" onClick={() => setOffset(offset - 30)}>Previous</button>}
       {history?.next_offset != null && <button className="button" onClick={() => setOffset(history.next_offset!)}>Next</button>}
     </section>
