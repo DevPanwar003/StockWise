@@ -14,6 +14,7 @@ const ModelLab = lazy(() => import('./model-lab/ModelLab'))
 const FeatureStudio = lazy(() => import('./feature-studio/FeatureStudio'))
 const StatisticalLab = lazy(() => import('./statistical-lab/StatisticalLab'))
 const DemandAnalytics = lazy(() => import('./demand-analytics/DemandAnalytics'))
+const AlertCenter = lazy(() => import('./AlertCenter'))
 const CommandCenter = lazy(() => import('./CommandCenter'))
 const Overview = lazy(() => import('./Overview'))
 
@@ -150,6 +151,7 @@ export function App() {
           <Route path="/feature-studio" element={<PageBoundary key="feature-studio" name="Feature Engineering Studio"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Feature Engineering Studio" />}><FeatureStudio /></Suspense></PageBoundary>} />
           <Route path="/model-lab" element={<PageBoundary key="model-lab" name="Model Lab"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Model Lab" />}><ModelLab /></Suspense></PageBoundary>} />
           <Route path="/scenario-planner" element={<PageBoundary key="scenario-planner" name="Scenario Planner"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Scenario Planner" />}><ScenarioPlanner /></Suspense></PageBoundary>} />
+          <Route path="/alerts" element={<PageBoundary key="alerts" name="Alert Center"><Suspense fallback={<LoadingOverview />}><AlertCenter /></Suspense></PageBoundary>} />
           <Route path="/command-center" element={<PageBoundary key="command-center" name="Business Command Center"><Suspense fallback={<LoadingOverview />}><CommandCenter /></Suspense></PageBoundary>} />
           <Route path="/insights" element={<PageBoundary key="insights" name="Insights"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Insights" />}><Insights /></Suspense></PageBoundary>} />
           <Route path="/replenishment" element={<PageBoundary key="replenishment" name="Replenishment"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Replenishment" />}><Replenishment /></Suspense></PageBoundary>} />

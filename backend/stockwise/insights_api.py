@@ -124,12 +124,16 @@ def observed_stock_demand(ctx, key, start):
             if series is not None and day in series.days and day not in invalid and valid_units(series.days[day].units)}
 
 
-def forecast_alerts(selection):
+def forecast_signals(selection):
     if not selection:
-        return []
+        return {}
     run, choice, _ = selection
     signals = {**(run.result or {}).get("monitoring", {}), **(choice or {}).get("monitoring", {})}
-    return sorted(name for name, signal in signals.items() if signal.get("status") == "detected")
+    return signals
+
+
+def forecast_alerts(selection):
+    return sorted(name for name, signal in forecast_signals(selection).items() if signal.get("status") == "detected")
 
 
 def insights_router(engine: Engine, processed: Path, artifacts: Path) -> APIRouter:

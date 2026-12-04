@@ -33,6 +33,7 @@ from .purchase_orders import purchase_router
 from .replenishment_api import replenishment_router
 from .insights_api import insights_router
 from .command_center import command_router
+from .alert_api import alert_router
 from .scenario_api import scenario_router
 from .supplier_api import supplier_router
 from .supplier_performance import supplier_performance_router
@@ -281,6 +282,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(replenishment_router(engine, processed, settings.storage / "models", read_only=settings.read_only))
     api.include_router(insights_router(engine, processed, settings.storage / "models"))
     api.include_router(command_router(engine, processed, settings.storage / "models", settings.read_only))
+    api.include_router(alert_router(engine, processed, settings.storage / "models", settings.read_only))
     api.include_router(purchase_router(engine, settings.read_only))
     api.include_router(receipts_router(engine, settings.read_only))
     api.include_router(invoices_router(engine, settings.read_only))

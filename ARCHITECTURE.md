@@ -215,6 +215,10 @@ On-time means at least one accepted unit by the promise. OTIF requires the full 
 
 Scores are normalized weighted observations. Defaults weight on-time, fulfilment and OTIF at 30/30/40. Invoice matching is optional. Each weighted metric must meet the configurable minimum evidence count. No predictive rating is inferred. The report is read-only and requires narrowing above 5,000 scoped order lines.
 
+## Alert evaluation and lifecycle
+
+Explicit evaluation reuses Command Center evidence for up to 20 exact series. Per-run thresholds set critical timing, high unmet quantity, high delay, and evidence age. Stockout, excess, dead stock, delay, forecast monitoring, stale evidence and snapshot/order overlap use the existing evidence. Numerical impact is labeled as projected or observed. Unknown signals cannot clear an existing occurrence. Dismissal and manual resolution suppress re-opening until a later evaluation confirms recovery. Migration 0012 adds version-scoped occurrences and append-only transition events. The workspace lock serializes evaluate and transition writes. Operator audit records are local labels until authentication is introduced. Historical dataset occurrences remain in the inbox.
+
 ## Business Command Center
 
 The read-only overview uses one consistent evidence transaction for up to 20 exact product/store series. The selected date range filters recorded sales. Inventory, open order quantities, drift and 30-day projections use their current evidence dates. Revenue requires a confirmed common sales currency. Stock valuation and blocked capital use eligible prior posted invoice costs net of credits, and blocked capital is part of inventory value. Incomplete monetary or unit totals remain unavailable with visible coverage. Purchasing counts distinct issued orders with outstanding lines, and delay counts use promised dates and remaining quantities. The dashboard reuses forecast, stock review, financial and recommendation rules and has no inventory or purchasing write path.

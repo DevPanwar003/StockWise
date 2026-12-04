@@ -17,6 +17,7 @@ const kpis = [
 type Metric = { value: number | null; covered: number; series: number }
 type Report = {
   dataset: { version: number; filename: string; as_of: string } | null; series: number; limited?: boolean; limit: number
+  alerts?: { counts: Record<string, number>; priority: {id: string; category: string; severity: string; product: string; store: string | null}[] }
   start: string; end: string; currency: string | null
   metrics: Record<typeof kpis[number][0], Metric>
   outlook: { date: string; units: number }[]
@@ -108,6 +109,11 @@ export default function CommandCenter() {
           <Link to="/replenishment">Review purchasing</Link>
         </section>
       </div>
+      {report.alerts && <section className="panel cc-card"><h2>Priority alerts</h2>
+        <p>{Object.entries(report.alerts.counts).map(([name, count]) => count + ' ' + name).join(' · ')}</p>
+        {report.alerts.priority.map(row => <p key={row.id}>{row.severity} · {row.category.replaceAll('_', ' ')} · {row.product} / {row.store ?? 'Storeless'}</p>)}
+        <Link to="/alerts">Open Alert Center</Link>
+      </section>}
       <section className="panel cc-card"><h2>Prioritized recommendations</h2>
         {!report.recommendations.length && <p>No actions flagged in the available evidence.</p>}
         {report.recommendations.map(row => <article className="cc-action" key={JSON.stringify([row.product, row.store])}>
