@@ -2,6 +2,7 @@ import { LayoutDashboard, Database, ChartNoAxesCombined, Activity, ShieldAlert, 
 
 export const routes = [
   { path: '/', name: 'Overview', icon: LayoutDashboard, group: 'Workspace', description: 'Review the retail operations dashboard.' },
+  { path: '/decisions', name: 'Decision Center', icon: FileText, group: 'Workspace', description: 'Review and record decisions on current operational evidence.' },
   { path: '/alerts', name: 'Alert Center', icon: ShieldAlert, group: 'Workspace', description: 'Evaluate and review persistent inventory and forecasting alerts.' },
   { path: '/command-center', name: 'Business Command Center', icon: Activity, group: 'Workspace', description: 'Review current business evidence and planning exceptions.' },
   { path: '/data-center', name: 'Data Center', icon: Database, group: 'Workspace', description: 'Upload a retail CSV, review its quality, and choose the active version.' },

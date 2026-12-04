@@ -18,6 +18,7 @@ const kpis = [
 type Metric = { value: number | null; covered: number; series: number }
 type Report = {
   dataset: { version: number; filename: string; as_of: string } | null; series: number; limited?: boolean; limit: number
+  pending_decisions?: number
   alerts?: { counts: Record<string, number>; priority: {id: string; category: string; severity: string; product: string; store: string | null}[] }
   start: string; end: string; currency: string | null
   metrics: Record<typeof kpis[number][0], Metric>
@@ -27,8 +28,9 @@ type Report = {
   rows: { product: string; store: string | null; stock: number | null; stock_source: string; stock_date: string | null;
     assessment_date: string; forecast_origin: string | null; forecast_note: string; unmet: number | null; excess: number | null;
     signals: string[]; warnings: string[] }[]
-  recommendations: { product: string; store: string | null; urgency: string; quality: string; title: string; action: string; module: string }[]
+  recommendations: { product: string; store: string | null; urgency: string; quality: string; topic: string; title: string; action: string; module: string }[]
 }
+const recommendationKinds: Record<string, string> = { shortage: 'purchase', excess: 'excess_stock', forecast: 'model_review', supplier: 'supplier' }
 const fmt = (v: number | null) => v === null ? 'Unavailable' : units(v)
 
 export default function CommandCenter() {
@@ -82,6 +84,10 @@ export default function CommandCenter() {
       <p className="da-panel-note">Dates filter recorded sales. Stock, forecasts and open purchase orders use the latest available evidence for the same exact series.</p>
     </form>
     <MonitoringPanel onComplete={refreshAfterMonitoring} />
+    {report?.pending_decisions !== undefined && <section className="panel cc-card">
+      <h2>Pending decisions</h2><p>{report.pending_decisions} pending in this product and store scope.</p>
+      <Link to="/decisions">Open Decision Center</Link>
+    </section>}
     {loading && <div className="skeleton skeleton-chart" role="status" aria-label="Loading command center" />}
     {error && <p role="alert" className="da-status da-error">{error} <button className="da-text-button" onClick={() => setQuery({ ...query })}>Retry</button></p>}
     {report && !report.dataset && <section className="panel empty"><h2>No active dataset</h2><Link className="button" to="/data-center">Open Data Center</Link></section>}
@@ -122,7 +128,10 @@ export default function CommandCenter() {
         {!report.recommendations.length && <p>No actions flagged in the available evidence.</p>}
         {report.recommendations.map(row => <article className="cc-action" key={JSON.stringify([row.product, row.store])}>
           <strong>{row.title}</strong><small>{row.product} / {row.store ?? 'Storeless'} · {row.urgency} · {row.quality}</small>
-          <p>{row.action}</p><Link to={'/' + row.module}>Open {row.module.replaceAll('-', ' ')}</Link></article>)}
+          <p>{row.action}</p><Link to={'/' + row.module}>Open {row.module.replaceAll('-', ' ')}</Link>
+          {report.pending_decisions !== undefined && recommendationKinds[row.topic] && <p><Link to={'/decisions?' + new URLSearchParams({
+            kind: recommendationKinds[row.topic], product: row.product, store: row.store ?? '',
+          })}>Review decision evidence</Link></p>}</article>)}
       </section>
       <section className="panel cc-card"><h2>Inventory health and forecast evidence</h2>
         <div className="table-scroll da-table" tabIndex={0} role="region" aria-label="Series evidence">

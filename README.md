@@ -10,6 +10,7 @@ A retailer can have enough stock overall and still run out of the wrong product 
 
 | Workspace | What it does |
 | --- | --- |
+| Decision Center | Preview current evidence, submit a proposal, and record approval or rejection without executing actions. Pending proposals expire after 24 hours. |
 | Automated monitoring | In Command Center, schedule or run bounded alert evaluations and review UTC-backed execution history in local time. |
 | Alert Center | Manually evaluate exceptions and review persistent alerts, evidence and transition history. |
 | Business Command Center | Review recorded sales, inventory estimates, open orders, forecast drift, and recommended actions across up to 20 exact product/store series. |
@@ -19,6 +20,10 @@ A retailer can have enough stock overall and still run out of the wrong product 
 | Model Lab and Forecast Studio | Train eligible baselines, exponential smoothing, Ridge, Random Forest, and optional XGBoost. Compare chronological backtests and export saved-model forecasts. |
 | Inventory Risk and Replenishment | Examine observed or opt-in estimated stock, assess replenishment risk, and optimize a purchase plan under a budget. |
 | Insights and Scenario Planner | Reconcile next-day forecasts to model inputs, inspect business evidence, and compare saved demand and inventory scenarios. |
+
+### Decision review
+
+Open Decision Center from the Command Center or a qualifying alert or recommendation. Preview the exact product/store scope and review the confirmed evidence, estimates and assumptions before submitting. Transfer reviews also name a distinct recipient store. A proposal records intent and leaves quantities, commercial terms and transfer feasibility to the linked workflows. Approval rechecks evidence and is blocked after the 24-hour review window or if the proposal has been superseded. The Decision Center is private to the existing writable workspace boundary.
 
 ### Automated monitoring
 

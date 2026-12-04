@@ -35,6 +35,7 @@ from .replenishment_api import replenishment_router
 from .insights_api import insights_router
 from .command_center import command_router
 from .alert_api import alert_router
+from .decision_api import decision_router
 from .monitoring import monitor_until_stopped
 from .monitoring_api import monitoring_router
 from .scenario_api import scenario_router
@@ -293,6 +294,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(replenishment_router(engine, processed, settings.storage / "models", read_only=settings.read_only))
     api.include_router(insights_router(engine, processed, settings.storage / "models"))
     api.include_router(command_router(engine, processed, settings.storage / "models", settings.read_only))
+    api.include_router(decision_router(engine, processed, settings.storage / "models", settings.read_only))
     api.include_router(monitoring_router(engine, settings.read_only))
     api.include_router(alert_router(engine, processed, settings.storage / "models", settings.read_only))
     api.include_router(purchase_router(engine, settings.read_only))

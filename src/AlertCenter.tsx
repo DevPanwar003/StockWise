@@ -24,6 +24,9 @@ async function request<T>(path: string, body?: object, signal?: AbortSignal): Pr
   return data
 }
 
+const decisionKinds: Record<string, string> = { stockout: 'purchase', excess: 'excess_stock', dead_stock: 'excess_stock',
+  supplier_delay: 'supplier', demand_drift: 'model_review', forecast_deterioration: 'model_review' }
+
 export default function AlertCenter() {
   const readOnly = useReadOnly()
   const [filters, setFilters] = useState({ severity: '', status: '', category: '', product: '', store: '' })
@@ -137,6 +140,8 @@ export default function AlertCenter() {
         <p>Stock date {detail.evidence.stock_date ?? 'Unavailable'} · Forecast origin {detail.evidence.forecast_origin ?? 'Unavailable'} · Assessed {detail.evidence.assessment_date}</p>
         <p>{detail.evidence.impact ? `${detail.evidence.impact.estimated ? 'Estimated' : 'Observed'} impact: ${units(detail.evidence.impact.value)} ${detail.evidence.impact.unit}.` : 'Numerical impact unavailable.'}</p>
         <p>{detail.action} <Link to={'/' + detail.module}>Open module</Link></p>
+        {decisionKinds[detail.category] && (detail.status === 'open' || detail.status === 'acknowledged') &&
+          <p><Link to={'/decisions?' + new URLSearchParams({ kind: decisionKinds[detail.category], product: detail.product, store: detail.store ?? '' })}>Review decision evidence</Link></p>}
         {(detail.status === 'open' || detail.status === 'acknowledged') && <form className="cc-filters" key={detail.status} onSubmit={transition}>
           <label>Alert transition<select name="status">{detail.status === 'open' && <option value="acknowledged">Acknowledge</option>}
             <option value="resolved">Resolve</option><option value="dismissed">Dismiss</option></select></label>

@@ -20,6 +20,7 @@ from .ledger import outstanding_orders
 from .purchase_invoices import CURRENCY_SCALES
 from .purchase_models import PurchaseOrder, PurchaseOrderLine
 from .replenishment_api import evidence_reader
+from .replenishment_export import digest
 from .replenishment import total_if_complete
 from .stock_review import StockThresholds, assess_stock
 from .supplier_models import DatasetStockMapping
@@ -74,13 +75,17 @@ def command_router(engine, processed, artifacts, read_only):
             if report.get("dataset") and not read_only:
                 from .alert_api import summary
 
-                report["alerts"] = summary(reader, report["dataset"]["version"], body.product, body.store)
+                from .decision_service import pending_count
+
+                version = report["dataset"]["version"]
+                report["alerts"] = summary(reader, version, body.product, body.store)
+                report["pending_decisions"] = pending_count(reader, version, body.product, body.store, utc_now())
             return report
 
     return router
 
 
-def dashboard_report(body, reader, engine, processed, artifacts, read_only, live_monitoring=False):
+def dashboard_report(body, reader, engine, processed, artifacts, read_only, live_monitoring=False, decision_evidence=False):
     if body.currency is not None and body.currency not in CURRENCY_SCALES:
         raise HTTPException(422, "Choose a supported currency.")
     if body.confirmed_sales_currency and not body.currency:
@@ -91,7 +96,7 @@ def dashboard_report(body, reader, engine, processed, artifacts, read_only, live
     sales = load_index(dataset, processed)
     ctx = supply_context(dataset, processed, inventory_engine=engine, reader=reader)
     keys = [key for key in ctx.keys("") if (body.product is None or key[0] == body.product)
-            and (body.store is None or key[1] == body.store)]
+            and ((body.store is None and not decision_evidence) or key[1] == body.store)]
     overview = {"dataset": ctx.metadata(), "series": len(keys), "limit": LIMIT}
     if len(keys) > LIMIT or not keys:
         return {**overview, "limited": len(keys) > LIMIT}
@@ -154,6 +159,18 @@ def dashboard_report(body, reader, engine, processed, artifacts, read_only, live
                      "forecast_ready": projected is not None, "purchasing_overlap": overlap if key in mapping else None,
                      "overdue_days": max(((today - date.fromisoformat(line["date"])).days
                          for line in schedules.get(mapping.get(key), [])), default=0) if key in mapping else None})
+        if decision_evidence:
+            rows[-1]["supply_revision"] = digest({
+                "dataset": dataset.sha256,
+                "stock": {field: stock.get(field) for field in (
+                    "ledger_revision", "ledger_stock_item_id", "source_snapshot_id", "source_date", "source_kind", "units", "inbound_units", "arrival_date")},
+                "snapshot_id": ctx.snapshot.id if ctx.snapshot and stock.get("source_kind") != "ledger" else None,
+                "stock_item": mapping.get(key),
+                "forecast": model,
+                "daily": usable,
+                "commitments": [[item["line_id"], item["order_revision"], item["date"], str(item["units"])]
+                                for item in schedules.get(mapping.get(key), [])],
+            })
         finding = recommend(key, {"abc": None, "xyz": None}, review, exposure,
             {"monitoring_priority": None, "review_days": None, "warnings": []}, signals, None, body.currency, None)
         if finding and finding["impact"] and finding["topic"] == "excess":
