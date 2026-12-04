@@ -1,4 +1,4 @@
-.command-center { display: grid; gap: 16px; min-width: 0; }
+.command-center { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .cc-filters, .cc-kpis, .cc-grid { display: grid; gap: 12px; }
 .cc-filters { grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); align-items: end; }
 .cc-filters label { display: grid; gap: 6px; }
@@ -9,6 +9,11 @@
 .cc-card { min-width: 0; padding: 16px; }
 .cc-card h2 { margin: 0 0 9px; font-size: .95rem; }
 .cc-card > strong { font-size: 1.4rem; }
+.cc-kpis .workflow-link { display: block; margin-top: 7px; font-size: .8125rem; overflow-wrap: anywhere; }
+.operations-filters { grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr)); }
+.operations-timeline time { display: block; min-width: 102px; font-variant-numeric: tabular-nums; }
+.operations-timeline td:nth-child(3) { min-width: 150px; overflow-wrap: anywhere; }
+.cc-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-block: 4px; }
 .cc-card p, .cc-card small { font-size: .82rem; }
 .cc-action { border-top: 1px solid var(--border); padding: 10px 0; }
 .cc-action small, .cc-card td small { display: block; }

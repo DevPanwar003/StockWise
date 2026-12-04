@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { StatusTag, WorkflowNav } from './ui/Workflow'
 import { Link } from 'react-router-dom'
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { formatCurrency, formatValue as fmt, units } from './ui/format'
@@ -30,6 +31,11 @@ type Report = {
     signals: string[]; warnings: string[] }[]
   recommendations: { product: string; store: string | null; urgency: string; quality: string; topic: string; title: string; action: string; module: string }[]
 }
+const metricRoutes = {
+  recorded_revenue: ['/demand-analytics', 'Explore sales'], inventory_value: ['/insights', 'Review valuation evidence'],
+  stockout_exposure: ['/inventory-risk', 'Assess stockout risk'], excess_stock: ['/inventory-risk', 'Review excess stock'],
+  blocked_capital: ['/insights', 'Review blocked capital'], forecast_units: ['/forecast-studio', 'Open forecast tools'],
+} as const
 const recommendationKinds: Record<string, string> = { shortage: 'purchase', excess: 'excess_stock', forecast: 'model_review', supplier: 'supplier' }
 
 export default function CommandCenter() {
@@ -82,7 +88,10 @@ export default function CommandCenter() {
       </div>
       <p className="da-panel-note">Dates filter recorded sales. Stock, forecasts and open purchase orders use the latest available evidence for the same exact series.</p>
     </form>
-    <MonitoringPanel onComplete={refreshAfterMonitoring} />
+    {report?.dataset && !!report.series && !report.limited && <WorkflowNav sections={[
+      ['cc-metrics', 'Executive metrics'], ['cc-recommendations', 'Recommendations'], ['cc-evidence', 'Series evidence'],
+      ...(report.alerts ? [['cc-monitoring', 'Monitoring']] as const : []),
+    ]} />}
     {report?.pending_decisions !== undefined && <section className="panel cc-card">
       <h2>Pending decisions</h2><p>{report.pending_decisions} pending in this product and store scope.</p>
       <Link to="/decisions">Open Decision Center</Link>
@@ -94,12 +103,14 @@ export default function CommandCenter() {
       {report.limited && <p>{report.series} series matched. Select up to {report.limit}.</p>}</section>}
     {report?.dataset && !!report.series && !report.limited && <>
       <p className="da-panel-note">{report.start} to {report.end} recorded sales · {report.series} exact series. Blocked capital is included in inventory value.</p>
-      <section className="cc-kpis" aria-label="Executive metrics">
+      <section className="cc-kpis workflow-target" id="cc-metrics" aria-label="Executive metrics">
         {kpis.map(([id, label, description, monetary]) => {
           const item = report.metrics[id]
           return <article key={id} className="panel cc-card"><h2>{label}</h2>
             <strong>{monetary ? formatCurrency(item.value, report.currency) : fmt(item.value)}</strong>
-            <p>{description}</p><small>{item.covered}/{item.series} series supported</small></article>
+            <p>{description}</p><small>{item.covered}/{item.series} series supported</small>
+            {item.value === null && <StatusTag value="Incomplete evidence" tone="warning" />}
+            <Link className="workflow-link" to={metricRoutes[id][0]}>{metricRoutes[id][1]}</Link></article>
         })}
         <article className="panel cc-card"><h2>Pending purchase orders</h2><strong>{fmt(report.purchasing?.orders ?? null)}</strong>
           <p>Unique issued orders with outstanding scoped lines</p><small>{report.purchasing?.mapped ?? 0}/{report.series} series mapped</small></article>
@@ -123,16 +134,17 @@ export default function CommandCenter() {
         {report.alerts.priority.map(row => <p key={row.id}>{row.severity} · {row.category.replaceAll('_', ' ')} · {row.product} / {row.store ?? 'Storeless'}</p>)}
         <Link to="/alerts">Open Alert Center</Link>
       </section>}
-      <section className="panel cc-card"><h2>Prioritized recommendations</h2>
+      <section className="panel cc-card workflow-target" id="cc-recommendations"><h2>Prioritized recommendations</h2>
         {!report.recommendations.length && <p>No actions flagged in the available evidence.</p>}
         {report.recommendations.map(row => <article className="cc-action" key={JSON.stringify([row.product, row.store])}>
-          <strong>{row.title}</strong><small>{row.product} / {row.store ?? 'Storeless'} · {row.urgency} · {row.quality}</small>
+          <strong>{row.title}</strong><small>{row.product} / {row.store ?? 'Storeless'}</small>
+          <div className="cc-tags"><StatusTag value={row.urgency} /><StatusTag value={row.quality} /></div>
           <p>{row.action}</p><Link to={'/' + row.module}>Open {row.module.replaceAll('-', ' ')}</Link>
           {report.pending_decisions !== undefined && recommendationKinds[row.topic] && <p><Link to={'/decisions?' + new URLSearchParams({
             kind: recommendationKinds[row.topic], product: row.product, store: row.store ?? '',
           })}>Review decision evidence</Link></p>}</article>)}
       </section>
-      <section className="panel cc-card"><h2>Inventory health and forecast evidence</h2>
+      <section className="panel cc-card workflow-target" id="cc-evidence"><h2>Inventory health and forecast evidence</h2>
         <div className="table-scroll da-table" tabIndex={0} role="region" aria-label="Series evidence">
           <table><thead><tr>{['Product', 'Store', 'On hand', 'Stock date', 'Forecast origin', 'Unmet', 'Excess', 'Drift and evidence'].map(x => <th key={x} scope="col">{x}</th>)}</tr></thead>
             <tbody>{report.rows.map(row => <tr key={JSON.stringify([row.product, row.store])}>
@@ -146,5 +158,6 @@ export default function CommandCenter() {
         </div>
       </section>
     </>}
+    <div className="workflow-target" id="cc-monitoring"><MonitoringPanel onComplete={refreshAfterMonitoring} /></div>
   </div>
 }

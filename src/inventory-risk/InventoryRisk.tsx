@@ -41,8 +41,8 @@ const sourceLabels = { observed: 'Observed', estimated: 'Estimated', unavailable
 const urgencyOrder = ['stockout', 'below_reorder', 'near_reorder', 'overstock', 'balanced', 'no_demand',
   'buffer_unavailable', 'forecast_unavailable', 'stock_unavailable']
 const sortLabels = [
-  ['product', 'Product'], ['store', 'Store'], ['stock', 'Current stock'], ['forecast', 'Predicted demand'],
-  ['supply', 'Days of supply'], ['risk', 'Risk level'], ['date', 'First depletion'], ['health', 'Health score'],
+  ['product', 'Product'], ['risk', 'Risk level'], ['store', 'Store'], ['stock', 'Current stock'], ['forecast', 'Predicted demand'],
+  ['supply', 'Days of supply'], ['date', 'First depletion'], ['health', 'Health score'],
 ] as const
 
 function sortValue(row: Row, field: Sort): string | number | null {
@@ -79,8 +79,13 @@ function Details({ row, horizon }: { row: Row; horizon: number }) {
       {row.stock.source_date && <p>{row.stock.source_kind === 'ledger' ? 'Reconciled through' : 'Snapshot'} {row.stock.source_date} · {row.stock.source_age_days} days old · {fmt(row.stock.source_units)} units</p>}
       {row.stock.source_kind && row.stock.source_kind !== 'embedded' && <p>{inventorySourceLabel(row.stock.source_kind)}</p>}
       <p>Currently out of stock · {row.current_out_of_stock === null ? 'Unknown' : row.current_out_of_stock ? 'Yes' : 'No'}</p>
-      <p>First depletion · {row.first_depletion_date ?? (row.stockout_window_complete ? 'None in window' : 'Unknown')}</p>
-      <p>First unmet demand · {row.first_unmet_date ?? (row.stockout_window_complete ? 'None in window' : 'Unknown')}</p>
+      <h3>Stockout timeline</h3>
+      <ol className="ir-timeline" aria-label="Stockout timeline">
+        {row.stock.assessment_date && <li><strong>Assessment</strong><time dateTime={row.stock.assessment_date}>{row.stock.assessment_date}</time></li>}
+        {([['First depletion', row.first_depletion_date], ['First unmet demand', row.first_unmet_date]] as const).map(([label, date]) =>
+          <li key={label}><strong>{label}</strong>{date ? <time dateTime={date}>{date}</time>
+            : <span>{row.stockout_window_complete ? 'None in window' : 'Unknown'}</span>}</li>)}
+      </ol>
       {row.temporary_shortage && <p>Confirmed inbound restores coverage after a temporary shortage.</p>}
       {row.inbound_note && <p>{row.inbound_note}</p>}
       <h3>Forecast evidence</h3><p>{row.forecast_note} · {row.forecast_days} of {horizon} days predicted.</p>
@@ -146,18 +151,19 @@ function RiskTable({ report }: { report: Report }) {
         <tbody>{matches.map(row => <Fragment key={key(row)}>
           <tr><th scope="row"><button type="button" className="da-text-button" aria-expanded={opened === key(row)}
             onClick={() => setOpened(opened === key(row) ? null : key(row))}>{row.product}</button></th>
+            <td><span className={`ir-pill ir-${row.risk}`}>{row.risk_label}</span></td>
             <td>{row.store ?? '—'}</td><td><strong>{fmt(row.stock.units)}</strong><small>{row.stock.source_kind === 'simulated'
               ? 'DEMO/SIMULATED' : sourceLabels[row.stock.provenance]}</small></td>
             <td>{row.forecast_demand === null ? 'Unavailable' : fmt(row.forecast_demand)}<small>{report.assumptions.horizon} days</small></td>
             <td>{row.average_daily_demand === 0 && row.stock.units !== null ? 'No demand' : fmt(row.days_of_supply)}</td>
-            <td><span className={`ir-pill ir-${row.risk}`}>{row.risk_label}</span></td><td>{row.first_depletion_date ??
+            <td>{row.first_depletion_date ??
               (row.current_out_of_stock ? 'Already out of stock' : row.stockout_window_complete ? 'No depletion in window' : 'Unknown')}</td>
             <td>{row.health === null ? '—' : String(Math.round(row.health)) + '/100'}</td><td>{row.action}</td></tr>
           {opened === key(row) && <tr><td colSpan={9}><Details row={row} horizon={report.assumptions.horizon} /></td></tr>}
         </Fragment>)}</tbody>
       </table>
     </div> : <p className="da-panel-note">No rows match your current filters.</p>}
-    <p className="da-panel-note">Select a product to inspect stock and model evidence.</p>
+    <p className="da-panel-note">Select a product to inspect the stockout timeline and model evidence. Scroll the table for demand, coverage, and suggested actions.</p>
   </section>
 }
 
@@ -252,5 +258,3 @@ export default function InventoryRisk() {
       </dl></details>}
   </div>
 }
-
-

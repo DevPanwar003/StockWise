@@ -7,6 +7,10 @@ import { saveFile, type Forecast } from './api'
 export function ForecastChart({ data }: { data: Forecast }) {
   const chart = useRef<HTMLDivElement>(null)
   const [error, setError] = useState('')
+  const [showIntervals, setShowIntervals] = useState(true)
+  const covered95 = data.prediction_intervals?.available_days['95'] ?? 0
+  const covered80 = data.prediction_intervals?.available_days['80'] ?? 0
+  const hasIntervals = Boolean(data.uncertainty.level || covered95 || covered80)
   const points = [
     ...data.history.map(row => ({ ...row, forecast: null, band: null, band80: null, band95: null })),
     ...data.points.map(row => ({ date: row.date, actual: null, forecast: row.forecast,
@@ -44,9 +48,13 @@ export function ForecastChart({ data }: { data: Forecast }) {
     <header className="panel-head"><div><h2 id="fc-chart">History and forecast</h2><p>Calendar gaps in recorded demand are left blank.</p></div>
       <button type="button" className="button fc-export" onClick={exportChart}><Download size={15} aria-hidden /> Export SVG</button></header>
     {error && <p className="da-panel-note" role="alert">{error}</p>}
-    <div className="fc-legend"><span>Actual units</span><span>Predicted units</span>{data.uncertainty.level && <span>Approximate 95% interval</span>}
-      {!!data.prediction_intervals?.available_days["95"] && <span>Empirical 95%</span>}
-      {!!data.prediction_intervals?.available_days["80"] && <span>Empirical 80%</span>}</div>
+    <div className="fc-legend"><span>Actual units</span><span>Predicted units</span>
+      {showIntervals && <>{data.uncertainty.level && <span className="fc-band fc-approximate">Approximate 95%</span>}
+        {covered95 > 0 && <span className="fc-band fc-band-95">Empirical 95% · {covered95} of {data.horizon} days</span>}
+        {covered80 > 0 && <span className="fc-band fc-band-80">Empirical 80% · {covered80} of {data.horizon} days</span>}</>}
+      {hasIntervals && <label><input type="checkbox" checked={showIntervals} onChange={event => setShowIntervals(event.target.checked)} /> Show intervals</label>}
+    </div>
+    {!hasIntervals && <p className="da-panel-note">No verified prediction interval is available. See model performance and uncertainty for details.</p>}
     <div className="da-chart fc-chart" ref={chart} aria-label="Historical demand and predicted demand by calendar date">
       <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 360, height: 270 }}>
         <ComposedChart data={points} accessibilityLayer margin={{ left: 0, right: 14, top: 12, bottom: 0 }}>
@@ -57,11 +65,11 @@ export function ForecastChart({ data }: { data: Forecast }) {
             labelFormatter={value => dayLabel(String(value))}
             formatter={value => Array.isArray(value) ? value.map(item => units(Number(item))).join(' to ') : units(Number(value))} />
           <ReferenceLine x={data.cutoff} stroke="var(--muted)" strokeDasharray="4 4" />
-          {data.uncertainty.level && <Area type="linear" dataKey="band" name="95% interval" fill="var(--accent)"
+          {showIntervals && data.uncertainty.level && <Area type="linear" dataKey="band" name="Approximate 95%" fill="var(--blue)"
             fillOpacity={.2} stroke="none" connectNulls={false} isAnimationActive={false} />}
-          {!!data.prediction_intervals?.available_days["95"] && <Area type="linear" dataKey="band95" name="Empirical 95%" fill="var(--accent)"
+          {showIntervals && covered95 > 0 && <Area type="linear" dataKey="band95" name="Empirical 95%" fill="var(--accent)"
             fillOpacity={.14} stroke="none" connectNulls={false} isAnimationActive={false} />}
-          {!!data.prediction_intervals?.available_days["80"] && <Area type="linear" dataKey="band80" name="Empirical 80%" fill="var(--accent)"
+          {showIntervals && covered80 > 0 && <Area type="linear" dataKey="band80" name="Empirical 80%" fill="var(--accent)"
             fillOpacity={.28} stroke="none" connectNulls={false} isAnimationActive={false} />}
           <Line type="linear" name="Actual" dataKey="actual" stroke="var(--chart-prior)" strokeWidth={2} dot={{ r: 1.5 }}
             connectNulls={false} isAnimationActive={false} />
@@ -72,4 +80,3 @@ export function ForecastChart({ data }: { data: Forecast }) {
     </div>
   </section>
 }
-

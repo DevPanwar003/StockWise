@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Activity, Database, Download, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { WorkflowNav } from '../ui/Workflow'
 import { useReadOnly } from '../capabilities'
 import { FacetFilter } from '../demand-analytics/FacetFilter'
 import { dayLabel, percent, units, type Filters } from '../demand-analytics/api'
@@ -103,6 +104,9 @@ function Results({ report }: { report: Forecast }) {
     ['Forecast origin', dayLabel(report.cutoff), 'Last observed day for this series'],
   ]
   return <div className="fc-results">
+    <WorkflowNav label="Forecast results" sections={[
+      ['fc-chart', 'Forecast chart'], ['fc-table', 'Daily values'], ['fc-reliability', 'Model evidence'],
+    ]} />
     <div className="kpi-grid fc-kpis">{cards.map(([label, metric, detail]) => <article className="panel kpi" key={label}>
       <div className="kpi-head"><h2>{label}</h2><span className="metric-icon good"><Activity size={17} aria-hidden /></span></div>
       <strong className="kpi-value">{metric}</strong><p className="kpi-note">{detail}</p>
@@ -279,13 +283,12 @@ export default function ForecastStudio() {
     </section>}
     {forecastLoading && <p className="da-status" role="status">Generating the forecast from the saved model…</p>}
     {forecastError && <p className="panel da-status da-error" role="alert">{forecastError}</p>}
-    {report && <Results report={report} />}
-    {report && !readOnly && <div className="fc-scope-note">
+    {report && !readOnly && <div className="panel fc-plan-actions">
+      <p><strong>{report.product} / {report.store ?? 'Storeless'}</strong> · {report.horizon}-day forecast · {report.model.name}</p>
       <button className="button" type="button" disabled={saving || saved || !report.summary.available_days}
         onClick={() => void saveForPlanning()}>{saving ? 'Saving…' : 'Save forecast for planning'}</button>
       {saved && <p role="status">Saved for Inventory Risk and Replenishment for this product and store.</p>}
     </div>}
+    {report && <Results report={report} />}
   </div>
 }
-
-

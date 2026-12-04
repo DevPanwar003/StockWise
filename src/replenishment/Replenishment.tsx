@@ -1,3 +1,4 @@
+import { StatusTag, WorkflowNav } from '../ui/Workflow'
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Database, Download, PackagePlus } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -108,7 +109,12 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change, 
     <p>Check the exact IDs or try a broader search. A blank search includes all series.</p></section>
   if (!summary) return null
   const anyOrders = plan.rows.some(row => row.planned_units > 0)
-  return <div className="rp-results">
+  return <div className="rp-results workflow-target" id="rp-results">
+    <section className="panel rp-plan-summary" aria-label="Purchase plan summary">
+      <strong>{plan.rows.filter(row => row.planned_units > 0).length} order lines in this plan</strong>
+      <StatusTag value={dirty ? 'Changes pending' : summary.export_ready ? 'Export evidence available' : 'Export evidence unavailable'}
+        tone={dirty || !summary.export_ready ? 'warning' : 'neutral'} />
+    </section>
     <div className="kpi-grid rp-kpis">
       <article className="panel kpi"><h2>Priced order cost</h2><strong className="kpi-value">{money(summary.known_cost_cents)}</strong>
         <p className="kpi-note">Supplier quotes {money(summary.quoted_cost_cents)} · Selling-price estimates {money(summary.proxy_cost_cents)} · {summary.unpriced_orders} unpriced order lines</p></article>
@@ -325,10 +331,15 @@ export default function Replenishment() {
     {catalogReady && !dataset && !error && <section className="panel empty"><span className="empty-icon"><PackagePlus size={24} aria-hidden /></span>
       <h2>No active dataset</h2><p>Activate a CSV with stock observations and train forecasts before planning orders.</p><Link className="button" to="/data-center">Open Data Center</Link>
     </section>}
+    {dataset && <WorkflowNav sections={[
+      ['rp-scope', 'Purchase scope'], ['rp-settings', 'Planning assumptions'],
+      ...(plan && plan.summary ? [['rp-results', 'Plan and supplier terms']] as const : []),
+      ...(!readOnly ? [['rp-orders', 'Purchase orders and receipts']] as const : []),
+    ]} />}
     {dataset && <form className="rp-form" onSubmit={calculate}>
       <fieldset disabled={!catalogReady || exportState === 'checking'}>
         <section className="panel da-filters" aria-labelledby="rp-scope">
-          <div className="da-filter-heading"><h2 id="rp-scope">Purchase scope</h2></div>
+          <div className="da-filter-heading"><h2 className="workflow-target" id="rp-scope">Purchase scope</h2></div>
           <div className="rp-fields">
             <label><span>Scope mode</span><select value={selection?.kind ?? 'search'}
               onChange={event => {
@@ -363,7 +374,7 @@ export default function Replenishment() {
       </fieldset>
       <fieldset disabled={!catalogReady || loading || exportState === 'checking'}>
         <section className="panel da-filters" aria-labelledby="rp-settings">
-          <div className="da-filter-heading"><h2 id="rp-settings">Planning assumptions</h2></div>
+          <div className="da-filter-heading"><h2 className="workflow-target" id="rp-settings">Planning assumptions</h2></div>
           <div className="rp-fields">
             <label><span>Supplier lead days</span><input required type="number" min={1} max={30} value={lead}
               onChange={event => { setLead(event.target.value); leadQuote.current = null; setDirty(true) }} /></label>
@@ -409,15 +420,12 @@ export default function Replenishment() {
     </form>}
     {!readOnly && dataset && <MultiSupplierAdvice key={'multi-' + dataset.version} version={dataset.version} />}
     {!readOnly && dataset && <TransferAdvice key={'transfer-' + dataset.version} version={dataset.version} plannerInputs={inputs} />}
-    <PurchaseOrders version={dataset?.version}
+    <div className="workflow-target" id="rp-orders"><PurchaseOrders version={dataset?.version}
       verified={plan?.evidence && plan.summary?.export_ready && calculatedInputs.current && !dirty && !loading &&
         (exportState === 'idle' || exportState === 'exported') && plan.rows.some(row => row.planned_units > 0)
         ? { inputs: calculatedInputs.current, evidence: plan.evidence,
           lines: plan.rows.filter(row => row.planned_units > 0).map(row => ({
             product: row.product, store: row.store, quantity: row.planned_units,
-          })) } : undefined} />
+          })) } : undefined} /></div>
   </div>
 }
-
-
-

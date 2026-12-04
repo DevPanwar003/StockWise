@@ -1,3 +1,4 @@
+import { StatusTag, WorkflowNav } from './ui/Workflow'
 import { TableRegion } from './ui/TableRegion'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -121,7 +122,11 @@ export default function DecisionCenter() {
       <p>Approval records intent only.</p></div></header>
     {error && <p role="alert">{error} <button className="da-text-button" onClick={() => { setError(''); reload(value => value + 1) }}>Refresh</button></p>}
     {notice && <p role="status">{notice}</p>}
-    <section className="panel cc-card" aria-label="New proposal">
+    <WorkflowNav sections={[
+      ['decision-proposal', 'New proposal'], ['decision-inbox', 'Inbox'],
+      ...(selected ? [['decision-details', 'Selected decision']] as const : []),
+    ]} />
+    <section className="panel cc-card workflow-target" id="decision-proposal" aria-label="New proposal">
       <h2>New proposal</h2>
       <form className="cc-filters" onSubmit={preview} onChange={() => setProposal(null)}>
         <label>Proposal type<select value={kind} onChange={event => setKind(event.target.value as Kind)}>{kindOptions}</select></label>
@@ -139,7 +144,7 @@ export default function DecisionCenter() {
         })}>Submit proposal</button>
       </>}
     </section>
-    <section className="panel cc-card" aria-label="Decision inbox">
+    <section className="panel cc-card workflow-target" id="decision-inbox" aria-label="Decision inbox">
       <h2>Decision inbox</h2>
       <form className="cc-filters" onSubmit={event => {
         event.preventDefault()
@@ -158,15 +163,15 @@ export default function DecisionCenter() {
           <thead><tr><th>Proposal</th><th>Product</th><th>Store</th><th>State</th></tr></thead>
           <tbody>{rows.map(row => <tr key={row.id}>
             <td><button className="da-text-button" disabled={waiting} onClick={() => void perform(() => show(row.id))}>{kinds[row.scope.kind]}</button></td>
-            <td>{row.scope.product}</td><td>{row.scope.store ?? 'Storeless'}</td><td>{row.status}</td>
+            <td>{row.scope.product}</td><td>{row.scope.store ?? 'Storeless'}</td><td><StatusTag value={row.status} /></td>
           </tr>)}</tbody>
         </table></TableRegion>}
       {offset > 0 && <button className="button" onClick={() => setOffset(offset - 50)}>Previous</button>}
       {nextOffset !== null && <button className="button" onClick={() => setOffset(nextOffset)}>Next</button>}
     </section>
-    {selected && <section className="panel cc-card" aria-label="Decision details">
+    {selected && <section className="panel cc-card workflow-target" id="decision-details" aria-label="Decision details">
       <h2>Decision details</h2>
-      <p>{selected.status} · Review deadline {date(selected.expires_at)}</p>
+      <p><StatusTag value={selected.status} /> · Review deadline {date(selected.expires_at)}</p>
       <EvidenceDetails data={selected} revision={selected.revision} monitoring={selected.monitoring_run} />
       {selected.status === 'pending' && <form className="cc-filters" key={selected.id} onSubmit={review}>
         <label>Decision reason<input name="reason" required maxLength={500} /></label>
@@ -175,7 +180,7 @@ export default function DecisionCenter() {
       </form>}
       <p><Link to={'/operations?decision=' + selected.id}>Review operational outcome</Link></p>
       <h3>Decision history</h3>
-      <ol>{selected.history?.map((event, index) => <li key={index}>{event.status} · {date(event.timestamp)} · {event.reason}</li>)}</ol>
+      <ol className="workflow-timeline">{selected.history?.map((event, index) => <li key={index}>{event.status} · {date(event.timestamp)} · {event.reason}</li>)}</ol>
     </section>}
   </div>
 }

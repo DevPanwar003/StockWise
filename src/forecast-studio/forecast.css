@@ -9,12 +9,19 @@
 .fc-results { display: grid; gap: 14px; min-width: 0; }
 .fc-kpis { margin-bottom: 0; }
 .fc-kpis .kpi-value { overflow-wrap: anywhere; }
-.fc-chart { height: 275px; }
+.fc-chart { height: clamp(215px, 46vw, 330px); }
+.fc-results h2[id] { scroll-margin-top: 76px; }
+.fc-plan-actions { padding: 12px 14px; margin-block: 10px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.fc-plan-actions .button { margin: 0; }
+.fc-legend label { display: inline-flex; gap: 5px; align-items: center; }
 .fc-export { margin: 0; }
 .fc-legend { display: flex; gap: 12px; margin: 0 14px; flex-wrap: wrap; color: var(--muted); font-size: .75rem; }
 .fc-legend span::before { content: ''; display: inline-block; width: 13px; height: 2px; vertical-align: middle; margin-right: 4px; background: var(--chart-prior); }
 .fc-legend span:nth-child(2)::before { background: var(--accent); }
-.fc-legend span:nth-child(3)::before { background: var(--accent); opacity: .4; height: 7px; }
+.fc-legend .fc-band::before { background: var(--accent); height: 7px; }
+.fc-legend .fc-approximate::before { background: var(--blue); opacity: .45; }
+.fc-legend .fc-band-95::before { opacity: .28; }
+.fc-legend .fc-band-80::before { opacity: .6; }
 .fc-table td, .fc-table tbody th { font-variant-numeric: tabular-nums; }
 .fc-table th:first-child { white-space: nowrap; }
 .fc-table small { display: block; color: var(--muted); }
@@ -36,4 +43,3 @@
   .fc-controls .fc-model { grid-column: auto; }
   .fc-drill { grid-template-columns: minmax(0, 1fr); }
 }
-

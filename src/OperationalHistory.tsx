@@ -1,5 +1,6 @@
 import { EvidenceState } from './ui/PageState'
 import { formatValue, percent as formatPercent } from './ui/format'
+import { StatusTag } from './ui/Workflow'
 import { TableRegion } from './ui/TableRegion'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -85,7 +86,7 @@ export default function OperationalHistory() {
       <p>Review audit events and link evidence of completed work to approved decisions.</p></div></header>
     {decision && <DecisionOutcome key={decision} id={decision} onLink={() => refresh(value => value + 1)} />}
     <section className="panel cc-card" aria-label="History filters">
-      <form className="cc-filters" onSubmit={apply}>
+      <form className="cc-filters operations-filters" onSubmit={apply}>
         <label>Event category<select name="category"><option value="">All events</option>
           {Object.keys(categoryLinks).map(category => <option key={category}>{category}</option>)}</select></label>
         <label>From (UTC)<input type="date" name="start" /></label>
@@ -114,11 +115,11 @@ export default function OperationalHistory() {
       </section>
       <section className="panel cc-card" aria-label="Operational timeline">
         <h2>Operational timeline</h2>
-        {!history.rows.length ? <EvidenceState kind="empty">No events match the selected filters.</EvidenceState> : <TableRegion className="da-table" label="Operational events table">
+        {!history.rows.length ? <EvidenceState kind="empty">No events match the selected filters.</EvidenceState> : <TableRegion className="da-table operations-timeline" label="Operational events table">
           <table><thead><tr><th>Local time</th><th>Category</th><th>Event</th><th>Recorded scope</th><th>Evidence</th></tr></thead>
             <tbody>{history.rows.map(row => <tr key={row.category + row.id}>
-              <td>{new Date(row.at).toLocaleString()}</td><td>{row.category}</td>
-              <td>{row.state.replaceAll('_', ' ')} · {row.description}</td>
+              <td><time dateTime={row.at}>{new Date(row.at).toLocaleString()}</time></td><td>{row.category}</td>
+              <td><StatusTag value={row.state} /> · {row.description}</td>
               <td>{row.product || row.store ? (row.product ?? 'All products') + ' / ' + (row.store ?? '—') : 'Workspace or document'}
                 {row.version !== null && <small>Dataset v{row.version}</small>}</td>
               <td>{row.category === 'decision' || row.category === 'outcome' ?

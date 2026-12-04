@@ -18,8 +18,15 @@ test('command center applies exact scope and shows evidence coverage', async ({ 
   await page.getByLabel('Reporting currency').fill('USD')
   await page.getByLabel('Source sales use this currency').check()
   await page.getByRole('button', { name: 'Apply filters' }).click()
+  await expect(page.getByRole('navigation', { name: 'Workflow sections' }).getByRole('link', { name: 'Series evidence' })).toBeVisible()
   const kpis = page.getByRole('region', { name: 'Executive metrics' })
   await expect(kpis.getByText('12.00 USD')).toBeVisible()
+  await expect(kpis.getByRole('link', { name: 'Assess stockout risk' })).toBeVisible()
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 840 })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
+  await page.setViewportSize({ width: 390, height: 840 })
   const evidence = page.getByRole('region', { name: 'Series evidence' })
   await expect(evidence.getByText('North', { exact: true })).toBeVisible()
   await expect(evidence.getByText('South', { exact: true })).toHaveCount(0)

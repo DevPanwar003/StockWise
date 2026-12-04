@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react'
+import { StatusTag } from './ui/Workflow'
 import { EvidenceState } from './ui/PageState'
 import { TableRegion } from './ui/TableRegion'
 import { formatCurrency, formatValue, percent as formatPercent } from './ui/format'
@@ -23,10 +25,12 @@ const money = new Set(['recorded_revenue', 'inventory_value', 'blocked_capital']
 const local = (at: string) => new Date(at).toLocaleString()
 
 export default function ReportPreview({ report }: { report: Snapshot }) {
-  return <article className="panel cc-card report-print" aria-label="Report preview">
+  const preview = useRef<HTMLElement>(null)
+  useEffect(() => { preview.current?.focus({ preventScroll: true }); preview.current?.scrollIntoView({ block: 'start' }) }, [report.id])
+  return <article ref={preview} tabIndex={-1} id="report-preview" className="panel cc-card report-print workflow-target" aria-label="Report preview">
     <header>
       <h2>{report.cadence} business report · #{report.id}</h2>
-      <p>{report.period_start} to {report.period_end} (inclusive UTC) · {report.status}</p>
+      <p>{report.period_start} to {report.period_end} (inclusive UTC) · <StatusTag value={report.status} /></p>
       <p>{report.scope.product ?? 'All products'} · {report.scope.store ?? 'All stores'} · {report.series_count} series</p>
       <p>{report.dataset ? 'Dataset v' + report.dataset.version + ' · ' + report.dataset.filename + ' · data through ' + report.dataset.as_of : 'Dataset unavailable'}</p>
       <p>Evidence captured {local(report.captured_at)} · Published {local(report.generated_at)}</p>
@@ -35,6 +39,7 @@ export default function ReportPreview({ report }: { report: Snapshot }) {
         <button type="button" className="button" onClick={() => window.print()}>Print report</button>
       </div>
     </header>
+    {report.status === 'partial' && <EvidenceState kind="unavailable">Partial snapshot. Recorded values remain available. Metrics without sufficient coverage are withheld, and the table shows the supported series count.</EvidenceState>}
     {report.warnings.length > 0 && <section><h3>Coverage and limitations</h3><ul>{report.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul></section>}
     <section><h3>Business metrics</h3>
       <p>Revenue uses recorded sales in the period. Stock, forecasts and purchasing reflect evidence at capture. Blocked capital is included in inventory value.</p>
@@ -54,7 +59,7 @@ export default function ReportPreview({ report }: { report: Snapshot }) {
             <small>{row.flags.map(flag => flag.replaceAll('_', ' ')).join(', ')}</small></td>
           <td>{unavailable(row.unmet)}</td><td>{unavailable(row.excess)}</td>
           <td>{row.forecast_quality?.name ?? 'Unavailable'}{row.forecast_origin && ' · origin ' + row.forecast_origin}
-            <small>Holdout MAE {unavailable(row.forecast_quality?.holdout?.mae)}</small>
+            <small title={row.forecast_quality?.holdout?.mae?.toString()}>Holdout MAE {formatValue(row.forecast_quality?.holdout?.mae, value => value.toLocaleString(undefined, { maximumFractionDigits: 3 }))}</small>
             <small>{Object.entries(row.monitoring).filter(([, value]) => value.status === 'detected').map(([key]) => key).join(', ')}</small></td>
         </tr>)}</tbody>
       </table></TableRegion>}

@@ -769,6 +769,12 @@ test('Scenario Planner compares assumptions and preserves named snapshots across
   await expect(page.getByRole('region', { name: 'Joint cost and service comparison' })).toContainText('insufficient evidence')
 
   const current = page.getByRole('region', { name: 'Baseline versus modified' })
+  await expect(current.getByRole('region', { name: 'Projected outcome comparison' })).toBeVisible()
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 840 })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
+  await page.setViewportSize({ width: 390, height: 840 })
   await expect(current.getByRole('region', { name: 'Daily scenario stock and unmet demand chart' })).toBeVisible()
   await page.getByText('Inspect series inputs and outcomes', { exact: true }).click()
   await page.getByRole('button', { name: 'SCN-01', exact: true }).click()

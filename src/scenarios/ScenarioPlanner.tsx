@@ -1,3 +1,4 @@
+import { WorkflowNav } from '../ui/Workflow'
 import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { Database, GitCompareArrows, Save, SlidersHorizontal } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -100,6 +101,24 @@ function Comparison({ rows, left = 'Baseline', right = 'Modified', days = 30 }: 
         <td>{fmt(row.modified.value, row.unit)}{row.modified.value === null && <small>{row.modified.covered} series supported</small>}</td>
         <td className="sc-delta">{signed(row.difference, row.unit)}</td></tr>)}</tbody></table>
   </div>
+}
+
+function OutcomeComparison({ rows }: { rows: Metric[] }) {
+  const keys = ['purchase_cost', 'ending_inventory', 'fill_rate', 'missed_units']
+  const outcomes = keys.flatMap(key => rows.filter(row => row.key === key))
+  return <section className="sc-outcomes" aria-label="Projected outcome comparison">
+    <h3>Projected cost, stock, and service</h3>
+    <p>Each pair uses its own scale. Values are scenario estimates.</p>
+    <div>{outcomes.map(row => {
+      const scale = row.unit === 'ratio' ? 1 : Math.max(row.baseline.value ?? 0, row.modified.value ?? 0)
+      return <figure key={row.key}><figcaption>{row.label}</figcaption>
+        {([['Baseline', row.baseline.value], ['Modified', row.modified.value]] as const).map(([label, value]) =>
+          <div key={label} className="sc-outcome-row"><span>{label}</span><strong>{value === null ? 'Unavailable' : fmt(value, row.unit)}</strong>
+            {value !== null && value >= 0 && scale > 0 && <span className="sc-outcome-track" aria-hidden>
+              <span data-policy={label} style={{ width: (value / scale * 100) + '%' }} /></span>}</div>)}
+      </figure>
+    })}</div>
+  </section>
 }
 
 function PolicySummary({ policy, title }: { policy: SavedPolicy; title: string }) {
@@ -255,7 +274,11 @@ export default function ScenarioPlanner() {
       <button type="button" className="da-text-button" onClick={() => setRevision(value => value + 1)}> Retry</button></p>}
     {catalog && !dataset && <section className="panel empty"><span className="empty-icon"><SlidersHorizontal size={24} aria-hidden /></span>
       <h2>No active dataset</h2><p>Activate an inventory dataset and train forecasts to simulate future scenarios.</p><Link className="button" to="/data-center">Open Data Center</Link></section>}
-    {dataset && <form onSubmit={simulate} className="panel sc-form" onChange={() => setDirty(true)}>
+    {dataset && <WorkflowNav sections={[
+      ['sc-assumptions', 'Assumptions'], ...(result ? [['sc-comparison', 'Comparison']] as const : []),
+      ...(catalog?.saved.length ? [['sc-saved', 'Saved scenarios']] as const : []),
+    ]} />}
+    {dataset && <form id="sc-assumptions" onSubmit={simulate} className="panel sc-form workflow-target" onChange={() => setDirty(true)}>
       <header className="panel-head"><div><h2>Scenario assumptions</h2><p>Both sides use the same starting stock and saved model forecast.</p></div></header>
       <fieldset disabled={busy} className="sc-editor">
         <div className="sc-shared">
@@ -309,12 +332,13 @@ export default function ScenarioPlanner() {
     {error && <p className="da-status da-error" role="alert">{error}</p>}
     {snapshot && result && <div className="sc-results">
       <section className="panel" aria-labelledby="sc-comparison">
-        <header className="panel-head"><div><h2 id="sc-comparison">{snapshot.name ?? 'Baseline versus modified'}</h2>
+        <header className="panel-head"><div><h2 className="workflow-target" id="sc-comparison">{snapshot.name ?? 'Baseline versus modified'}</h2>
           <p>Dataset v{result.dataset.version} · As of {result.dataset.as_of} · {result.sources.length} series</p></div></header>
         <div className="sc-policy-summary">
           <PolicySummary title="Baseline" policy={result.assumptions.baseline} />
           <PolicySummary title="Modified" policy={result.assumptions.modified} />
         </div>
+        <OutcomeComparison rows={result.comparison} />
         <Comparison rows={result.comparison} days={result.days} />
         {result.engine === '2' && <>
           <ScenarioChart baseline={result.baseline.rows} modified={result.modified.rows} days={result.days} />
@@ -338,7 +362,7 @@ export default function ScenarioPlanner() {
       </form>}
     </div>}
     {!!catalog?.saved.length && <section className="panel" aria-labelledby="sc-saved">
-      <header className="panel-head"><div><h2 id="sc-saved">Saved scenarios</h2><p>Open an immutable result or compare two saved modified policies on the same evidence.</p></div></header>
+      <header className="panel-head"><div><h2 className="workflow-target" id="sc-saved">Saved scenarios</h2><p>Open an immutable result or compare two saved modified policies on the same evidence.</p></div></header>
       <div className="table-scroll da-table sc-table" role="region" aria-label="Saved scenario list" tabIndex={0}>
         <table><thead><tr><th scope="col">Scenario</th><th scope="col">Dataset</th><th scope="col">Scope</th><th scope="col">Created</th><th scope="col">Action</th></tr></thead>
           <tbody>{catalog.saved.map(item => <tr key={item.id}><th scope="row">{item.name}</th><td>v{item.dataset_version}</td><td>{item.scope || 'All series'}</td>
@@ -376,6 +400,3 @@ export default function ScenarioPlanner() {
     </details>
   </div>
 }
-
-
-

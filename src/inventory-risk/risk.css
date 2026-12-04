@@ -22,6 +22,10 @@
 .ir-stockout { color: var(--high); background: var(--high-bg); }
 .ir-below_reorder, .ir-near_reorder, .ir-overstock { color: var(--warning); background: var(--warning-bg); }
 .ir-balanced { color: var(--accent); background: var(--accent-bg); }
+.ir-table tr > :first-child[scope] { position: sticky; inset-inline-start: 0; background: var(--surface); z-index: 1; box-shadow: 1px 0 var(--border); }
+.ir-table thead tr > :first-child[scope] { z-index: 2; }
+.ir-timeline { display: grid; gap: 6px; margin: 5px 0 10px; padding-inline-start: 10px; border-inline-start: 2px solid var(--accent); }
+.ir-timeline li { display: flex; flex-wrap: wrap; gap: 3px 8px; }
 .ir-details { display: grid; grid-template-columns: 1fr minmax(150px, .8fr) 1fr; gap: 10px; background: var(--raised); padding: 8px; border-radius: 8px; color: var(--muted); }
 .ir-details h3, .ir-method dt { color: var(--text); font-weight: 665; margin-bottom: 3px; }
 .ir-details h3:not(:first-child) { margin-top: 7px; }
@@ -32,4 +36,3 @@
 .ir-method dl { display: grid; gap: 7px; color: var(--muted); margin-top: 7px; }
 @media (max-width: 720px) { .ir-form, .ir-refine { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ir-form .ir-run { justify-self: start; } }
 @media (max-width: 460px) { .ir-details { grid-template-columns: 1fr; } }
-

@@ -1,3 +1,4 @@
+import { StatusTag, WorkflowNav } from './ui/Workflow'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useReadOnly } from './capabilities'
@@ -118,23 +119,24 @@ export default function AlertCenter() {
           <button className="button" type="submit" disabled={busy}>Evaluate now</button>
         </div>
       </form>
+      {page && <WorkflowNav sections={[["alert-inbox", "Alert inbox"], ...(detail ? [["alert-evidence", "Selected alert evidence"]] as const : [])]} />}
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error} <button className="da-text-button" onClick={() => setRevision(value => value + 1)}>Retry inbox</button></p>}
       {loading && <div className="skeleton skeleton-chart" role="status" aria-label="Loading alerts" />}
-      {page && <section className="panel cc-card" aria-label="Alert inbox">
+      {page && <section className="panel cc-card workflow-target" id="alert-inbox" aria-label="Alert inbox">
         <h2>Alert inbox</h2>
         {!page.rows.length ? <p>No alerts match this scope.</p> :
           <div className="table-scroll da-table" tabIndex={0} role="region" aria-label="Alert list">
             <table><thead><tr>{['Alert', 'Severity', 'Status', 'Product', 'Store', 'Last detected'].map(value =>
               <th key={value} scope="col">{value}</th>)}</tr></thead><tbody>
               {page.rows.map(row => <tr key={row.id}><th scope="row"><button type="button" className="da-text-button"
-                onClick={() => setSelected(row.id)}>{human(row.category)}</button></th><td>{row.severity}</td><td>{row.status}</td>
+                onClick={() => setSelected(row.id)}>{human(row.category)}</button></th><td><StatusTag value={row.severity} /></td><td><StatusTag value={row.status} /></td>
                 <td>{row.product}</td><td>{row.store ?? 'Storeless'}</td><td>{new Date(row.last_seen).toLocaleString()}</td></tr>)}
             </tbody></table></div>}
         <button className="da-text-button" type="button" disabled={offset === 0} onClick={() => setOffset(value => value - 50)}>Previous alerts</button>
         <button className="da-text-button" type="button" disabled={page.next_offset === null} onClick={() => setOffset(page.next_offset!)}>Next alerts</button>
       </section>}
-      {detail && <section className="panel cc-card" aria-label="Alert evidence">
+      {detail && <section className="panel cc-card workflow-target" id="alert-evidence" aria-label="Alert evidence">
         <h2>{human(detail.category)} · {detail.product} / {detail.store ?? 'Storeless'}</h2>
         <p>{detail.severity} · {detail.status} · Dataset v{detail.dataset_version} · Occurrence {detail.occurrence} · Opened {new Date(detail.opened_at).toLocaleString()}</p>
         <p>Stock date {detail.evidence.stock_date ?? 'Unavailable'} · Forecast origin {detail.evidence.forecast_origin ?? 'Unavailable'} · Assessed {detail.evidence.assessment_date}</p>
@@ -148,7 +150,7 @@ export default function AlertCenter() {
           <label>Transition reason<input name="reason" required maxLength={500} /></label>
           <button className="button" type="submit" disabled={busy}>Save transition</button>
         </form>}
-        <h3>Transition history</h3><ul>{detail.history.map((event, i) => <li key={i}>
+        <h3>Transition history</h3><ul className="workflow-timeline">{detail.history.map((event, i) => <li key={i}>
           {new Date(event.timestamp).toLocaleString()} · {event.actor} · {event.state} · {event.reason}
         </li>)}</ul>
       </section>}

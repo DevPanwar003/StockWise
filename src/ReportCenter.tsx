@@ -1,4 +1,5 @@
 import { EvidenceState } from './ui/PageState'
+import { StatusTag, WorkflowNav } from './ui/Workflow'
 import { TableRegion } from './ui/TableRegion'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useReadOnly } from './capabilities'
@@ -87,7 +88,11 @@ export default function ReportCenter() {
       <p>Generate a snapshot of the previous complete UTC day, Monday–Sunday week, or calendar month.</p></div></header>
     {error && <EvidenceState kind="error">{error}</EvidenceState>}
     {notice && <p role="status">{notice}</p>}
-    <section className="panel cc-card" aria-label="Report schedule">
+    <WorkflowNav sections={[
+      ...(preview ? [['report-preview', 'Current preview']] as const : []), ['report-schedule', 'Schedule'], ['report-history', 'History'],
+    ]} />
+    {preview && <ReportPreview report={preview} />}
+    <section className="panel cc-card workflow-target" id="report-schedule" aria-label="Report schedule">
       <h2>Report schedule</h2>
       <label>Schedule frequency<select value={cadence} onChange={event => { setCadence(event.target.value as Cadence); setDirty(false) }}>
         {cadences.map(item => <option key={item}>{item}</option>)}</select></label>
@@ -110,7 +115,7 @@ export default function ReportCenter() {
         {dirty && <p>Save schedule changes before generating.</p>}
       </> : <EvidenceState kind="loading">Loading schedules…</EvidenceState>}
     </section>
-    <section className="panel cc-card" aria-label="Report history">
+    <section className="panel cc-card workflow-target" id="report-history" aria-label="Report history">
       <h2>Report history</h2>
       <form key={filters} className="cc-filters" onSubmit={event => {
         event.preventDefault()
@@ -133,7 +138,7 @@ export default function ReportCenter() {
             <td>#{run.id} · {run.cadence}<small>{run.trigger} · {local(run.queued_at)}</small></td>
             <td>{run.scope.product ?? 'All products'} / {run.scope.store ?? 'All stores'}</td>
             <td>{run.period_start ? run.period_start + ' to ' + run.period_end : '—'}</td>
-            <td>{run.status}{run.error && <small>{run.error}</small>}</td>
+            <td><StatusTag value={run.status} />{run.error && <small>{run.error}</small>}</td>
             <td>{run.result && <button className="da-text-button" disabled={busy} onClick={() => void perform(async () => {
               setPreview(await api<Snapshot>('/' + run.result?.report_id))
             })}>{run.result.duplicate ? 'Open existing report' : 'Open report'}</button>}</td>
@@ -142,6 +147,5 @@ export default function ReportCenter() {
       {offset > 0 && <button className="button" onClick={() => setOffset(offset - 30)}>Previous</button>}
       {history?.next_offset != null && <button className="button" onClick={() => setOffset(history.next_offset!)}>Next</button>}
     </section>
-    {preview && <ReportPreview report={preview} />}
   </div>
 }
