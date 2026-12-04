@@ -50,21 +50,30 @@ function Visualization({ section }: { section: Section }) {
       <Table headers={['Mean unit price', 'Daily units']} rows={section.scatter.map(point => [point.x, point.y])} />
     </details>
   </>
-  if (section.bars?.length) return <>
-    <div className="da-chart" role="group" aria-label="Histogram of observed daily demand">
+  const isCalendar = section.key === 'seasonality'
+  const isCategory = section.key === 'categories'
+  const valueIndex = isCalendar ? 2 : 1
+  const supplied = isCalendar || isCategory ? section.table?.rows.flatMap(row => {
+    const value = row[valueIndex]
+    const label = isCalendar && typeof row[0] === 'number' ? monthLabel(row[0]) : row[0]
+    return typeof label === 'string' && typeof value === 'number' ? [{ label, value }] : []
+  }) : section.bars
+  const measure = isCalendar ? 'Mean daily units' : isCategory ? 'Recorded units' : 'Observed days'
+  if (supplied?.length) return <>
+    <div className="da-chart" role="group" aria-label={isCalendar ? 'Mean daily units by month' : isCategory ? 'Recorded units by category' : 'Histogram of observed daily demand'}>
       <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 540, height: 245 }}>
-        <BarChart data={section.bars} margin={{ top: 10, right: 18, bottom: 0, left: 0 }} accessibilityLayer>
+        <BarChart data={supplied} margin={{ top: 10, right: 18, bottom: 0, left: 0 }} accessibilityLayer>
           <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="4 5" />
           <XAxis {...axis} dataKey="label" minTickGap={22} />
-          <YAxis {...axis} width={50} allowDecimals={false} tickFormatter={compact} />
+          <YAxis {...axis} width={50} allowDecimals={isCalendar} tickFormatter={compact} />
           <Tooltip contentStyle={tooltip} />
-          <Bar dataKey="value" name="Observed days" fill="var(--accent)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+          <Bar dataKey="value" name={measure} fill="var(--accent)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
     </div>
-    <details className="da-table-details"><summary>Inspect distribution bins</summary>
-      <Table headers={['Units range', 'Observed days']} rows={section.bars.map(bin => [bin.label, bin.value])} />
-    </details>
+    {!section.table && <details className="da-table-details"><summary>Inspect distribution bins</summary>
+      <Table headers={['Units range', 'Observed days']} rows={supplied.map(bin => [bin.label, bin.value])} />
+    </details>}
   </>
   return null
 }
@@ -86,26 +95,28 @@ function Study({ section }: { section: Section }) {
   const test = section.inference
   const sign = test?.test === 'Exact paired sign test'
   return <section className="panel stat-study" aria-labelledby={`stat-${section.key}`}>
-    <header className="panel-head"><div><h2 id={`stat-${section.key}`}>{section.title}</h2><p>{section.question}</p></div>
+    <header className="panel-head"><div><h2 id={`stat-${section.key}`} tabIndex={-1}>{section.title}</h2><p>{section.question}</p></div>
       <span className="stat-pill">{test?.test ?? 'Descriptive'}</span>
     </header>
+    <div className="stat-interpretation"><strong>{section.result}</strong><p>{section.interpretation}</p></div>
     {section.metrics.length > 0 && <dl className="stat-metrics">{section.metrics.map(metric =>
       <div key={metric.label}><dt>{metric.label}</dt><dd>{formatted(metric.value)}</dd></div>)}</dl>}
-    {section.hypotheses && <div className="stat-hypotheses"><h3>Hypotheses</h3>
-      <ul>{section.hypotheses.map(value => <li key={value}>{value}</li>)}</ul>
-    </div>}
     {test?.test && <dl className="stat-metrics stat-inference">
       <div><dt>{sign ? 'Positive pairs' : 't-statistic'}</dt><dd>{formatted(test.statistic)}</dd></div>
       <div><dt>Two-sided p-value</dt><dd>{pValue(test.p)}</dd></div>
       <div><dt>95% CI · {test.interval_label}</dt><dd>{test.interval?.map(sign ? percent : units).join(' to ')}</dd></div>
       <div><dt>{test.effect_label}</dt><dd>{sign && test.effect !== null ? percent(test.effect) : formatted(test.effect)}</dd></div>
     </dl>}
-    {section.table && <Table {...section.table} calendar={section.key === 'seasonality'} />}
     <Visualization section={section} />
-    <p className="stat-interpretation"><strong>Interpretation</strong>{section.interpretation}</p>
+    {section.table && <details className="da-table-details"><summary>Inspect source values</summary>
+      <Table {...section.table} calendar={section.key === 'seasonality'} />
+    </details>}
     <details className="da-table-details stat-method">
       <summary>Data, method, assumptions, and limitations</summary>
-      <dl>{([['Data used', section.data], ['Method', section.method], ['Assumptions', section.assumptions], ['Result', section.result], ['Limitations', section.limitations]]).map(([label, value]) =>
+      {section.hypotheses && <div className="stat-hypotheses"><h3>Hypotheses</h3>
+        <ul>{section.hypotheses.map(value => <li key={value}>{value}</li>)}</ul>
+      </div>}
+      <dl>{([['Data used', section.data], ['Method', section.method], ['Assumptions', section.assumptions], ['Limitations', section.limitations]]).map(([label, value]) =>
         <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     </details>
   </section>
@@ -219,6 +230,3 @@ export default function StatisticalLab() {
     </>}
   </div>
 }
-
-
-

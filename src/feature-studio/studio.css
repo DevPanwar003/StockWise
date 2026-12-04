@@ -11,8 +11,13 @@
 .fs-segment-table { margin: 0 14px 7px; }
 .fs-results { display: grid; gap: 14px; min-width: 0; }
 .fs-data-table table :is(th, td) { padding: 7px 8px; }
-.fs-data-table th:first-child, .fs-data-table td:nth-child(4), .fs-data-table td:nth-child(5) { white-space: nowrap; }
-.fs-data-table td:nth-child(2), .fs-data-table td:nth-child(3) { max-width: 160px; white-space: pre-wrap; }
+.fs-data-table tr > :first-child { position: sticky; inset-inline-start: 0; width: 8rem; min-width: 7rem; max-width: 8rem; background: var(--surface); z-index: 1; box-shadow: 1px 0 var(--border); white-space: normal; }
+.fs-data-table thead tr > :first-child { z-index: 2; box-shadow: 1px 0 var(--border), inset 0 -1px var(--border); }
+.fs-data-table [scope="row"] strong, .fs-data-table [scope="row"] small { display: block; }
+.fs-data-table [scope="row"] strong { color: var(--text); white-space: nowrap; }
+.fs-coverage { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 0 14px 12px; border-bottom: 1px solid var(--border); padding-bottom: 9px; }
+.fs-coverage dt { color: var(--muted); font-size: .75rem; }
+.fs-coverage dd { font-weight: 700; font-variant-numeric: tabular-nums; }
 .fs-data-table td:last-child button { white-space: nowrap; }
 .fs-label { background: var(--raised); }
 .fs-registry th { min-width: 113px; }
@@ -26,4 +31,3 @@
 .feature-studio .panel-head > svg { color: var(--accent); margin-left: auto; }
 @media (max-width: 950px) { .fs-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fs-form .fs-run { justify-self: start; } }
 @media (max-width: 400px) { .fs-segment button { font-size: .75rem; } }
-

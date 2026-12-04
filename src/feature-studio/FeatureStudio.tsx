@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { CalendarClock, Database, Layers3, Table2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { TableRegion } from '../ui/TableRegion'
 import { FacetFilter } from '../demand-analytics/FacetFilter'
 import { percent, units, type Filters } from '../demand-analytics/api'
 import '../demand-analytics/demand.css'
@@ -38,49 +39,69 @@ const groups = [
   { key: 'history', name: 'Demand history' }, { key: 'temporal', name: 'Calendar' }, { key: 'business', name: 'Business context' },
 ] as const
 
+const columnGroups = [
+  { key: 'lags', name: 'Demand lags', matches: (column: Definition) => column.key.startsWith('lag_') },
+  { key: 'rolling', name: 'Rolling demand', matches: (column: Definition) => column.key.startsWith('rolling_') },
+  { key: 'trend', name: 'Trend', matches: (column: Definition) => column.group === 'history' && !/^(lag|rolling)_/.test(column.key) },
+  { key: 'calendar', name: 'Calendar', matches: (column: Definition) => column.group === 'temporal' },
+  { key: 'business', name: 'Business context', matches: (column: Definition) => column.group === 'business' },
+  { key: 'trace', name: 'Cutoff evidence', matches: () => false },
+] as const
+
 function valueText(value: Value) {
   if (value === null || value === undefined) return '—'
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   return typeof value === 'number' ? units(value) : value
 }
 
-function FeatureTable({ data, columns, query, onPage, onPreview }: {
-  data: NonNullable<StudioResponse['report']>; columns: Definition[]; query: Query
+function FeatureTable({ data, columns, query, trace, onPage, onPreview }: {
+  data: NonNullable<StudioResponse['report']>; columns: Definition[]; query: Query; trace: boolean
   onPage: (offset: number) => void; onPreview: (row: FeatureRow) => void
 }) {
   return <>
-    <div className="table-scroll da-table fs-data-table" role="region" aria-label="Engineered feature data" tabIndex={0}>
+    <TableRegion className="da-table fs-data-table" label="Engineered feature data">
       <table><thead><tr>
-        <th scope="col">Target date</th><th scope="col">Product</th><th scope="col">Store</th>
-        <th scope="col">Cutoff</th><th scope="col">Last observation</th>
+        <th scope="col">Target date / series</th>
+        {trace && <><th scope="col">Cutoff</th><th scope="col">Last observation</th></>}
         {columns.filter(column => column.key !== 'product' && column.key !== 'store').map(column =>
           <th scope="col" title={column.description} key={column.key}>{column.label}</th>)}
         {query.mode === 'history' && <><th scope="col" className="fs-label">Observed target</th><th scope="col">Action</th></>}
       </tr></thead>
         <tbody>{data.rows.map(row => <tr key={JSON.stringify([row.date, row.features.product, row.features.store])}>
-          <th scope="row">{row.date}</th><td>{valueText(row.features.product)}</td><td>{valueText(row.features.store)}</td>
-          <td>{valueText(row.as_of)}</td><td>{valueText(row.history_date)}</td>
+          <th scope="row" aria-label={row.date}><strong>{row.date}</strong><small>{valueText(row.features.product)} / {row.features.store ?? 'Storeless'}</small></th>
+          {trace && <><td>{valueText(row.as_of)}</td><td>{valueText(row.history_date)}</td></>}
           {columns.filter(column => column.key !== 'product' && column.key !== 'store').map(column => {
             const value = row.features[column.key]
-            return <td key={column.key} title={value === null ? undefined : String(value)}>{valueText(value)}</td>
+            const missing = !column.configured ? 'Source unavailable' : 'No eligible value at this cutoff'
+            return <td key={column.key} title={value == null ? missing : String(value)}>{value == null
+              ? <><span aria-hidden>—</span><span className="sr-only">{missing}</span></> : valueText(value)}</td>
           })}
           {query.mode === 'history' && <><td className="fs-label">{valueText(row.observed_target)}</td>
             <td><button type="button" className="da-text-button" onClick={() => onPreview(row)}>Preview future</button></td></>}
         </tr>)}</tbody>
       </table>
-    </div>
-    <div className="da-pager">
+    </TableRegion>
+    <div className="da-pager" aria-label="Feature pagination">
       <button className="button" type="button" disabled={query.offset === 0} onClick={() => onPage(Math.max(0, query.offset - PAGE_SIZE))}>Previous rows</button>
-      <span>{units(query.offset + 1)}–{units(query.offset + data.rows.length)} of {units(data.total)}</span>
+      <span aria-live="polite">Page {units(Math.floor(query.offset / PAGE_SIZE) + 1)} of {units(Math.ceil(data.total / PAGE_SIZE))}
+        {' · '}{units(query.offset + 1)}–{units(query.offset + data.rows.length)} of {units(data.total)} rows</span>
       <button className="button" type="button" disabled={data.next_offset === null} onClick={() => { if (data.next_offset !== null) onPage(data.next_offset) }}>Next rows</button>
     </div>
   </>
 }
 
 function FeatureRegistry({ features, total }: { features: Definition[]; total: number }) {
+  const unavailable = features.filter(feature => !feature.configured).length
+  const incomplete = features.filter(feature => feature.configured && feature.missing > 0).length
+  const complete = features.filter(feature => feature.configured && feature.coverage === 1).length
   return <section className="panel" aria-labelledby="fs-availability">
     <header className="panel-head"><div><h2 id="fs-availability">Availability and feature registry</h2>
       <p>Coverage across {units(total)} rows in this run, including rows outside the current page.</p></div><Layers3 size={18} aria-hidden /></header>
+    <dl className="fs-coverage" aria-label="Feature coverage summary">
+      <div><dt>Complete coverage</dt><dd>{units(complete)}</dd></div>
+      <div><dt>Configured with missing values</dt><dd>{units(incomplete)}</dd></div>
+      <div><dt>Unconfigured sources</dt><dd>{units(unavailable)}</dd></div>
+    </dl>
     <div className="table-scroll da-table fs-registry" tabIndex={0} role="region" aria-label="Feature availability data">
       <table><thead><tr><th scope="col">Feature</th><th scope="col">Definition</th><th scope="col">Available</th>
         <th scope="col">Missing</th><th scope="col">Coverage</th></tr></thead>
@@ -105,7 +126,7 @@ export default function FeatureStudio() {
   const [query, setQuery] = useState<Query>(initial)
   const [draft, setDraft] = useState<Query>(initial)
   const [data, setData] = useState<StudioResponse | null>(null)
-  const [group, setGroup] = useState<Group>('history')
+  const [group, setGroup] = useState<(typeof columnGroups)[number]['key']>('lags')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [formError, setFormError] = useState('')
@@ -235,17 +256,15 @@ export default function FeatureStudio() {
           <span className="fs-pill">{units(report.total)} rows</span>
         </header>
         <div className="fs-segment fs-segment-table" role="group" aria-label="Feature table columns">
-          {groups.map(item => <button key={item.key} type="button" aria-pressed={group === item.key} onClick={() => setGroup(item.key)}>{item.name}</button>)}
+          {columnGroups.map(item => <button key={item.key} type="button" aria-pressed={group === item.key} onClick={() => setGroup(item.key)}>{item.name}</button>)}
         </div>
         {!report.rows.length ? <p className="da-panel-note">No rows match this run. Adjust the scope and generate again.</p>
-          : <FeatureTable data={report} columns={report.features.filter(feature => feature.group === group)} query={query}
+          : <FeatureTable data={report} columns={report.features.filter(feature => columnGroups.find(item => item.key === group)?.matches(feature))} query={query} trace={group === 'trace'}
             onPage={offset => run({ ...query, offset, version: dataset?.version })} onPreview={preview} />}
-        <p className="da-panel-note">Blank values indicate missing sources or insufficient eligible history.
+        <p className="da-panel-note">Dashes mark unavailable inputs. A source can be unconfigured, or an observation can be missing or ineligible at the cutoff. Recorded zeros stay visible.
           {dataset?.holiday_calendar ? ` Holiday calendar coverage · ${dataset.holiday_calendar.start} to ${dataset.holiday_calendar.end}.` : ' No holiday calendar is configured.'}</p>
       </section>
       <FeatureRegistry features={report.features} total={report.total} />
     </div>}
   </div>
 }
-
-

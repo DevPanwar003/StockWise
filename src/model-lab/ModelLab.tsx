@@ -34,7 +34,7 @@ function Leaderboard({ result, selected, busy, onSelect }: {
         <th scope="col">WAPE</th><th scope="col">Bias</th><th scope="col">Observations</th><th scope="col">Fit time</th><th scope="col">Action</th></tr></thead>
         <tbody>{ranked.map(model => {
           const m = model[metricWindow]
-          return <tr key={model.model}>
+          return <tr key={model.model} className={selected === model.model ? 'ml-selected-row' : undefined}>
             <th scope="row"><strong>{model.name}</strong>
               {!result.backtest && result.recommended === model.model && <span className="ml-leader">Validation leader</span>}
               {selected === model.model && <span className="ml-selected">Selected</span>}
@@ -122,7 +122,7 @@ function RollingResults({ report, available, busy, onSelect }: { report: Rolling
         <th key={name} scope="col">{name}</th>)}</tr></thead>
         <tbody>{report.models.map(model => {
           const score = model[phase]
-          return <tr key={model.model}><th scope="row">{model.name}
+          return <tr key={model.model} className={report.recommended === model.model ? 'ml-selected-row' : undefined}><th scope="row">{model.name}
             {report.recommended === model.model && <span className="ml-leader">Selection leader</span>}</th>
             <td>{score ? 'Complete' : model[phase === 'test' ? 'test_note' : 'validation_note']}</td>
             <td>{fmt(score?.mae)}</td><td>{fmt(score?.rmse)}</td><td>{score?.wape == null ? '—' : percent(score.wape)}</td>
@@ -321,34 +321,33 @@ export default function ModelLab() {
         {activeRun.status === 'running' && <p className="panel da-status" role="status">Training and evaluating eligible models…</p>}
         {activeRun.status === 'failed' && <p className="panel da-status da-error" role="alert">{activeRun.error}</p>}
         {activeRun.result && <>
-          <Configuration result={activeRun.result} />
-          <section className="panel">
-            <ForecastSignals signals={{ ...activeRun.result.monitoring,
-              ...activeRun.result.models.find(model => model.model === (activeRun.selected_model ?? activeRun.result?.recommended))?.monitoring }} />
-            {activeRun.result.backtest && <details className="da-panel-note"><summary>Prediction interval availability by model</summary>
-              <ul>{activeRun.result.models.map(model => <li key={model.model}>{model.name} · {model.interval_evidence
-                ? ['80', '95'].map(level => `${level}% on ${model.interval_evidence!.daily[level].filter(value => value !== null).length} of ${model.interval_evidence!.horizon} days`).join(' · ')
-                : 'Insufficient evidence or unsupported model'}</li>)}</ul>
-            </details>}
-          </section>
-          {activeRun.result.backtest && <RollingResults key={`rolling-${activeRun.id}`} report={activeRun.result.backtest}
-            available={activeRun.result.models.filter(model => model.artifact_version).map(model => model.model)}
-            busy={choosing || readOnly} onSelect={model => void pick(model)} />}
-          <Leaderboard key={`leaderboard-${activeRun.id}`} result={activeRun.result} selected={activeRun.selected_model} busy={choosing || readOnly} onSelect={model => void pick(model)} />
-          {activeRun.selected_model && <section className="panel" aria-labelledby="ml-forecast">
+          {activeRun.selected_model && <section className="panel ml-forecast-hero" aria-labelledby="ml-forecast">
             <header className="panel-head"><div><h2 id="ml-forecast">Selected model forecast</h2>
               <p>{activeRun.result.models.find(item => item.model === activeRun.selected_model)?.name} · next calendar day after the latest observation</p></div></header>
             {forecastLoading && <p className="da-panel-note" role="status">Verifying and loading the saved model…</p>}
             {forecastError && <p className="da-panel-note" role="alert">{forecastError}</p>}
             {forecast && <p className="ml-forecast-value"><strong>{fmt(forecast.forecast)}</strong> {forecast.forecast === null ? 'Required history unavailable' : 'units'} · {forecast.date}</p>}
+            {forecast && <p className="da-panel-note">Saved artifact {forecast.artifact_version.slice(0, 8)}. Historical predictions below use their recorded evaluation windows.</p>}
           </section>}
           <Backtest key={`observations-${activeRun.id}`} models={activeRun.result.models} selected={activeRun.selected_model} recommended={activeRun.result.recommended} />
+          {activeRun.result.backtest && <RollingResults key={`rolling-${activeRun.id}`} report={activeRun.result.backtest}
+            available={activeRun.result.models.filter(model => model.artifact_version).map(model => model.model)}
+            busy={choosing || readOnly} onSelect={model => void pick(model)} />}
+          <Leaderboard key={`leaderboard-${activeRun.id}`} result={activeRun.result} selected={activeRun.selected_model} busy={choosing || readOnly} onSelect={model => void pick(model)} />
+          <details className="panel da-table-details ml-technical"><summary>Run configuration and interval evidence</summary>
+            <Configuration result={activeRun.result} />
+            {activeRun.result.backtest && <details className="da-panel-note"><summary>Prediction interval availability by model</summary>
+              <ul>{activeRun.result.models.map(model => <li key={model.model}>{model.name} · {model.interval_evidence
+                ? ['80', '95'].map(level => `${level}% on ${model.interval_evidence!.daily[level].filter(value => value !== null).length} of ${model.interval_evidence!.horizon} days`).join(' · ')
+                : 'Insufficient evidence or unsupported model'}</li>)}</ul>
+            </details>}
+          </details>
+          <section className="panel" aria-label="Forecast evidence warnings">
+            <ForecastSignals signals={{ ...activeRun.result.monitoring,
+              ...activeRun.result.models.find(model => model.model === (activeRun.selected_model ?? activeRun.result?.recommended))?.monitoring }} />
+          </section>
         </>}
       </div>}
     </>}
   </div>
 }
-
-
-
-

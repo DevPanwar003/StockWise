@@ -224,9 +224,7 @@ export default function Insights() {
       <span className="empty-icon"><Lightbulb size={25} aria-hidden /></span><h2>No active dataset</h2>
       <p>Activate a CSV to generate business findings. Train a model to explain a forecast.</p><Link className="button" to="/data-center">Open Data Center</Link>
     </section>}
-    {ready && !readOnly && <SupplierManagement version={version} />}
-    {ready && !readOnly && version && <TransferAdvice key={JSON.stringify([version, filters.product])}
-      version={version} product={filters.product} />}
+    {ready && !dataset && !readOnly && <SupplierManagement version={version} />}
     {dataset && <>
       <section className="panel da-filters" aria-labelledby="ins-selection">
         <div className="da-filter-heading"><h2 id="ins-selection">Evidence scope</h2></div>
@@ -245,6 +243,12 @@ export default function Insights() {
         </div>
         <p className="ins-note">Model and inventory findings use the selected series and their own forecast cutoffs. Sales lookback applies to observed sales findings.</p>
       </section>
+      <nav className="panel ins-section-nav" aria-label="Insights sections">
+        <a href="#ins-executive">Recommendations</a><a href="#ins-abc-xyz">Inventory classification</a>
+        <a href="#ins-business">Business findings</a><a href="#ins-model">Model evidence</a>
+        {!readOnly && <a href="#ins-supply">Supplier and transfer evidence</a>}
+      </nav>
+      <InventoryClassification key={dataset.version} version={dataset.version} filters={filters} lookback={days} revision={revision} />
       <section aria-labelledby="ins-business" className="ins-results">
         <h2 id="ins-business">Business insights</h2>
         {reportError && <p className="da-status da-error" role="alert">{reportError}</p>}
@@ -259,7 +263,11 @@ export default function Insights() {
             : <p className="panel da-status">{report.summary.records ? 'No findings met the evidence thresholds for this scope.' : 'No sales records match the selected scope.'}</p>}
         </>}
       </section>
-      <InventoryClassification key={dataset.version} version={dataset.version} filters={filters} lookback={days} revision={revision} />
+      {!readOnly && <section className="ins-results" aria-labelledby="ins-supply">
+        <h2 id="ins-supply">Supplier and transfer evidence</h2>
+        <SupplierManagement version={version} />
+        {version && <TransferAdvice key={JSON.stringify([version, filters.product])} version={version} product={filters.product} />}
+      </section>}
       <section className="panel" aria-labelledby="ins-model">
         <header className="panel-head"><div><h2 id="ins-model">Model explainability</h2><p>Inspect the saved model’s exact next-day prediction and historical reliance.</p></div>
           {choices?.models.length ? <label className="ins-picker"><span className="sr-only">Model to explain</span>
@@ -278,4 +286,3 @@ export default function Insights() {
     </>}
   </div>
 }
-

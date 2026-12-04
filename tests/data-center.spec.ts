@@ -169,6 +169,12 @@ test('Statistical Intelligence Lab reports a reproducible promotion comparison f
   await page.goto('/statistical-lab')
   const promotion = page.getByRole('region', { name: 'Promotion vs. non-promotion' })
   await expect(promotion.getByText('Exact paired sign test', { exact: true })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Statistical studies' }).getByRole('link', { name: 'Category comparison' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Recorded units by category' })).toBeVisible()
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 840 })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
   await expect(promotion.getByText('0.0078', { exact: true })).toBeVisible()
   await expect(promotion.getByText(/95% CI/)).toBeVisible()
   await expect(promotion.getByText('100%', { exact: true })).toBeVisible()
@@ -211,6 +217,12 @@ test('Feature Engineering Studio separates labels and keeps a fixed future cutof
   await expect(third.getByRole('cell', { name: '900', exact: true })).toBeVisible()
   const coverage = page.getByRole('region', { name: 'Feature availability data' })
   await expect(coverage.getByRole('row').filter({ hasText: 'lag_1' }).filter({ hasText: '66.7%' })).toHaveCount(1)
+  await expect(third.getByRole('rowheader', { name: '2025-01-03' })).toHaveCSS('position', 'sticky')
+  await expect(page.getByText('Unconfigured sources', { exact: true })).toBeVisible()
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 840 })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
 
   await page.getByRole('button', { name: 'Future preview', exact: true }).click()
   await page.getByLabel('As-of date').fill('2025-01-02')
@@ -265,6 +277,12 @@ test('Saved models drive forecasts, risk, and a budget-checked purchase plan', a
   await seasonal.getByRole('button', { name: 'Select Seasonal naive' }).click()
   const forecast = page.getByRole('region', { name: 'Selected model forecast' })
   await expect(forecast.getByText(/10 units · 2025-02-05/)).toBeVisible()
+  await expect(page.getByText('Run configuration and interval evidence')).toBeVisible()
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 840 })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
+  await page.setViewportSize({ width: 390, height: 840 })
   await page.getByText('Inspect backtest observations').click()
   await expect(page.getByRole('region', { name: 'Backtest observations' }).getByRole('row')).toHaveCount(8)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
@@ -679,6 +697,11 @@ test('Insights ties business findings and signed model contributions to an uploa
 
   await classification.getByRole('region', { name: 'ABC–XYZ matrix' }).getByRole('button', { name: /100/ }).click()
   await expect(classification.getByText('AX series', { exact: true })).toBeVisible()
+  await expect(classification.getByRole('figure', { name: 'Category contribution chart' })).toBeVisible()
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 840 })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
   await page.getByText('Open dead-stock and overstock review', { exact: true }).click()
   const stockReview = page.getByRole('region', { name: 'Dead stock and overstock' })
   await expect(stockReview.getByText('Stock unavailable', { exact: false })).toBeVisible()

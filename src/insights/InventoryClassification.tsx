@@ -85,6 +85,10 @@ export function InventoryClassification({ version, filters, lookback, revision }
     return () => controller.abort()
   }, [version, filters, lookback, revision, basis, thresholds, costs])
 
+  const peak = report ? Math.max(1, ...report.matrix.map(entry => entry.series)) : 1
+  const contributions = report?.categories.filter((item): item is typeof item & { contribution: number } => item.contribution !== null)
+    .sort((left, right) => right.contribution - left.contribution).slice(0, 8) ?? []
+
   return <><ExecutiveRecommendations
     key={JSON.stringify([filters, lookback, revision, basis, thresholds, costs, supplier])}
     scope={{ version, ...filters, lookback, basis, thresholds, costs: Object.values(costs), supplier }} />
@@ -114,16 +118,27 @@ export function InventoryClassification({ version, filters, lookback, revision }
       {!report.rows.length ? <p className="da-panel-note">No observed series match this scope.</p> : <>
         <p className="da-panel-note">{report.unclassified_series} series lack a complete matrix class, including {report.missing_value_series} with missing value evidence,
           {' '}{report.insufficient_history_series} with insufficient observations and {report.zero_demand_series} with zero observed demand. Reasons can overlap.</p>
-        <div className="table-scroll da-table ins-table" tabIndex={0} role="region" aria-label="ABC–XYZ matrix">
+        <p className="da-panel-note">Stronger color indicates more classified series. Select a cell to filter the series table. Percentages show contribution to scoped value.</p>
+        <div className="table-scroll da-table ins-table ins-heatmap" tabIndex={0} role="region" aria-label="ABC–XYZ matrix">
           <table><thead><tr><th scope="col">ABC / XYZ</th>{xyzGrades.map(grade => <th key={grade} scope="col">{grade}</th>)}</tr></thead>
             <tbody>{abcGrades.map(abc => <tr key={abc}><th scope="row">{abc}</th>{xyzGrades.map(xyz => {
               const bucket = report.matrix.find(entry => entry.abc === abc && entry.xyz === xyz)
               const code = abc + xyz
-              return <td key={xyz}>{bucket?.series ? <button type="button" className="da-text-button" aria-pressed={cell === code}
+              return <td key={xyz}>{bucket?.series ? <button type="button" className="ins-heat-cell" aria-pressed={cell === code}
+                aria-controls="ins-breakdown" aria-label={`${code}: ${bucket.series} series, ${bucket.contribution === null ? 'contribution unavailable' : percent(bucket.contribution) + ' contribution'}`}
+                style={{ backgroundColor: `color-mix(in srgb, var(--accent) ${8 + 24 * bucket.series / peak}%, var(--surface))` }}
                 onClick={() => { setCell(cell === code ? '' : code); setPage(0); setSelected('') }}>
-                {bucket.series} · {format(bucket.contribution, percent)}</button> : '—'}</td>
+                <strong>{units(bucket.series)}</strong><small>{format(bucket.contribution, percent)}</small></button> : <span className="ins-heat-empty" title="No classified series">—</span>}</td>
             })}</tr>)}</tbody></table>
         </div>
+        {contributions.length > 0 && <figure className="ins-contribution" aria-label="Category contribution chart">
+          <figcaption><strong>Category contributions</strong><span>Up to eight categories with available value share</span></figcaption>
+          <ul>{contributions.map(item => <li key={JSON.stringify(item.category)}>
+            <span>{item.category ?? 'Uncategorized'}</span>
+            <span className="ins-bar-track" aria-hidden><span style={{ width: item.contribution * 100 + '%' }} /></span>
+            <strong>{percent(item.contribution)}</strong>
+          </li>)}</ul>
+        </figure>}
         <details className="da-table-details"><summary>Category contribution and class counts</summary>
           <div className="table-scroll da-table ins-table" tabIndex={0} role="region" aria-label="Category contributions">
             <table><thead><tr><th scope="col">Category</th><th scope="col">Series</th><th scope="col">Value</th>
@@ -134,7 +149,7 @@ export function InventoryClassification({ version, filters, lookback, revision }
                 <td>{xyzGrades.map(grade => category.xyz[grade] ?? 0).join(' / ')}</td></tr>)}</tbody></table>
           </div><p className="da-panel-note">Value is allocated by transaction category. A series can appear in more than one category.</p>
         </details>
-        <div className="ins-class-nav"><strong>{cell ? cell + ' series' : 'Product–store breakdown'}</strong>
+        <div className="ins-class-nav" id="ins-breakdown"><strong aria-live="polite">{cell ? cell + ' series' : 'Product–store breakdown'}</strong>
           {cell && <button type="button" className="da-text-button" onClick={() => { setCell(''); setPage(0) }}>Show all</button>}
           <button type="button" className="da-text-button" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Previous</button>
           <span>{currentPage * pageSize + 1}–{Math.min(visible.length, (currentPage + 1) * pageSize)} of {visible.length}</span>
@@ -164,8 +179,10 @@ export function InventoryClassification({ version, filters, lookback, revision }
             }}>Remove cost</button>}</form>}
           <InventoryPolicy key={identity(row)} scope={{ version, ...filters, lookback, basis, thresholds,
             costs: basis === 'purchase_cost' ? Object.values(costs) : [], target_product: row.product, target_store: row.store }} />
+          <h3 className="ins-topic-heading">Supplier evidence</h3>
           <SupplierComparison key={JSON.stringify([row.product, row.store, filters.category])} version={version}
             product={row.product} store={row.store} category={filters.category} onCompared={setSupplier} />
+          <h3 className="ins-topic-heading">Financial evidence</h3>
           <FinancialReview key={JSON.stringify([identity(row), filters.category, lookback, costs[identity(row)]?.unit_cost])}
             scope={{ version, product: row.product, store: row.store, category: filters.category, lookback, quote: costs[identity(row)] }} />
         </section>}
