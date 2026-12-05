@@ -74,4 +74,6 @@ POLICY = {
     **_rules("POST", SCHEDULE, "/api/monitoring/run /api/reports/schedules/{cadence}/run"),
     **_rules("GET", ADMIN, "/api/security/memberships /api/security/audit /openapi.json /docs /docs/oauth2-redirect /redoc"),
     **_rules("PUT", ADMIN, "/api/security/memberships"),
+    **_rules("POST", ADMIN, "/api/onboarding/invitations"),
+    **_rules("GET", READ, "/api/onboarding"),
 }

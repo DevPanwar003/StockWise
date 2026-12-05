@@ -77,7 +77,7 @@ def upgrade():
         op.execute(UPDATE_MEMBER)
         signature = "public.stockwise_update_member(text, text, integer, text, text, text, boolean)"
         op.execute(f"REVOKE ALL ON FUNCTION {signature} FROM PUBLIC")
-        runtime = os.getenv("STOCKWISE_DB_RUNTIME_ROLE")
+        runtime = op.get_context().config.attributes.get("runtime_role", os.getenv("STOCKWISE_DB_RUNTIME_ROLE"))
         if runtime:
             role = connection.dialect.identifier_preparer.quote_identifier(runtime)
             op.execute(f"GRANT SELECT, INSERT ON workspace_access_audit TO {role}")

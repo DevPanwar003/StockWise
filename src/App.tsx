@@ -180,6 +180,10 @@ export function App() {
         <button className="icon-button desktop-menu" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button>
         <nav className="breadcrumbs" aria-label="Breadcrumb"><Link to="/">Workspace</Link><ChevronRight size={14} aria-hidden /><span aria-current="page">{route?.name ?? 'Page not found'}</span></nav>
         <div className="topbar-actions">
+          {session.workspaces.length > 1 && <select aria-label="Switch workspace" className="button workspace-switch"
+            value={session.tenant} disabled={session.signingOut} onChange={event => void session.switchWorkspace(event.target.value)}>
+            {session.workspaces.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>}
           {!session.demo && <button type="button" className="icon-button" aria-label="Sign out" title="Sign out" disabled={session.signingOut} onClick={() => void session.signOut()}><LogOut size={17} /></button>}
           <button className="search-trigger" aria-label="Search pages" onClick={openSearch}><Search size={17} /><span>Search pages</span><kbd>Ctrl K</kbd></button>
           <button className="icon-button theme-toggle" aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={toggleTheme}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>

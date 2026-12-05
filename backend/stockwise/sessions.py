@@ -4,10 +4,12 @@ import hmac
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
-from sqlalchemy import delete, select, update
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -16,6 +18,7 @@ from .db import timestamp, utc_now
 from .gateway_assertion import ASSERTION_HEADER, verify
 from .session_models import ApplicationSession
 from .permissions import ROLES
+from .onboarding import accept_invitation
 from .tenant_models import Membership, Tenant
 
 COOKIE = "__Host-stockwise_session"
@@ -95,6 +98,30 @@ async def access_denial(request, engine, gateway, isolated_demo, allowed_tenants
     return None
 
 
+class SignIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    invitation: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
+class SwitchWorkspace(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tenant_id: UUID
+
+
+def memberships(issuer, subject, allowed_tenants):
+    return select(Tenant.id, Membership.role, Membership.revision).join(Membership).where(
+        Membership.issuer == issuer, Membership.subject == subject, Membership.enabled.is_(True),
+        Tenant.enabled.is_(True), Tenant.id.in_(allowed_tenants), Membership.role.in_(ROLES),
+    )
+
+
+def visible_workspaces(engine, gateway, subject, allowed_tenants):
+    with Session(engine) as session:
+        return [{"id": membership.id, "name": session.scalar(text(
+            "SELECT name FROM tenant_businesses WHERE tenant_id=:id"), {"id": membership.id}) or "Workspace"}
+            for membership in session.execute(memberships(gateway.issuer, subject, allowed_tenants).order_by(Tenant.id))]
+
+
 def configure_sessions(api: FastAPI, engine, gateway, isolated_demo, allowed_tenants):
     @api.get("/api/auth/session")
     def status(request: Request):
@@ -105,10 +132,12 @@ def configure_sessions(api: FastAPI, engine, gateway, isolated_demo, allowed_ten
         row = find_session(engine, session_hash(request, gateway), utc_now(), gateway, allowed_tenants)
         return {"authenticated": row is not None, "demo": False, "configured": True,
                 "expires_at": timestamp(row[0].expires_at) if row else None,
-                "role": row[1] if row else None, "permissions": sorted(ROLES[row[1]]) if row else []}
+                "role": row[1] if row else None, "permissions": sorted(ROLES[row[1]]) if row else [],
+                "tenant_id": row[0].tenant_id if row else None,
+                "workspaces": visible_workspaces(engine, gateway, row[0].subject, allowed_tenants) if row else []}
 
     @api.post("/api/auth/login")
-    def login(request: Request, response: Response):
+    def login(request: Request, response: Response, body: SignIn | None = None):
         if gateway is None:
             return deny(503, "Gateway sign-in is unavailable.")
         assertions = request.headers.getlist(ASSERTION_HEADER)
@@ -124,12 +153,15 @@ def configure_sessions(api: FastAPI, engine, gateway, isolated_demo, allowed_ten
         nonce_hash = hashlib.sha256((gateway.issuer + "\0" + claims["jti"]).encode()).hexdigest()
         try:
             with Session(engine) as session, session.begin():
-                membership = session.execute(select(Tenant.id, Membership.role, Membership.revision)
-                                             .join(Membership).where(
-                    Membership.issuer == gateway.issuer, Membership.subject == claims["sub"],
-                    Membership.enabled.is_(True), Tenant.enabled.is_(True), Tenant.id.in_(allowed_tenants),
-                    Membership.role.in_(ROLES),
-                )).first()
+                selection = allowed_tenants
+                if body is not None and body.invitation:
+                    invited = accept_invitation(session.connection(), body.invitation, gateway.issuer,
+                                                claims["sub"], allowed_tenants)
+                    if invited is None:
+                        return deny(403, "This invitation is unavailable for the verified identity.")
+                    selection = {invited}
+                membership = session.execute(memberships(gateway.issuer, claims["sub"], selection)
+                                             .order_by(Tenant.id)).first()
                 if membership is None:
                     return deny(403, "This account has no enabled workspace membership.")
                 tenant_id, role, membership_revision = membership
@@ -149,7 +181,36 @@ def configure_sessions(api: FastAPI, engine, gateway, isolated_demo, allowed_ten
         response.set_cookie(COOKIE, token, max_age=gateway.session_seconds, secure=True,
                             httponly=True, samesite="strict", path="/")
         return {"authenticated": True, "demo": False, "configured": True, "expires_at": timestamp(expires),
-                "role": role, "permissions": sorted(ROLES[role])}
+                "role": role, "permissions": sorted(ROLES[role]), "tenant_id": tenant_id,
+                "workspaces": visible_workspaces(engine, gateway, claims["sub"], allowed_tenants)}
+
+    @api.post("/api/auth/switch")
+    def switch(request: Request, response: Response, body: SwitchWorkspace):
+        if gateway is None or not hasattr(request.state, "tenant_id"):
+            return deny(403, "Workspace switching is unavailable.")
+        selected = str(body.tenant_id)
+        if selected not in allowed_tenants:
+            return deny(403, "This workspace is unavailable.")
+        current = session_hash(request, gateway)
+        token = secrets.token_urlsafe(32)
+        now = utc_now()
+        with Session(engine) as session, session.begin():
+            membership = session.execute(memberships(gateway.issuer, request.state.subject, {selected})).first()
+            if membership is None:
+                return deny(403, "This workspace is unavailable.")
+            tenant_id, role, revision = membership
+            expires = session.scalar(update(ApplicationSession).where(
+                ApplicationSession.token_hash == current, ApplicationSession.revoked_at.is_(None),
+                ApplicationSession.subject == request.state.subject, ApplicationSession.tenant_id == request.state.tenant_id,
+                ApplicationSession.membership_revision == request.state.membership_revision,
+                ApplicationSession.expires_at > now,
+            ).values(token_hash=token_hash(token, gateway), tenant_id=tenant_id, membership_revision=revision)
+             .returning(ApplicationSession.expires_at))
+            if expires is None:
+                return deny(401, "The workspace session changed. Sign in again.")
+        lifetime = max(0, int((expires.replace(tzinfo=expires.tzinfo or timezone.utc) - now).total_seconds()))
+        response.set_cookie(COOKIE, token, max_age=lifetime, secure=True, httponly=True, samesite="strict", path="/")
+        return {"tenant_id": tenant_id, "role": role}
 
     @api.post("/api/auth/logout")
     def logout(request: Request):

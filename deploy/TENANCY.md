@@ -15,4 +15,4 @@ After migration, an operator using the catalog owner provisions existing verifie
 
 Keep the issuer and subject exactly as asserted by the trusted gateway. The runtime role can read the catalog and cannot modify membership. Back up the catalog alongside business records and filesystem artifacts. Restore them together. Use a tested pre-migration backup for rollback.
 
-Production binds only the legacy workspace. There is no tenant selector, production second-workspace activation, or self-service enrollment. SQLite is supported for isolated tests and has database and file separation plus fixed-tenant checks. PostgreSQL supplies row-level security and the restricted-role boundary.
+Production binds only the legacy workspace. The workspace selector only lists served memberships. Production second-workspace activation and self-service registration are disabled. See [operator-approved onboarding](ONBOARDING.md). SQLite is supported for isolated tests and has database and file separation plus fixed-tenant checks. PostgreSQL supplies row-level security and the restricted-role boundary.

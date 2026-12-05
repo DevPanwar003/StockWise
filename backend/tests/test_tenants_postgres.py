@@ -46,6 +46,9 @@ def test_postgres_migration_runtime_role_and_rls(monkeypatch):
         with owner.begin() as connection:
             cfg.attributes["connection"] = connection
             command.upgrade(cfg, "0019_workspace_rbac")
+        with owner.begin() as connection:
+            cfg.attributes["connection"] = connection
+            command.upgrade(cfg, "0020_business_onboarding")
         verify_database(runtime, LEGACY_TENANT)
         with pytest.raises(RuntimeError):
             verify_database(runtime, OTHER)
@@ -63,6 +66,8 @@ def test_postgres_migration_runtime_role_and_rls(monkeypatch):
             "UPDATE workspace_dataset SET tenant_id = :other WHERE id = 92",
             "INSERT INTO workspace_dataset (id, tenant_id) VALUES (93, :other)",
             "DELETE FROM workspace_identity",
+            "UPDATE tenant_businesses SET name='forged'",
+            "DELETE FROM tenant_invitations",
             "DELETE FROM workspace_access_audit",
             "UPDATE workspace_access_audit SET actor = 'forged'",
         ):

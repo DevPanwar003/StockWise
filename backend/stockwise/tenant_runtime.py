@@ -8,7 +8,7 @@ from .db import database_engine
 from .release import configure_release
 from .tenant_models import LEGACY_TENANT
 
-CATALOG = {"alembic_version", "application_sessions", "tenants", "tenant_memberships", "workspace_identity"}
+CATALOG = {"alembic_version", "application_sessions", "tenants", "tenant_memberships", "workspace_identity", "tenant_businesses", "tenant_invitations"}
 
 
 def verify_database(engine, tenant_id):
@@ -42,6 +42,8 @@ def verify_database(engine, tenant_id):
             SELECT has_table_privilege(current_user, 'tenants', 'INSERT,UPDATE,DELETE,TRUNCATE')
                 OR has_table_privilege(current_user, 'tenant_memberships', 'INSERT,UPDATE,DELETE,TRUNCATE')
                 OR has_table_privilege(current_user, 'workspace_identity', 'INSERT,UPDATE,DELETE,TRUNCATE')
+                OR has_table_privilege(current_user, 'tenant_businesses', 'INSERT,UPDATE,DELETE,TRUNCATE')
+                OR has_table_privilege(current_user, 'tenant_invitations', 'INSERT,UPDATE,DELETE,TRUNCATE')
         """)):
             raise RuntimeError("The runtime role must not modify tenant membership.")
 

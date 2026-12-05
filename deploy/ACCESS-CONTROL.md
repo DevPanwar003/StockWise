@@ -13,7 +13,7 @@ Planning, decision review and execution are separately enforced. Managers and ow
 
 ## Bootstrap and migration
 
-Apply revision 0019 as the existing migration owner with STOCKWISE_DB_RUNTIME_ROLE set to the restricted runtime role. Legacy memberships start as Manager and existing sessions require a new sign-in. An operator must explicitly promote a verified enabled member to Owner using the catalog migration role. StockWise does not infer owners. Owners can update or revoke existing members in Settings. They cannot manage another tenant or remove the final enabled owner. New memberships remain operator-provisioned. Role or enabled-state changes invalidate older sessions on the next request.
+Apply revision 0019 as the existing migration owner with STOCKWISE_DB_RUNTIME_ROLE set to the restricted runtime role. Legacy memberships start as Manager and existing sessions require a new sign-in. An operator must explicitly promote a verified enabled member to Owner using the catalog migration role. StockWise does not infer owners. Owners can update or revoke existing members in Settings. They cannot manage another tenant or remove the final enabled owner. Owners may issue identity-bound employee invitations. Operators approve new businesses and their initial Owner. See [operator-approved onboarding](ONBOARDING.md). Role or enabled-state changes invalidate older sessions on the next request.
 
 ## Audit
 

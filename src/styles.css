@@ -224,6 +224,7 @@ dialog::backdrop { background: #080d17aa; }
 
 .session-screen { min-height: 100dvh; display: grid; place-items: center; padding: 16px; }
 .session-panel { width: min(100%, 420px); padding: clamp(16px, 5vw, 32px); }
+.workspace-switch { margin-top: 0; max-width: clamp(5rem, 15vw, 12rem); }
 .session-heading { display: flex; align-items: center; justify-content: space-between; color: var(--accent); }
 .session-panel h1 { margin: 16px 0 8px; font-size: 1.625rem; line-height: 1.2; }
 .session-panel p { color: var(--muted); }

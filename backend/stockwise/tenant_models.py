@@ -19,7 +19,7 @@ class Membership(Base):
 
     issuer: Mapped[str] = mapped_column(String(255), primary_key=True)
     subject: Mapped[str] = mapped_column(String(255), primary_key=True)
-    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), primary_key=True)
     role: Mapped[str] = mapped_column(String(8))
     revision: Mapped[int] = mapped_column()
     enabled: Mapped[bool] = mapped_column(Boolean)

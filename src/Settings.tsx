@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { listVersions, type Version } from './data-center/api'
 import { useSession } from './SessionGate'
+import { BusinessOnboarding } from './BusinessOnboarding'
 import { WorkspaceAccess } from './WorkspaceAccess'
 import { useReadOnly } from './capabilities'
 import { calendarDay, formatCurrency, formatTimestamp, formatValue, units } from './ui/format'
@@ -91,6 +92,7 @@ export default function Settings() {
         </dl>
       </section>
     </div>
+    {role && <BusinessOnboarding />}
     {can('admin') && <WorkspaceAccess />}
     <section className="panel settings-panel" aria-labelledby="configuration-links">
       <h2 id="configuration-links">Workflow configuration</h2>

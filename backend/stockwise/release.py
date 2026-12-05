@@ -130,6 +130,7 @@ def configure_release(api: FastAPI, engine: Engine, storage: Path, read_only: bo
                 connection.execute(text("SELECT id FROM workspace_dataset WHERE id = 1")).scalar_one()
                 connection.execute(text("SELECT membership_revision FROM application_sessions LIMIT 0"))
                 connection.execute(text("SELECT id FROM workspace_access_audit LIMIT 0"))
+                connection.execute(text("SELECT tenant_id FROM tenant_businesses LIMIT 0"))
                 connection.execute(text("SELECT id FROM model_runs LIMIT 0"))
                 connection.execute(text("SELECT id FROM scenario_runs LIMIT 0"))
                 connection.execute(text("SELECT series_id FROM planning_forecasts LIMIT 0"))

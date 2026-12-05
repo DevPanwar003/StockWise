@@ -58,7 +58,7 @@ def test_business_route_permissions_are_explicit(rbac):
     from stockwise.api import _workspace_app
     from stockwise.config import Settings
     child = _workspace_app(Settings(Path("ignored"), "sqlite://", 1000, gateway=gateway), catalog=object())
-    outer_only = {"/api/auth/session", "/api/auth/login", "/api/auth/logout",
+    outer_only = {"/api/auth/session", "/api/auth/login", "/api/auth/logout", "/api/auth/switch",
                   "/api/capabilities", "/api/health/live", "/api/health/ready"}
     routes = {(method.upper(), path) for path, definition in child.openapi()["paths"].items()
               for method in definition if path not in outer_only}

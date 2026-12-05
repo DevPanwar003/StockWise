@@ -64,7 +64,7 @@ def upgrade():
             predicate = f"tenant_id = '{tenant}'"
             op.execute(f"CREATE POLICY stockwise_workspace ON {table} USING ({predicate}) WITH CHECK ({predicate})")
 
-    runtime = os.getenv("STOCKWISE_DB_RUNTIME_ROLE") if postgres else None
+    runtime = op.get_context().config.attributes.get("runtime_role", os.getenv("STOCKWISE_DB_RUNTIME_ROLE")) if postgres else None
     if runtime:
         role = preparer.quote_identifier(runtime)
         if connection.scalar(sa.text("SELECT current_user")) == runtime:

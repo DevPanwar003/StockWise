@@ -2,8 +2,9 @@ import { Boxes, Moon, Sun } from 'lucide-react'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { savePreferences, usePreferences } from './ui/preferences'
 
-type Status = { authenticated: boolean; configured: boolean; demo: boolean; expires_at: string | null; role?: string; permissions?: string[] }
-const Session = createContext({ demo: false, role: '', can: (_permission: string): boolean => false, signOut: async () => {}, recheck: () => {}, signingOut: false, signOutError: '' })
+type Workspace = { id: string; name: string }
+type Status = { authenticated: boolean; configured: boolean; demo: boolean; expires_at: string | null; role?: string; permissions?: string[]; tenant_id?: string; workspaces?: Workspace[] }
+const Session = createContext({ demo: false, role: '', tenant: '', workspaces: [] as Workspace[], switchWorkspace: async (_id: string) => {}, can: (_permission: string): boolean => false, signOut: async () => {}, recheck: () => {}, signingOut: false, signOutError: '' })
 export const useSession = () => useContext(Session)
 
 export function SessionGate({ children }: { children: ReactNode }) {
@@ -11,6 +12,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [invitation, setInvitation] = useState('')
   const [check, setCheck] = useState(0)
   const lastCheck = useRef(0)
 
@@ -50,22 +52,45 @@ export function SessionGate({ children }: { children: ReactNode }) {
     setBusy(true)
     setError('')
     try {
-      const response = await fetch(`/api/auth/${action}`, { method: 'POST' })
-      if (!response.ok) throw new Error()
+      const withInvitation = action === 'login' && invitation.trim().length > 0
+      const response = await fetch(`/api/auth/${action}`, {
+        method: 'POST',
+        ...(withInvitation ? { headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ invitation: invitation.trim() }) } : {}),
+      })
+      if (!response.ok) throw new Error(withInvitation ? 'The invitation could not be redeemed for this identity.' : '')
       if (action === 'logout') {
         setStatus({ authenticated: false, configured: true, demo: false, expires_at: null })
       } else {
         setStatus(await response.json())
+        setInvitation('')
       }
-    } catch {
-      setError(action === 'login' ? 'Sign in through your workspace gateway and try again.' : 'Sign-out failed. Try again.')
+    } catch (error) {
+      setError(error instanceof Error && error.message ? error.message : action === 'login'
+        ? 'Sign in through your workspace gateway and try again.' : 'Sign-out failed. Try again.')
     } finally {
       setBusy(false)
     }
   }
 
+  async function switchWorkspace(id: string) {
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/api/auth/switch', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tenant_id: id }),
+      })
+      if (!response.ok) throw new Error()
+      window.location.reload()
+    } catch {
+      setError('The selected workspace could not be opened.')
+      setBusy(false)
+    }
+  }
+
   if (status?.authenticated) return <Session.Provider value={{
-    demo: status.demo, role: status.role ?? '',
+    demo: status.demo, role: status.role ?? '', tenant: status.tenant_id ?? '',
+    workspaces: status.workspaces ?? [], switchWorkspace,
     can: permission => status.demo ? permission !== 'admin' : Boolean(status.permissions?.includes(permission)),
     signOut: () => act('logout'), recheck: () => setCheck(value => value + 1), signingOut: busy, signOutError: error,
   }}>{children}</Session.Provider>
@@ -84,6 +109,11 @@ export function SessionGate({ children }: { children: ReactNode }) {
         status ? 'Workspace authentication is unavailable. Contact your administrator.' :
           error || 'Checking your workspace session…'}</p>
       {status && error && <p role="alert">{error}</p>}
+      {status?.configured && <details>
+        <summary>Have an employee invitation?</summary>
+        <label>Invitation code<input value={invitation} onChange={event => setInvitation(event.target.value)}
+          type="password" autoComplete="off" maxLength={43} /></label>
+      </details>}
       {status?.configured && <button type="button" className="button primary" disabled={busy}
         onClick={() => void act('login')}>{busy ? 'Signing in…' : 'Sign in'}</button>}
       {!status && error && <button type="button" className="button" onClick={() => { setError(''); setCheck(value => value + 1) }}>Retry</button>}
