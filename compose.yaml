@@ -10,7 +10,7 @@ services:
       POSTGRES_DB: stockwise
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
-    secrets: [postgres_admin_password, postgres_app_password]
+    secrets: [postgres_admin_password, postgres_app_password, postgres_runtime_password]
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./deploy/init-postgres.sh:/docker-entrypoint-initdb.d/10-stockwise-role.sh:ro
@@ -27,14 +27,17 @@ services:
       args:
         STOCKWISE_XGBOOST: ${STOCKWISE_XGBOOST:-false}
     command: ["alembic", "upgrade", "head"]
-    environment: &api_env
+    x-api-environment: &api_env
       STOCKWISE_DB_HOST: db
       STOCKWISE_DB_NAME: stockwise
-      STOCKWISE_DB_USER: stockwise
-      STOCKWISE_DB_PASSWORD_FILE: /run/secrets/postgres_app_password
       STOCKWISE_STORAGE: /var/lib/stockwise
       STOCKWISE_READ_ONLY: ${STOCKWISE_READ_ONLY:-false}
       STOCKWISE_MAX_UPLOAD_BYTES: ${STOCKWISE_MAX_UPLOAD_BYTES:-26214400}
+    environment:
+      <<: *api_env
+      STOCKWISE_DB_USER: stockwise
+      STOCKWISE_DB_PASSWORD_FILE: /run/secrets/postgres_app_password
+      STOCKWISE_DB_RUNTIME_ROLE: stockwise_runtime
     secrets: [postgres_app_password]
     depends_on:
       db:
@@ -49,11 +52,13 @@ services:
     restart: unless-stopped
     environment:
       <<: *api_env
+      STOCKWISE_DB_USER: stockwise_runtime
+      STOCKWISE_DB_PASSWORD_FILE: /run/secrets/postgres_runtime_password
       STOCKWISE_GATEWAY_ISSUER: ${STOCKWISE_GATEWAY_ISSUER:?Set the trusted gateway issuer}
       STOCKWISE_GATEWAY_AUDIENCE: ${STOCKWISE_GATEWAY_AUDIENCE:?Set the trusted gateway audience}
       STOCKWISE_GATEWAY_ORIGIN: ${STOCKWISE_GATEWAY_ORIGIN:?Set the external HTTPS origin}
       STOCKWISE_GATEWAY_KEY_FILE: /run/secrets/gateway_assertion_key
-    secrets: [postgres_app_password, gateway_assertion_key]
+    secrets: [postgres_runtime_password, gateway_assertion_key]
     depends_on:
       db:
         condition: service_healthy
@@ -102,5 +107,7 @@ secrets:
     file: ${STOCKWISE_POSTGRES_ADMIN_SECRET_FILE:-.secrets/postgres_admin_password.txt}
   postgres_app_password:
     file: ${STOCKWISE_POSTGRES_APP_SECRET_FILE:-.secrets/postgres_app_password.txt}
+  postgres_runtime_password:
+    file: ${STOCKWISE_POSTGRES_RUNTIME_SECRET_FILE:-.secrets/postgres_runtime_password.txt}
   gateway_assertion_key:
     file: ${STOCKWISE_GATEWAY_SECRET_FILE:-.secrets/gateway_assertion_key.txt}

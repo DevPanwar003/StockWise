@@ -6,10 +6,13 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import text
 from fastapi.testclient import TestClient
 
 from stockwise import sessions
 from stockwise.gateway_config import Gateway
+from stockwise.db import database_engine
+from stockwise.tenant_models import LEGACY_TENANT
 from tests.isolation import create_app
 from tests.test_ingestion import settings  # noqa: F401
 
@@ -31,9 +34,21 @@ def assertion(gateway, *, key=None, algorithm="HS256", **overrides):
     return message + "." + encode(hmac.digest(key or gateway.assertion_key, message.encode(), "sha256"))
 
 
+def enroll(settings, gateway, subject, tenant=LEGACY_TENANT):
+    engine = database_engine(settings.database_url)
+    with engine.begin() as connection:
+        if tenant != LEGACY_TENANT:
+            connection.execute(text("INSERT INTO tenants (id, enabled) VALUES (:id, true)"), {"id": tenant})
+        connection.execute(text("""INSERT INTO tenant_memberships (issuer, subject, tenant_id, enabled)
+                                    VALUES (:issuer, :subject, :tenant, true)"""),
+                           {"issuer": gateway.issuer, "subject": subject, "tenant": tenant})
+    engine.dispose()
+
+
 @pytest.fixture
 def secured(settings):
     gateway = Gateway("fixture-issuer", "stockwise", ORIGIN, secrets.token_bytes(32))
+    enroll(settings, gateway, "test-member")
     app = create_app(replace(settings, gateway=gateway), secure=True)
     with TestClient(app, base_url=ORIGIN) as browser:
         yield app, browser, gateway

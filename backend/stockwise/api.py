@@ -102,8 +102,7 @@ def pointer(session: Session) -> WorkspaceDataset:
     return workspace
 
 
-def create_app(settings: Settings | None = None, *, isolated_demo: bool = False) -> FastAPI:
-    settings = settings or Settings.from_environment()
+def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id: str | None = None) -> FastAPI:
     if isolated_demo:
         root = settings.storage.resolve()
         url = make_url(settings.database_url)
@@ -117,6 +116,9 @@ def create_app(settings: Settings | None = None, *, isolated_demo: bool = False)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        if tenant_id is not None:
+            from .tenant_runtime import verify_database
+            await run_in_threadpool(verify_database, engine, tenant_id)
         raw.mkdir(parents=True, exist_ok=True)
         processed.mkdir(parents=True, exist_ok=True)
         stop = asyncio.Event()
@@ -139,7 +141,7 @@ def create_app(settings: Settings | None = None, *, isolated_demo: bool = False)
                   docs_url=None if settings.read_only else "/docs",
                   redoc_url=None if settings.read_only else "/redoc",
                   openapi_url=None if settings.read_only else "/openapi.json")
-    configure_release(api, engine, settings.storage, settings.read_only, settings.gateway, isolated_demo)
+    configure_release(api, engine, settings.storage, settings.read_only, settings.gateway, isolated_demo, workspace_id=tenant_id)
 
     @api.get("/api/datasets")
     def datasets(offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
@@ -324,6 +326,14 @@ def create_app(settings: Settings | None = None, *, isolated_demo: bool = False)
     api.include_router(multi_supplier_router(engine, processed, settings.storage / "models", settings.read_only))
     api.include_router(scenario_router(engine, processed, settings.storage / "models", settings.read_only))
     return api
+
+
+def create_app(settings: Settings | None = None, *, isolated_demo: bool = False) -> FastAPI:
+    settings = settings or Settings.from_environment()
+    if isolated_demo:
+        return _workspace_app(settings, isolated_demo=True)
+    from .tenant_runtime import tenant_app
+    return tenant_app(settings, _workspace_app)
 
 
 app = create_app()

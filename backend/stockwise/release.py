@@ -67,16 +67,22 @@ class RequestLimit:
         return await self.app(scope, bounded, send)
 
 
-def configure_release(api: FastAPI, engine: Engine, storage: Path, read_only: bool, gateway, isolated_demo: bool):
+def configure_release(api: FastAPI, engine: Engine, storage: Path, read_only: bool, gateway, isolated_demo: bool,
+                      *, allowed_tenants=frozenset(), workspace_id=None):
     api.add_middleware(RequestLimit)
-    configure_sessions(api, engine, gateway, isolated_demo)
+    if workspace_id is None:
+        configure_sessions(api, engine, gateway, isolated_demo, allowed_tenants)
 
     @api.middleware("http")
     async def release_headers(request: Request, call_next):
         request_id = uuid4().hex
         request.state.request_id = request_id
         path = request.url.path.rstrip("/")
-        denied = await access_denial(request, engine, gateway, isolated_demo)
+        if workspace_id is None:
+            denied = await access_denial(request, engine, gateway, isolated_demo, allowed_tenants)
+        else:
+            denied = None if getattr(request.state, "tenant_id", None) == workspace_id else error_response(
+                403, "Workspace membership is unavailable.")
         if denied is not None:
             response = denied
         elif read_only and path not in SESSION_ACTIONS and (

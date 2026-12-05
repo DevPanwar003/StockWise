@@ -1,7 +1,7 @@
 """Server-side sessions and single-use gateway assertion identifiers."""
 from datetime import datetime
 
-from sqlalchemy import DateTime, Index, String
+from sqlalchemy import DateTime, ForeignKey, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -13,6 +13,7 @@ class ApplicationSession(Base):
 
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     assertion_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"))
     subject: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

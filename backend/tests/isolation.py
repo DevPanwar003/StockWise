@@ -27,12 +27,14 @@ def isolated_settings(root: Path, max_bytes: int = UPLOAD_LIMIT) -> Settings:
     return Settings(root, url, max_bytes)
 
 
-def migrate_test_database(root: Path, max_bytes: int = UPLOAD_LIMIT) -> Settings:
+def migrate_test_database(root: Path, max_bytes: int = UPLOAD_LIMIT, *, workspace_id=None) -> Settings:
     settings = isolated_settings(root, max_bytes)
     # Reserve the verified path atomically before SQLite can open it.
     (root / "test.sqlite3").touch(exist_ok=False)
     config = Config(str(BACKEND / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND / "migrations").replace("%", "%%"))
+    if workspace_id is not None:
+        config.attributes["workspace_id"] = workspace_id
     engine = database_engine(settings.database_url)
     try:
         with engine.begin() as connection:

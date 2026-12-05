@@ -34,6 +34,7 @@ API = "/api/suppliers"
     ("0014_decisions", "0015_business_reports", {"report_snapshots"}),
     ("0015_business_reports", "0016_decision_outcomes", {"decision_outcome_links"}),
     ("0016_decision_outcomes", "0017_application_sessions", {"application_sessions"}),
+    ("0017_application_sessions", "0018_tenant_isolation", {"tenants", "tenant_memberships", "workspace_identity"}),
 ])
 def test_additive_upgrade_preserves_legacy_tables_and_data(before, after, added):
     with TemporaryDirectory(prefix=PREFIX) as temp:

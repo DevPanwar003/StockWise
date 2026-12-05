@@ -2,7 +2,7 @@
 
 ## Local production stack
 
-Configure the [authenticated HTTPS gateway](AUTHENTICATION.md) first. Run from the repository root with Docker Engine and Compose v2:
+Configure the [authenticated HTTPS gateway](AUTHENTICATION.md) and review [workspace membership and migration](TENANCY.md) first. Run from the repository root with Docker Engine and Compose v2:
 
 ```sh
 node scripts/setup-secrets.mjs
@@ -10,7 +10,7 @@ docker compose up --build --wait
 node scripts/smoke.mjs http://127.0.0.1:8080
 ```
 
-The setup script generates separate bootstrap and app-role passwords. On POSIX hosts it uses a private directory so non-root containers can read their individual file mounts without exposing the secret to other host users. On Windows, keep the workspace and secret directories restricted to your account. Secrets are excluded from Docker build contexts and Git. The PostgreSQL bootstrap account creates a separate application role without superuser or role-creation privileges. The app role owns only the StockWise database so Alembic can apply migrations.
+The setup script generates separate bootstrap, migration-owner and runtime-role passwords. On POSIX hosts it uses a private directory so non-root containers can read their individual file mounts without exposing the secret to other host users. On Windows, keep the workspace and secret directories restricted to your account. Secrets are excluded from Docker build contexts and Git. The PostgreSQL bootstrap account creates a migration owner and a restricted runtime role. The API receives only the runtime credential.
 
 The frontend is the only published Compose service. It binds to loopback. The API and database share an internal network. The frontend and API use non-root images at runtime, read-only container root filesystems, writable temporary mounts, and bounded local Docker logs. The backend uses a single worker. The one-shot migration service completes before the API starts. Both the API and frontend check readiness.
 

@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from .db import timestamp, utc_now
 from .gateway_assertion import ASSERTION_HEADER, verify
 from .session_models import ApplicationSession
+from .tenant_models import Membership, Tenant
 
 COOKIE = "__Host-stockwise_session"
 SAFE = frozenset(("GET", "HEAD", "OPTIONS"))
@@ -44,11 +45,14 @@ def token_hash(value, gateway):
     return hmac.digest(gateway.assertion_key, context.encode(), "sha256").hex()
 
 
-def find_session(engine, digest, now):
+def find_session(engine, digest, now, gateway, allowed_tenants):
     if digest is None:
         return None
     with Session(engine) as session:
-        return session.scalar(select(ApplicationSession).where(
+        return session.scalar(select(ApplicationSession).join(Membership, Membership.subject == ApplicationSession.subject)
+          .join(Tenant, Tenant.id == Membership.tenant_id).where(
+            Membership.issuer == gateway.issuer, Membership.enabled.is_(True), Tenant.enabled.is_(True),
+            ApplicationSession.tenant_id == Tenant.id, Tenant.id.in_(allowed_tenants),
             ApplicationSession.token_hash == digest, ApplicationSession.revoked_at.is_(None),
             ApplicationSession.expires_at > now,
         ))
@@ -58,7 +62,7 @@ def origin_allowed(request, gateway):
     return request.headers.getlist("origin") == [gateway.origin]
 
 
-async def access_denial(request, engine, gateway, isolated_demo):
+async def access_denial(request, engine, gateway, isolated_demo, allowed_tenants):
     path = request.url.path.rstrip("/")
     if request.method in SAFE and path in PUBLIC_READS:
         return None
@@ -75,21 +79,22 @@ async def access_denial(request, engine, gateway, isolated_demo):
         return deny(403, "Request origin could not be verified.")
     if request.method == "POST" and path in SESSION_ACTIONS:
         return None
-    active = await run_in_threadpool(find_session, engine, session_hash(request, gateway), utc_now())
+    active = await run_in_threadpool(find_session, engine, session_hash(request, gateway), utc_now(), gateway, allowed_tenants)
     if active is None:
         return deny(401, "Sign in to access this workspace.")
     request.state.subject = active.subject
+    request.state.tenant_id = active.tenant_id
     return None
 
 
-def configure_sessions(api: FastAPI, engine, gateway, isolated_demo):
+def configure_sessions(api: FastAPI, engine, gateway, isolated_demo, allowed_tenants):
     @api.get("/api/auth/session")
     def status(request: Request):
         if isolated_demo and demo_peer(request):
             return {"authenticated": True, "demo": True, "configured": True, "expires_at": None}
         if gateway is None:
             return {"authenticated": False, "demo": False, "configured": False, "expires_at": None}
-        row = find_session(engine, session_hash(request, gateway), utc_now())
+        row = find_session(engine, session_hash(request, gateway), utc_now(), gateway, allowed_tenants)
         return {"authenticated": row is not None, "demo": False, "configured": True,
                 "expires_at": timestamp(row.expires_at) if row else None}
 
@@ -110,6 +115,12 @@ def configure_sessions(api: FastAPI, engine, gateway, isolated_demo):
         nonce_hash = hashlib.sha256((gateway.issuer + "\0" + claims["jti"]).encode()).hexdigest()
         try:
             with Session(engine) as session, session.begin():
+                tenant_id = session.scalar(select(Tenant.id).join(Membership).where(
+                    Membership.issuer == gateway.issuer, Membership.subject == claims["sub"],
+                    Membership.enabled.is_(True), Tenant.enabled.is_(True), Tenant.id.in_(allowed_tenants),
+                ))
+                if tenant_id is None:
+                    return deny(403, "This account has no enabled workspace membership.")
                 session.execute(delete(ApplicationSession).where(
                     ApplicationSession.expires_at <= now, ApplicationSession.assertion_expires_at <= now))
                 old = session_hash(request, gateway)
@@ -118,7 +129,7 @@ def configure_sessions(api: FastAPI, engine, gateway, isolated_demo):
                         ApplicationSession.token_hash == old, ApplicationSession.revoked_at.is_(None)
                     ).values(revoked_at=now))
                 session.add(ApplicationSession(token_hash=token_hash(token, gateway), assertion_hash=nonce_hash,
-                    subject=claims["sub"], created_at=now, expires_at=expires,
+                    subject=claims["sub"], tenant_id=tenant_id, created_at=now, expires_at=expires,
                     assertion_expires_at=datetime.fromtimestamp(claims["exp"], timezone.utc)))
         except IntegrityError:
             return deny(401, "The gateway assertion has already been used.")
