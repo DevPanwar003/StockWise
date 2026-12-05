@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from random import Random
 from uuid import uuid4
 
-from fastapi.testclient import TestClient
+from tests.isolation import LoopbackClient as TestClient
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 

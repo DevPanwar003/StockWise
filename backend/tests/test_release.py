@@ -1,6 +1,6 @@
 from dataclasses import replace
 
-from fastapi.testclient import TestClient
+from tests.isolation import LoopbackClient as TestClient
 from sqlalchemy import URL
 from sqlalchemy.orm import Session
 
@@ -76,4 +76,3 @@ def test_postgres_secret_parsing_and_configuration_validation(tmp_path, monkeypa
     import pytest
     with pytest.raises(ValueError, match="STOCKWISE_READ_ONLY"):
         Settings.from_environment()
-

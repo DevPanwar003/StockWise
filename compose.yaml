@@ -47,8 +47,13 @@ services:
     logging: *service_logs
     build: *api_build
     restart: unless-stopped
-    environment: *api_env
-    secrets: [postgres_app_password]
+    environment:
+      <<: *api_env
+      STOCKWISE_GATEWAY_ISSUER: ${STOCKWISE_GATEWAY_ISSUER:?Set the trusted gateway issuer}
+      STOCKWISE_GATEWAY_AUDIENCE: ${STOCKWISE_GATEWAY_AUDIENCE:?Set the trusted gateway audience}
+      STOCKWISE_GATEWAY_ORIGIN: ${STOCKWISE_GATEWAY_ORIGIN:?Set the external HTTPS origin}
+      STOCKWISE_GATEWAY_KEY_FILE: /run/secrets/gateway_assertion_key
+    secrets: [postgres_app_password, gateway_assertion_key]
     depends_on:
       db:
         condition: service_healthy
@@ -97,4 +102,5 @@ secrets:
     file: ${STOCKWISE_POSTGRES_ADMIN_SECRET_FILE:-.secrets/postgres_admin_password.txt}
   postgres_app_password:
     file: ${STOCKWISE_POSTGRES_APP_SECRET_FILE:-.secrets/postgres_app_password.txt}
-
+  gateway_assertion_key:
+    file: ${STOCKWISE_GATEWAY_SECRET_FILE:-.secrets/gateway_assertion_key.txt}

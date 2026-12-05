@@ -5,6 +5,7 @@ from tempfile import gettempdir
 from unittest.mock import patch
 
 from alembic import command
+from fastapi.testclient import TestClient
 from alembic.config import Config
 from sqlalchemy import URL
 
@@ -42,10 +43,15 @@ def migrate_test_database(root: Path, max_bytes: int = UPLOAD_LIMIT) -> Settings
     return settings
 
 
-def create_app(settings: Settings):
+class LoopbackClient(TestClient):
+    def __init__(self, app, **kwargs):
+        super().__init__(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000), **kwargs)
+
+
+def create_app(settings: Settings, *, secure: bool = False):
     # The module also constructs the default ASGI app at import time.
     environment = {key: value for key, value in os.environ.items() if not key.upper().startswith("STOCKWISE_")}
     environment.update(STOCKWISE_STORAGE=str(settings.storage), STOCKWISE_DATABASE_URL=settings.database_url)
     with patch.dict(os.environ, environment, clear=True):
         from stockwise.api import create_app as factory
-    return factory(settings)
+    return factory(settings, isolated_demo=not secure)

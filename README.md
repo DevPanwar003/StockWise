@@ -68,65 +68,20 @@ The frontend is React, TypeScript, Vite, Tailwind CSS, and Recharts. The backend
 
 ## Quick start with Docker Compose
 
-Requires Docker Engine with Compose v2 and Node.js 22.12+ for the setup, seeding, and smoke scripts. From the repository root:
-
-```sh
-node scripts/setup-secrets.mjs
-docker compose up --build --wait
-node scripts/smoke.mjs http://127.0.0.1:8080
-node scripts/demo-data.mjs http://127.0.0.1:8080
-```
-
-Open [StockWise](http://127.0.0.1:8080/). Compose creates PostgreSQL first, applies Alembic migrations, waits for the API to become ready, and starts Nginx. The browser port binds to loopback. PostgreSQL and FastAPI remain on the internal network.
-
-Optional settings live in `.env`, which you can create from [the template](.env.example). The generated secrets stay in ignored local files. For publication, backups, and smoke verification, see the [deployment guide](deploy/README.md). [Release verification](docs/RELEASE.md) records the host checks and the remaining Docker runtime check.
+Follow the [deployment guide](deploy/README.md) and [gateway signing contract](deploy/AUTHENTICATION.md). Compose publishes only the loopback frontend. Configure an HTTPS authentication gateway in front of it. Authentication is required in both writable and read-only configurations.
 
 ## Local development
 
-Use Python 3.12 and Node.js 22.12 or later. On Windows, use PowerShell 7. Run the commands from the cloned repository root. The frontend, Vite, and Playwright configuration are at that root. Python code, Alembic configuration, and pinned requirements are in `backend/`. The project needs no sibling checkout.
+Use Python 3.12 and Node.js 22.12 or later. Install the pinned Python development requirements into backend/.venv and install the locked frontend dependencies with npm ci if they are absent. See the Checks section for the browser harness.
 
-**Backend (PowerShell)**
-
-```powershell
-Set-Location backend
-py -3.12 -m venv .venv
-& ./.venv/Scripts/python.exe -m pip install --upgrade --no-deps pip==26.3
-& ./.venv/Scripts/python.exe -m pip install -r requirements-dev.txt
-& ./.venv/Scripts/python.exe -m pip check
-
-# In this terminal, discard inherited StockWise settings and target a new SQLite database.
-Get-ChildItem Env:STOCKWISE_* | Remove-Item
-$demo = [IO.Directory]::CreateTempSubdirectory('stockwise-demo-')
-$env:STOCKWISE_STORAGE = $demo.FullName
-$db = (Join-Path $demo.FullName 'stockwise.db').Replace('\', '/')
-$env:STOCKWISE_DATABASE_URL = "sqlite:///$db"
-if (Test-Path -LiteralPath $db) { throw 'Expected a new demo database.' }
-& ./.venv/Scripts/python.exe -m alembic upgrade head
-if ($LASTEXITCODE) { throw 'Demo migration failed.' }
-& ./.venv/Scripts/python.exe -m uvicorn stockwise.api:app --host 127.0.0.1 --port 8000
-```
-
-If the Windows launcher is unavailable, use the full path to your Python 3.12 executable in place of `py -3.12`. On macOS and Linux create the environment with `python3.12 -m venv .venv` and use `.venv/bin/python`. Optional XGBoost uses `requirements-xgboost.txt`. Keep the temporary demo directory for the session and stop the server with Ctrl+C. Running this block again creates a separate workspace.
-
-**Frontend and synthetic demo**
-
-In a second PowerShell terminal at the repository root:
+To open the unauthenticated loopback demo, run the following from the repository root in PowerShell:
 
 ```powershell
-npm.cmd ci
-$env:STOCKWISE_API_TARGET = 'http://127.0.0.1:8000'
-npm.cmd run dev -- --strictPort
+npm run build
+node --experimental-strip-types --input-type=module -e 'const { default: start } = await import("./tests/start-preview.ts"); const stop = await start(); console.log(process.env.STOCKWISE_TEST_URL); process.once("SIGINT", async () => { await stop(); process.exit(0) });'
 ```
 
-Open [Vite development UI](http://127.0.0.1:5174/). Vite proxies `/api` to port 8000. The production preview uses port 4174 and the same proxy setting. Use a different loopback port and update the proxy if 8000 is occupied. Do not seed an existing server on an occupied port.
-
-In a third terminal at the repository root, after verifying the new demo server is running:
-
-```powershell
-node scripts/demo-data.mjs http://127.0.0.1:5174
-```
-
-The seeder uploads synthetic demand with embedded inventory, activates the CSV, and trains and selects models for three series. It refuses a workspace containing other datasets. In Forecast Studio choose `Coffee-01` at `North`. Inventory Risk shows its synthetic inventory from the CSV. In Replenishment select the exact series, enter lead and review days, and use an explicit manual buffer if automatic calibration is unavailable. The CSV-only command `node scripts/demo-data.mjs --csv` writes the synthetic source to standard output. For a separate labelled simulated snapshot, use Data Center’s inventory snapshot workflow and confirm activation in this demo workspace.
+Open the printed URL. To seed it, run node scripts/demo-data.mjs with that exact URL in another terminal. The harness creates a new synthetic SQLite workspace for each launch. Press Ctrl+C in the preview terminal to stop the services and clean up demo storage. For authenticated development, configure the documented gateway and use a separate test database.
 
 ## Environment variables
 
@@ -135,7 +90,7 @@ The seeder uploads synthetic demand with embedded inventory, activates the CSV, 
 | `STOCKWISE_STORAGE` | Directory for the local SQLite database and raw, normalized, and model artifacts. Defaults to `./var` in the backend. |
 | `STOCKWISE_DATABASE_URL` | Optional SQLAlchemy URL. Use `postgresql+psycopg://` for an external PostgreSQL connection. SQLite is the local default. |
 | `STOCKWISE_DB_HOST`, `STOCKWISE_DB_PORT`, `STOCKWISE_DB_NAME`, `STOCKWISE_DB_USER`, `STOCKWISE_DB_PASSWORD_FILE` | File-backed PostgreSQL configuration used by Compose. Use this group or the direct database URL. |
-| `STOCKWISE_READ_ONLY` | Restricts mutations and original-file downloads. Use `true` on a dedicated synthetic public workspace. |
+| `STOCKWISE_READ_ONLY` | Restricts mutations and original-file downloads. Authentication still applies. |
 | `STOCKWISE_MAX_UPLOAD_BYTES` | CSV byte limit from 1 through 26,214,400. |
 | `STOCKWISE_HOLIDAY_CALENDAR` | Optional path to a known-ahead JSON calendar containing inclusive `start`, `end`, and `holidays` dates. |
 | `STOCKWISE_API_TARGET` | API origin used by the Vite development and preview servers. Defaults to `http://127.0.0.1:8000`. |
@@ -199,4 +154,4 @@ The [portfolio kit](docs/PORTFOLIO.md) contains the repository description, topi
 
 ## Limitations
 
-StockWise is a single-workspace application. The public profile is a read-only demonstration using synthetic data. An authenticated gateway is needed to expose a private writable workspace beyond loopback. Model training uses one backend process. The app does not infer causal promotion or price effects. Inventory, service targets, and quoted costs are planning inputs with provenance. Sanitized technical logs are useful for diagnosis, and source data should still be treated as sensitive outside the synthetic demo. Promotion Lab, Reports, and Settings are future-phase pages.
+StockWise is a single-workspace application. The unauthenticated synthetic demo runs only on loopback. Deployed workspaces require a trusted authentication gateway. Model training uses one backend process. The app does not infer causal promotion or price effects. Inventory, service targets, and quoted costs are planning inputs with provenance. Sanitized technical logs are useful for diagnosis, and source data should still be treated as sensitive outside the synthetic demo. Promotion Lab, Reports, and Settings are future-phase pages.

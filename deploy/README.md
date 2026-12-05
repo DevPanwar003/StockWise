@@ -2,7 +2,7 @@
 
 ## Local production stack
 
-Run from the repository root with Docker Engine and Compose v2:
+Configure the [authenticated HTTPS gateway](AUTHENTICATION.md) first. Run from the repository root with Docker Engine and Compose v2:
 
 ```sh
 node scripts/setup-secrets.mjs
@@ -14,14 +14,9 @@ The setup script generates separate bootstrap and app-role passwords. On POSIX h
 
 The frontend is the only published Compose service. It binds to loopback. The API and database share an internal network. The frontend and API use non-root images at runtime, read-only container root filesystems, writable temporary mounts, and bounded local Docker logs. The backend uses a single worker. The one-shot migration service completes before the API starts. Both the API and frontend check readiness.
 
-## Public demonstration
+## Synthetic demonstration
 
-1. Start a separate writable stack on a trusted host and seed it with `node scripts/demo-data.mjs http://127.0.0.1:8080`. Inspect the dataset name and generated outputs.
-2. Set `STOCKWISE_READ_ONLY=true` in the stack's `.env` and run `docker compose up -d --wait`. Verify it with the smoke script.
-3. Put an HTTPS reverse proxy in front of the loopback frontend. Serve at the hostname root. Use a rate limit at the public edge appropriate for your traffic and proxy topology.
-4. Open the URL from another browser and verify the read-only banner, source confidentiality, and representative analytics and forecast pages.
-
-Public computation routes remain available, including transient scenario previews. Uploads, activation, training, model selection, scenario saving, and original-file downloads require the writable mode. The public profile should contain only data intended for unrestricted viewing. Treat a writable workspace as private and require authentication at the gateway before exposing it.
+Use the disposable loopback preview described in the [README](../README.md#local-development). Compose always requires authentication, including when read-only mode is enabled.
 
 ## Operations
 

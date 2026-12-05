@@ -222,4 +222,10 @@ dialog::backdrop { background: #080d17aa; }
 }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 
+.session-screen { min-height: 100dvh; display: grid; place-items: center; padding: 16px; }
+.session-panel { width: min(100%, 420px); padding: clamp(16px, 5vw, 32px); }
+.session-heading { display: flex; align-items: center; justify-content: space-between; color: var(--accent); }
+.session-panel h1 { margin: 16px 0 8px; font-size: 1.625rem; line-height: 1.2; }
+.session-panel p { color: var(--muted); }
+.session-panel .primary { border-color: var(--accent); color: var(--accent); }
 .demo-mode { margin-bottom: 14px; padding: 8px 11px; background: var(--accent-bg); border: 1px solid var(--border); border-radius: 8px; font-size: .8125rem; color: var(--accent); }

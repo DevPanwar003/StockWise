@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import numpy as np
 import pytest
-from fastapi.testclient import TestClient
+from tests.isolation import LoopbackClient as TestClient
 from sqlalchemy.orm import Session
 
 from tests.isolation import create_app
@@ -189,5 +189,3 @@ def test_failed_estimator_is_visible_and_next_run_can_recover(monkeypatch):
     assert rows["ridge"]["status"] == "trained" and failures[0][:2] == ("forest", "validation")
     recovered = train(source, KEY, 42, None, lambda *_: "saved", lambda *_: pytest.fail("Retry failed"))
     assert next(row for row in recovered["models"] if row["model"] == "forest")["status"] == "trained"
-
-

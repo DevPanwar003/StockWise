@@ -1,8 +1,9 @@
 import { Component, lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
-import { ArrowLeft, Boxes, ChevronDown, ChevronRight, CircleHelp, Database, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, X } from 'lucide-react'
+import { ArrowLeft, Boxes, ChevronDown, ChevronRight, CircleHelp, Database, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, X } from 'lucide-react'
 import { useReadOnly } from './capabilities'
 import { PageState } from './ui/PageState'
+import { useSession } from './SessionGate'
 import { savePreferences, usePreferences } from './ui/preferences'
 import { groups, routes, type WorkspaceRoute } from './routes'
 
@@ -118,6 +119,7 @@ export function App() {
   }, [pathname, hash])
   const route = routes.find(item => item.path === pathname.replace(/\/+$/, '') || (item.path === '/' && pathname === '/'))
   const preferences = usePreferences()
+  const session = useSession()
   const { theme } = preferences
   const [collapsed, setCollapsed] = useState(false)
   const [query, setQuery] = useState('')
@@ -171,11 +173,14 @@ export function App() {
         <button className="icon-button desktop-menu" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button>
         <nav className="breadcrumbs" aria-label="Breadcrumb"><Link to="/">Workspace</Link><ChevronRight size={14} aria-hidden /><span aria-current="page">{route?.name ?? 'Page not found'}</span></nav>
         <div className="topbar-actions">
+          {!session.demo && <button type="button" className="icon-button" aria-label="Sign out" title="Sign out" disabled={session.signingOut} onClick={() => void session.signOut()}><LogOut size={17} /></button>}
           <button className="search-trigger" aria-label="Search pages" onClick={openSearch}><Search size={17} /><span>Search pages</span><kbd>Ctrl K</kbd></button>
           <button className="icon-button theme-toggle" aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={toggleTheme}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
         </div>
       </header>
       <main id="main-content" tabIndex={-1}>
+        {session.signOutError && <p className="demo-mode" role="alert">{session.signOutError}</p>}
+        {session.demo && <p className="demo-mode"><strong>Isolated synthetic demo</strong></p>}
         {readOnly && <p className="demo-mode" role="status"><strong>Read-only demo</strong> · Explore the prepared dataset, saved models, and scenario previews.</p>}
         <Routes>
           <Route path="/" element={<PageBoundary key="overview" name="Overview"><Suspense fallback={<LoadingOverview />}><Overview /></Suspense></PageBoundary>} />

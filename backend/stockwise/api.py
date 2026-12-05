@@ -6,13 +6,14 @@ import unicodedata
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
+from tempfile import gettempdir
 from urllib.parse import unquote
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StrictStr
-from sqlalchemy import select, update
+from sqlalchemy import make_url, select, update
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -101,8 +102,15 @@ def pointer(session: Session) -> WorkspaceDataset:
     return workspace
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, isolated_demo: bool = False) -> FastAPI:
     settings = settings or Settings.from_environment()
+    if isolated_demo:
+        root = settings.storage.resolve()
+        url = make_url(settings.database_url)
+        if (settings.gateway is not None or root.parent != Path(gettempdir()).resolve()
+                or not root.name.startswith("stockwise-test-") or url.drivername != "sqlite"
+                or not url.database or Path(url.database).resolve() != root / "test.sqlite3"):
+            raise ValueError("Unauthenticated demos require isolated temporary SQLite storage.")
     engine = database_engine(settings.database_url)
     raw = settings.storage / "raw"
     processed = settings.storage / "processed"
@@ -113,7 +121,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         processed.mkdir(parents=True, exist_ok=True)
         stop = asyncio.Event()
         workers = []
-        if not settings.read_only:
+        if not settings.read_only and (settings.gateway is not None or isolated_demo):
             await run_in_threadpool(recover_interrupted_runs, engine)
             artifacts = settings.storage / "models"
             runners = [partial(tick_report, cadence=cadence) for cadence in JOBS]
@@ -131,7 +139,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                   docs_url=None if settings.read_only else "/docs",
                   redoc_url=None if settings.read_only else "/redoc",
                   openapi_url=None if settings.read_only else "/openapi.json")
-    configure_release(api, engine, settings.storage, settings.read_only)
+    configure_release(api, engine, settings.storage, settings.read_only, settings.gateway, isolated_demo)
 
     @api.get("/api/datasets")
     def datasets(offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):

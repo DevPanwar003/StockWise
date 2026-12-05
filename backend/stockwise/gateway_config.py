@@ -1,0 +1,42 @@
+"""Configuration for one explicitly trusted authentication gateway."""
+import base64
+import os
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import urlsplit
+
+
+@dataclass(frozen=True)
+class Gateway:
+    issuer: str
+    audience: str
+    origin: str
+    assertion_key: bytes = field(repr=False)
+    session_seconds: int = 8 * 60 * 60
+
+
+def gateway_from_environment() -> Gateway | None:
+    issuer, audience, origin, key_file = (
+        os.getenv("STOCKWISE_GATEWAY_" + key) for key in ("ISSUER", "AUDIENCE", "ORIGIN", "KEY_FILE")
+    )
+    if not any((issuer, audience, origin, key_file)):
+        return None
+    if not all((issuer, audience, origin, key_file)):
+        raise ValueError("Gateway issuer, audience, HTTPS origin and assertion key file are required.")
+    parsed = urlsplit(origin)
+    port = parsed.port
+    host = parsed.hostname or ""
+    canonical = "https://" + host + (f":{port}" if port not in (None, 443) else "")
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", host) or origin != canonical:
+        raise ValueError("Gateway origin must be a canonical HTTPS origin without a path.")
+    key_text = Path(key_file).read_text(encoding="ascii").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", key_text):
+        raise ValueError("The gateway key requires at least 32 random bytes encoded as unpadded base64url.")
+    try:
+        key = base64.urlsafe_b64decode(key_text + "=" * (-len(key_text) % 4))
+    except ValueError as error:
+        raise ValueError("Invalid gateway assertion key encoding.") from error
+    if len(key) < 32 or base64.urlsafe_b64encode(key).decode().rstrip("=") != key_text:
+        raise ValueError("Invalid gateway assertion key encoding.")
+    return Gateway(issuer, audience, origin, key)

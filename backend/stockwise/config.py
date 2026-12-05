@@ -1,4 +1,5 @@
 import os
+from .gateway_config import Gateway, gateway_from_environment
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -46,6 +47,7 @@ class Settings:
     max_bytes: int
     holiday_calendar: Path | None = None
     read_only: bool = False
+    gateway: Gateway | None = None
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -55,5 +57,4 @@ class Settings:
             raise ValueError(f"STOCKWISE_MAX_UPLOAD_BYTES must be between 1 and {UPLOAD_LIMIT}.")
         calendar = os.getenv("STOCKWISE_HOLIDAY_CALENDAR")
         return cls(storage, database_url(storage), max_bytes, Path(calendar).resolve() if calendar else None,
-                   flag("STOCKWISE_READ_ONLY"))
-
+                   flag("STOCKWISE_READ_ONLY"), gateway_from_environment())

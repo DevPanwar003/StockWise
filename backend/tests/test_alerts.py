@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
-from fastapi.testclient import TestClient
+from tests.isolation import LoopbackClient as TestClient
 
 from stockwise import alert_api
 from stockwise.alert_engine import AlertRules, observations

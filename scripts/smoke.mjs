@@ -14,5 +14,6 @@ if (live.status !== 'alive' || ready.status !== 'ready' || !(await page.text()).
   throw new Error('The API or SPA fallback returned an unexpected body.')
 }
 if (!page.headers.get('content-security-policy')) throw new Error('The production frontend did not send a CSP.')
-await check('/api/datasets', 'application/json')
+const protectedData = await fetch(new URL('/api/datasets', base), { redirect: 'error' })
+if (protectedData.status !== 401) throw new Error('The unauthenticated dataset API did not deny access.')
 process.stdout.write(`SPA fallback, CSP, API routes, liveness and readiness passed (read_only=${mode.read_only}).\n`)

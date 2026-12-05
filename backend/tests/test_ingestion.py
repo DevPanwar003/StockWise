@@ -2,7 +2,7 @@ import hashlib
 import json
 
 import pytest
-from fastapi.testclient import TestClient
+from tests.isolation import LoopbackClient as TestClient
 
 from tests.isolation import PREFIX, create_app, migrate_test_database
 from tempfile import TemporaryDirectory
@@ -158,5 +158,3 @@ def test_full_csv_validation_reports_errors_after_preview(client):
     assert response.status_code == 422
     assert "record 12" in response.json()["detail"]
     assert client.get(f"/api/datasets/{draft['id']}").json()["status"] == "draft"
-
-

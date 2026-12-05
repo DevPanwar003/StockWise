@@ -2,7 +2,7 @@ import random
 from datetime import date, timedelta
 
 import pytest
-from fastapi.testclient import TestClient
+from tests.isolation import LoopbackClient as TestClient
 
 from tests.isolation import create_app
 from stockwise.scenarios import run, side, simulate
@@ -106,4 +106,3 @@ def test_saved_snapshot_reopens_and_compares_exact_artifact_basis(client, settin
         incompatible = reopened.post(API + "/compare", json={"baseline_id": first["id"], "modified_id": third["id"]})
         assert incompatible.status_code == 422
         assert reopened.post(API + "/simulate", json={**request, "baseline": {**policy, "manual_safety": None}}).status_code == 422
-

@@ -31,7 +31,7 @@ def main():
                 if self.started:
                     print(f"STOCKWISE_TEST_API=http://127.0.0.1:{listener.getsockname()[1]}", flush=True)
 
-        server = BrowserServer(Config(create_app(settings), log_level="warning"))
+        server = BrowserServer(Config(create_app(settings), log_level="warning", proxy_headers=False))
 
         def stop_on_parent_exit():
             sys.stdin.buffer.read()

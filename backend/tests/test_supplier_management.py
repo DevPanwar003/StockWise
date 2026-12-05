@@ -33,6 +33,7 @@ API = "/api/suppliers"
     ("0013_monitoring", "0014_decisions", {"decisions", "decision_events"}),
     ("0014_decisions", "0015_business_reports", {"report_snapshots"}),
     ("0015_business_reports", "0016_decision_outcomes", {"decision_outcome_links"}),
+    ("0016_decision_outcomes", "0017_application_sessions", {"application_sessions"}),
 ])
 def test_additive_upgrade_preserves_legacy_tables_and_data(before, after, added):
     with TemporaryDirectory(prefix=PREFIX) as temp:
@@ -146,7 +147,7 @@ def test_terms_validation_and_existing_purchase_receipt(client, trained):
 def test_supplier_records_are_hidden_in_read_only_mode(settings):
     from dataclasses import replace
 
-    from fastapi.testclient import TestClient
+    from tests.isolation import LoopbackClient as TestClient
     from tests.isolation import create_app
 
     with TestClient(create_app(replace(settings, read_only=True))) as app:

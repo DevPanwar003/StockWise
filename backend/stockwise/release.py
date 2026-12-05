@@ -10,6 +10,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from .sessions import SESSION_ACTIONS, access_denial, configure_sessions
+
 logger = logging.getLogger(__name__)
 READ_ONLY_POSTS = frozenset({
     "/api/analytics/demand", "/api/analytics/demand/options", "/api/analytics/demand/records",
@@ -65,20 +67,24 @@ class RequestLimit:
         return await self.app(scope, bounded, send)
 
 
-def configure_release(api: FastAPI, engine: Engine, storage: Path, read_only: bool):
+def configure_release(api: FastAPI, engine: Engine, storage: Path, read_only: bool, gateway, isolated_demo: bool):
     api.add_middleware(RequestLimit)
+    configure_sessions(api, engine, gateway, isolated_demo)
 
     @api.middleware("http")
     async def release_headers(request: Request, call_next):
         request_id = uuid4().hex
         request.state.request_id = request_id
         path = request.url.path.rstrip("/")
-        if read_only and (
+        denied = await access_denial(request, engine, gateway, isolated_demo)
+        if denied is not None:
+            response = denied
+        elif read_only and path not in SESSION_ACTIONS and (
             (request.method not in {"GET", "HEAD", "OPTIONS"}
              and (request.method != "POST" or path not in READ_ONLY_POSTS))
             or (path.startswith("/api/datasets/") and path.endswith("/original"))
         ):
-            response = error_response(403, "This public demo is read-only.")
+            response = error_response(403, "This workspace is read-only.")
         else:
             response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
@@ -111,9 +117,12 @@ def configure_release(api: FastAPI, engine: Engine, storage: Path, read_only: bo
 
     @api.get("/api/health/ready")
     def ready():
+        if gateway is None and not isolated_demo:
+            return error_response(503, "Authentication is unavailable.")
         try:
             with engine.connect() as connection:
                 connection.execute(text("SELECT id FROM workspace_dataset WHERE id = 1")).scalar_one()
+                connection.execute(text("SELECT token_hash FROM application_sessions LIMIT 0"))
                 connection.execute(text("SELECT id FROM model_runs LIMIT 0"))
                 connection.execute(text("SELECT id FROM scenario_runs LIMIT 0"))
                 connection.execute(text("SELECT series_id FROM planning_forecasts LIMIT 0"))
@@ -125,5 +134,3 @@ def configure_release(api: FastAPI, engine: Engine, storage: Path, read_only: bo
         except SQLAlchemyError:
             return error_response(503, "Database is unavailable.")
         return {"status": "ready"}
-
-
