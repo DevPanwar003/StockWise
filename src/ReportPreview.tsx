@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { StatusTag } from './ui/Workflow'
 import { EvidenceState } from './ui/PageState'
 import { TableRegion } from './ui/TableRegion'
-import { formatCurrency, formatValue, percent as formatPercent } from './ui/format'
+import { formatTimestamp, formatCurrency, formatValue, number, percent as formatPercent } from './ui/format'
 
 type Scope = { product: string | null; store: string | null }
 type Quality = { name: string; status: string; holdout: Record<string, number | null> | null }
@@ -22,7 +22,7 @@ export type Snapshot = {
 const unavailable = formatValue
 const percent = (value: number | null) => formatValue(value, formatPercent)
 const money = new Set(['recorded_revenue', 'inventory_value', 'blocked_capital'])
-const local = (at: string) => new Date(at).toLocaleString()
+const local = (at: string) => formatTimestamp(at)
 
 export default function ReportPreview({ report }: { report: Snapshot }) {
   const preview = useRef<HTMLElement>(null)
@@ -59,7 +59,7 @@ export default function ReportPreview({ report }: { report: Snapshot }) {
             <small>{row.flags.map(flag => flag.replaceAll('_', ' ')).join(', ')}</small></td>
           <td>{unavailable(row.unmet)}</td><td>{unavailable(row.excess)}</td>
           <td>{row.forecast_quality?.name ?? 'Unavailable'}{row.forecast_origin && ' · origin ' + row.forecast_origin}
-            <small title={row.forecast_quality?.holdout?.mae?.toString()}>Holdout MAE {formatValue(row.forecast_quality?.holdout?.mae, value => value.toLocaleString(undefined, { maximumFractionDigits: 3 }))}</small>
+            <small title={row.forecast_quality?.holdout?.mae?.toString()}>Holdout MAE {formatValue(row.forecast_quality?.holdout?.mae, value => number(value, 3))}</small>
             <small>{Object.entries(row.monitoring).filter(([, value]) => value.status === 'detected').map(([key]) => key).join(', ')}</small></td>
         </tr>)}</tbody>
       </table></TableRegion>}

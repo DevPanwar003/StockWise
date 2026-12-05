@@ -1,3 +1,4 @@
+import { formatTimestamp } from '../ui/format'
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Activity, Database, Download, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -61,7 +62,7 @@ function Reliability({ report }: { report: Forecast }) {
   const { uncertainty, performance, model, prediction_intervals: empirical } = report
   return <section className="panel fc-reliability" aria-labelledby="fc-reliability">
     <header className="panel-head"><div><h2 id="fc-reliability">Model performance and uncertainty</h2>
-      <p>{model.name} · last trained {new Date(model.trained_at).toLocaleString()}</p></div></header>
+      <p>{model.name} · last trained {formatTimestamp(model.trained_at)}</p></div></header>
     <div className="fc-version-info">Model version <code title={model.artifact_version}>{model.artifact_version}</code>
       <span>Pipeline {model.pipeline_version} · Dataset v{report.dataset_version}</span></div>
     <div className="table-scroll da-table fc-table" role="region" aria-label="One-day model performance" tabIndex={0}>

@@ -54,7 +54,7 @@ test('theme persists, sidebar collapses, and page search handles matches and emp
   await expect(navigation.getByRole('link', { name: 'Settings', exact: true })).toBeHidden()
   await intelligence.press('Enter')
   await expect(intelligence).toHaveAttribute('aria-expanded', 'true')
-  await expect(navigation.getByText('Planned', { exact: true }).first()).toBeVisible()
+  await expect(navigation.getByRole('link', { name: 'Settings', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Collapse sidebar' }).click()
   await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
   await page.keyboard.press('Control+k')

@@ -1,3 +1,4 @@
+import { formatTimestamp } from '../ui/format'
 import { StatusTag, WorkflowNav } from '../ui/Workflow'
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Database, Download, PackagePlus } from 'lucide-react'
@@ -131,7 +132,7 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change, 
           onClick={onExport}><Download size={15} aria-hidden /> {exportState === 'checking' ? 'Checking evidence…' : 'Export purchase plan'}</button>
       </header>
       <p className="da-panel-note">Manual commitments reserve budget first. The solver allocates affordable packs to reduce projected review shortages and ending safety-stock deficits. Clear a manual quantity to return the series to automatic allocation.</p>
-      {plan.evidence && <p className="da-panel-note">Calculated {new Date(plan.evidence.calculated_at).toLocaleString()} · Dataset v{plan.dataset.version} · As of {plan.dataset.as_of}. Export verifies that evidence still matches. This does not update inventory observation dates.</p>}
+      {plan.evidence && <p className="da-panel-note">Calculated {formatTimestamp(plan.evidence.calculated_at)} · Dataset v{plan.dataset.version} · As of {plan.dataset.as_of}. Export verifies that evidence still matches. This does not update inventory observation dates.</p>}
       {exportState === 'checking' && <p className="rp-alert" role="status">Checking plan evidence and preparing the CSV…</p>}
       {exportState === 'exported' && <p className="rp-alert" role="status">Verified purchase plan exported.</p>}
       {dirty && <p className="rp-alert" role="status">Apply changes to recalculate the plan and export current quantities.</p>}

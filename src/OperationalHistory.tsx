@@ -1,5 +1,5 @@
 import { EvidenceState } from './ui/PageState'
-import { formatValue, percent as formatPercent } from './ui/format'
+import { formatTimestamp, formatValue, number as formatNumber, percent as formatPercent } from './ui/format'
 import { StatusTag } from './ui/Workflow'
 import { TableRegion } from './ui/TableRegion'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -22,7 +22,7 @@ type History = {
     store: string | null; version: number; first: string; last: string; observations: number; mae: number; rmse: number;
     wape: number | null; bias: number; artifact_version: string }[] }
 }
-const number = (value: number | null) => value === null ? 'Unavailable' : value.toLocaleString(undefined, { maximumFractionDigits: 2 })
+const number = (value: number | null) => value === null ? 'Unavailable' : formatNumber(value, 2)
 const percent = (value: number | null) => formatValue(value, formatPercent)
 const duration = (value: Duration) => value.seconds === null ? 'Unavailable' : number(value.seconds / 3600) + ' h · ' + value.sample_count + ' alerts'
 
@@ -116,9 +116,9 @@ export default function OperationalHistory() {
       <section className="panel cc-card" aria-label="Operational timeline">
         <h2>Operational timeline</h2>
         {!history.rows.length ? <EvidenceState kind="empty">No events match the selected filters.</EvidenceState> : <TableRegion className="da-table operations-timeline" label="Operational events table">
-          <table><thead><tr><th>Local time</th><th>Category</th><th>Event</th><th>Recorded scope</th><th>Evidence</th></tr></thead>
+          <table><thead><tr><th>Display time</th><th>Category</th><th>Event</th><th>Recorded scope</th><th>Evidence</th></tr></thead>
             <tbody>{history.rows.map(row => <tr key={row.category + row.id}>
-              <td><time dateTime={row.at}>{new Date(row.at).toLocaleString()}</time></td><td>{row.category}</td>
+              <td><time dateTime={row.at}>{formatTimestamp(row.at)}</time></td><td>{row.category}</td>
               <td><StatusTag value={row.state} /> · {row.description}</td>
               <td>{row.product || row.store ? (row.product ?? 'All products') + ' / ' + (row.store ?? '—') : 'Workspace or document'}
                 {row.version !== null && <small>Dataset v{row.version}</small>}</td>

@@ -185,6 +185,11 @@ test('Statistical Intelligence Lab reports a reproducible promotion comparison f
   await page.getByLabel('Start date').fill('2025-01-04')
   await page.getByRole('button', { name: 'Apply dates' }).click()
   await expect(promotion.getByText('Descriptive', { exact: true })).toBeVisible()
+  await page.goto('/promotion-lab')
+  await expect(page.getByRole('heading', { name: 'Promotion Lab', exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Promotion vs. non-promotion' }).getByText('0.0078', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Correlation analysis' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'View all statistical studies' })).toBeVisible()
 })
 
 

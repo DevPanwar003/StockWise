@@ -1,3 +1,4 @@
+import { formatTimestamp } from './ui/format'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 
@@ -49,12 +50,12 @@ export default function DecisionOutcome({ id, onLink }: { id: string; onLink: ()
       <p>Decision {data.decision_status} · Outcome {data.outcome} · {data.product} / {data.store ?? 'Storeless'} · Dataset v{data.version}</p>
       {data.projected_impact && <p>Original proposal evidence: {data.projected_impact.value} {data.projected_impact.unit}.</p>}
       {evidence ? <>
-        <p>Issued order {evidence.order_number} ({evidence.order_status}) · {new Date(evidence.issued_at).toLocaleString()}</p>
+        <p>Issued order {evidence.order_number} ({evidence.order_status}) · {formatTimestamp(evidence.issued_at)}</p>
         <p>Issued commitment {evidence.committed_units} {evidence.unit} · Net posted receipts {evidence.net_received_units ?? 'Unavailable'} · Unreceived {evidence.unreceived_units ?? 'Unavailable'}</p>
         <p>Agreed commitment {evidence.committed_cost} {evidence.currency} · Net invoiced purchase cost {evidence.invoice_evidence?.net_purchase_cost ?? 'Unavailable'} {evidence.currency}</p>
         <p>Agreed cost for the same {evidence.invoice_evidence?.net_units ?? '—'} invoiced units: {evidence.agreed_cost_for_invoiced_units ?? 'Unavailable'}
           {' · Net invoice variance before tax: '}{evidence.net_invoice_variance ?? 'Unavailable'}</p>
-        <p>{evidence.reason} · Linked {new Date(evidence.linked_at).toLocaleString()} · Issuance {evidence.issuance_id}</p>
+        <p>{evidence.reason} · Linked {formatTimestamp(evidence.linked_at)} · Issuance {evidence.issuance_id}</p>
         <p>Receipts measure fulfilment and are not evidence of avoided stockouts or realized savings.</p>
         <Link to="/replenishment">Open purchasing workspace</Link>
       </> : <p>No verified execution is linked.</p>}

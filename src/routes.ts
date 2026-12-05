@@ -11,17 +11,16 @@ export const routes = [
   { path: '/forecast-studio', name: 'Forecast Studio', icon: Activity, group: 'Planning', description: 'Generate multi-day demand forecasts from trained models.' },
   { path: '/inventory-risk', name: 'Inventory Risk', icon: ShieldAlert, group: 'Planning', description: 'Assess stockout and overstock exposure using observed inventory and saved forecasts.' },
   { path: '/replenishment', name: 'Replenishment', icon: PackagePlus, group: 'Planning', description: 'Build a purchase plan from dated stock, saved forecasts, and supplier constraints.' },
-  { path: '/promotion-lab', name: 'Promotion Lab', icon: Tag, group: 'Planning', description: 'Promotion impact analysis will be available in a future phase.' },
+  { path: '/promotion-lab', name: 'Promotion Lab', icon: Tag, group: 'Planning', description: 'Compare observed promotion and non-promotion sales using the existing statistical study.' },
   { path: '/scenario-planner', name: 'Scenario Planner', icon: SlidersHorizontal, group: 'Planning', description: 'Compare demand, inventory, and purchase decisions under explicit assumptions.' },
   { path: '/insights', name: 'Insights', icon: Lightbulb, group: 'Intelligence', description: 'Explore business findings and explain forecasts from the active dataset.' },
   { path: '/feature-studio', name: 'Feature Engineering Studio', icon: SlidersHorizontal, group: 'Intelligence', description: 'Inspect forecasting inputs and the observations available at each cutoff.' },
   { path: '/statistical-lab', name: 'Statistical Intelligence Lab', icon: ChartNoAxesCombined, group: 'Intelligence', description: 'Compare recorded sales with explicit assumptions, effect sizes, and uncertainty.' },
   { path: '/model-lab', name: 'Model Lab', icon: FlaskConical, group: 'Intelligence', description: 'Train and compare one-day-ahead demand forecasts on the active dataset.' },
   { path: '/reports', name: 'Report Center', icon: FileText, group: 'Intelligence', description: 'Schedule and review immutable business reports.' },
-  { path: '/settings', name: 'Settings', icon: Settings, group: 'Intelligence', description: 'Workspace settings will be available in a future phase.' },
+  { path: '/settings', name: 'Settings', icon: Settings, group: 'Intelligence', description: 'Manage local display preferences and find workspace configuration.' },
 ] as const
 
 export type WorkspaceRoute = (typeof routes)[number]
 export type WorkspacePath = WorkspaceRoute['path']
-export const plannedPaths: ReadonlySet<WorkspacePath> = new Set(['/settings', '/promotion-lab'])
 export const groups = ['Workspace', 'Planning', 'Intelligence'] as const

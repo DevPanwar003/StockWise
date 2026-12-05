@@ -122,7 +122,7 @@ function Study({ section }: { section: Section }) {
   </section>
 }
 
-export default function StatisticalLab() {
+export default function StatisticalLab({ promotionOnly = false }: { promotionOnly?: boolean }) {
   const [data, setData] = useState<LabReport | null>(null)
   const [filters, setFilters] = useState<Filters>({})
   const [dates, setDates] = useState<Pick<Filters, 'start' | 'end'>>({})
@@ -187,9 +187,12 @@ export default function StatisticalLab() {
     change({ ...filters, [dimension]: value, ...(dimension === 'category' ? { product: undefined } : {}) })
   }
 
+  const sections = data?.sections.filter(section => !promotionOnly || section.key === 'promotion') ?? []
   return <div className="demand-analytics stat-lab">
     <div className="overview-head da-heading">
-      <div><h1>Statistical Intelligence Lab</h1><p>Compare recorded sales with explicit assumptions, effect sizes, and uncertainty.</p></div>
+      <div><h1>{promotionOnly ? 'Promotion Lab' : 'Statistical Intelligence Lab'}</h1><p>{promotionOnly
+        ? 'Compare observed promotion and non-promotion sales using the existing statistical study.'
+        : 'Compare recorded sales with explicit assumptions, effect sizes, and uncertainty.'}</p></div>
       {dataset && <div className="da-version"><Database size={17} aria-hidden />
         <div><strong>Active dataset · v{dataset.version}</strong><span title={dataset.filename}>{dataset.filename}</span></div>
         <button type="button" className="icon-button" aria-label="Refresh statistical report" disabled={loading}
@@ -217,16 +220,17 @@ export default function StatisticalLab() {
       <span className="empty-icon"><FlaskConical size={25} aria-hidden /></span><h2>No active dataset</h2>
       <p>Validate and activate a retail CSV in Data Center to run these studies.</p><Link className="button" to="/data-center">Open Data Center</Link>
     </section>}
-    {!loading && !error && dataset && !data?.sections.length && <section className="panel empty">
+    {!loading && !error && dataset && !sections.length && <section className="panel empty">
       <h2>No sales records match</h2><p>Adjust the study filters to explore another selection.</p>
       <button type="button" className="button" onClick={reset}>Clear selection</button>
     </section>}
-    {!error && Boolean(data?.sections.length) && <>
-      <nav className="panel stat-index" aria-label="Statistical studies">{data?.sections.map(section =>
-        <a key={section.key} href={`#stat-${section.key}`}>{section.title}</a>)}</nav>
+    {!error && sections.length > 0 && <>
+      {promotionOnly ? <Link className="da-text-button" to="/statistical-lab">View all statistical studies</Link>
+        : <nav className="panel stat-index" aria-label="Statistical studies">{sections.map(section =>
+          <a key={section.key} href={`#stat-${section.key}`}>{section.title}</a>)}</nav>}
       <p className="da-method stat-note">Studies use valid sales records and observed periods.
         {dataset?.excluded ? ` ${units(dataset.excluded)} invalid required-field records were excluded across the active version.` : ''}</p>
-      <div className="stat-grid" aria-busy={loading}>{data?.sections.map(section => <Study section={section} key={section.key} />)}</div>
+      <div className="stat-grid" aria-busy={loading}>{sections.map(section => <Study section={section} key={section.key} />)}</div>
     </>}
   </div>
 }

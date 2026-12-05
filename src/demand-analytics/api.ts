@@ -102,11 +102,4 @@ export const loadRecords = (filters: Filters, version: number, offset: number, s
 export { units, amount, percent, compact } from '../ui/format'
 export const display = (value: number | null, format = units) => value === null ? '—' : format(value)
 
-export function dayLabel(day: string) {
-  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
-    .format(new Date(`${day}T00:00:00Z`))
-}
-
-export function monthLabel(month: number) {
-  return new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2020, month - 1, 1)))
-}
+export { calendarDay as dayLabel, calendarMonth as monthLabel } from '../ui/format'

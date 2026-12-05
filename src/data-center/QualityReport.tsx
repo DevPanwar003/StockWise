@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { units as number } from '../ui/format'
 import { type Report } from './api'
 
 const issueNames: Record<string, string> = {
@@ -18,7 +19,7 @@ const issueNames: Record<string, string> = {
   invalid_promotion: 'Invalid promotion values',
 }
 
-export const number = (value: number) => value.toLocaleString()
+export { number }
 
 export function QualityReport({ report }: { report: Report }) {
   const [selected, setSelected] = useState(report.distributions[0]?.column ?? '')
@@ -87,5 +88,3 @@ export function QualityReport({ report }: { report: Report }) {
     </div>
   </>
 }
-
-

@@ -1,3 +1,4 @@
+import { formatTimestamp } from './ui/format'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useReadOnly } from './capabilities'
 
@@ -10,7 +11,7 @@ type Run = {
 }
 type Health = { schedule: Schedule; next_at: string | null; history: Run[] }
 
-const local = (value: string | null) => value ? new Date(value).toLocaleString() : '—'
+const local = (value: string | null) => value ? formatTimestamp(value) : '—'
 
 async function api(path = '', init?: RequestInit) {
   const response = await fetch('/api/monitoring' + path, init)
@@ -97,7 +98,7 @@ export default function MonitoringPanel({ onComplete }: { onComplete: () => void
       {dirty && <p>Save the scope and schedule before running.</p>}
       {health.history.length === 0 ? <p>No executions yet.</p> : <div className="table-scroll da-table" tabIndex={0}><table>
         <caption>Recent monitoring executions</caption>
-        <thead><tr><th>Execution</th><th>Local time</th><th>Status</th><th>Duration</th><th>Evidence</th></tr></thead>
+        <thead><tr><th>Execution</th><th>Display time</th><th>Status</th><th>Duration</th><th>Evidence</th></tr></thead>
         <tbody>{health.history.map(run => <tr key={run.id}>
           <td>#{run.id} · {run.trigger}</td><td>{local(run.started_at ?? run.queued_at)}</td>
           <td>{run.status} · {run.attempts} attempts{run.status === 'retrying' && ' · Retry ' + local(run.due_at)}</td>

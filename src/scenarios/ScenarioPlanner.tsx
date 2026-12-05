@@ -1,3 +1,4 @@
+import { formatTimestamp } from '../ui/format'
 import { WorkflowNav } from '../ui/Workflow'
 import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { Database, GitCompareArrows, Save, SlidersHorizontal } from 'lucide-react'
@@ -366,7 +367,7 @@ export default function ScenarioPlanner() {
       <div className="table-scroll da-table sc-table" role="region" aria-label="Saved scenario list" tabIndex={0}>
         <table><thead><tr><th scope="col">Scenario</th><th scope="col">Dataset</th><th scope="col">Scope</th><th scope="col">Created</th><th scope="col">Action</th></tr></thead>
           <tbody>{catalog.saved.map(item => <tr key={item.id}><th scope="row">{item.name}</th><td>v{item.dataset_version}</td><td>{item.scope || 'All series'}</td>
-            <td>{new Date(item.created_at).toLocaleString()}</td><td><button type="button" className="da-text-button" disabled={busy} aria-label={`Open ${item.name}`}
+            <td>{formatTimestamp(item.created_at)}</td><td><button type="button" className="da-text-button" disabled={busy} aria-label={`Open ${item.name}`}
               onClick={() => void action(async () => setSnapshot(await request<Snapshot>('/' + item.id)))}>Open</button></td></tr>)}</tbody>
         </table>
       </div>

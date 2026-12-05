@@ -209,7 +209,7 @@ export default function InventoryRisk() {
       </div></div>}
     </div>
     {dataset && <section className="panel da-filters" aria-labelledby="ir-assumptions">
-      <div className="da-filter-heading"><h2 id="ir-assumptions">Assessment assumptions</h2></div>
+      <div className="da-filter-heading"><h2 id="ir-assumptions" className="workflow-target">Assessment assumptions</h2></div>
       <form className="ir-form" onSubmit={assess}>
         <label><span>Series scope</span><input maxLength={4096} value={draft.scope} placeholder="All products and stores"
           onChange={event => setDraft({ ...draft, scope: event.target.value })} /></label>

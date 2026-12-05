@@ -3,7 +3,8 @@ import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { ArrowLeft, Boxes, ChevronDown, ChevronRight, CircleHelp, Database, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, X } from 'lucide-react'
 import { useReadOnly } from './capabilities'
 import { PageState } from './ui/PageState'
-import { groups, plannedPaths, routes, type WorkspaceRoute } from './routes'
+import { savePreferences, usePreferences } from './ui/preferences'
+import { groups, routes, type WorkspaceRoute } from './routes'
 
 const DataCenter = lazy(() => import('./data-center/DataCenter'))
 const ScenarioPlanner = lazy(() => import('./scenarios/ScenarioPlanner'))
@@ -13,6 +14,7 @@ const InventoryRisk = lazy(() => import('./inventory-risk/InventoryRisk'))
 const ForecastStudio = lazy(() => import('./forecast-studio/ForecastStudio'))
 const ModelLab = lazy(() => import('./model-lab/ModelLab'))
 const FeatureStudio = lazy(() => import('./feature-studio/FeatureStudio'))
+const Settings = lazy(() => import('./Settings'))
 const StatisticalLab = lazy(() => import('./statistical-lab/StatisticalLab'))
 const DemandAnalytics = lazy(() => import('./demand-analytics/DemandAnalytics'))
 const DecisionCenter = lazy(() => import('./DecisionCenter'))
@@ -60,9 +62,8 @@ function Navigation({ onNavigate, compact = false }: { onNavigate?: () => void; 
         <div id={groupId} hidden={!expanded}>
           {routes.filter(route => route.group === group).map(({ path, name, icon: Icon }) =>
             <NavLink key={path} end={path === '/'} to={path} onClick={onNavigate} className="nav-link"
-              title={plannedPaths.has(path) ? name + ' (planned)' : name}>
+              title={name}>
               <Icon size={17} aria-hidden /><span>{name}</span>
-              {plannedPaths.has(path) && <small className="planned-label" aria-hidden>Planned</small>}
             </NavLink>)}
         </div>
       </div>
@@ -77,9 +78,9 @@ function Brand({ onNavigate }: { onNavigate?: () => void }) {
   </Link>
 }
 
-function WorkspaceBadge() {
+function WorkspaceBadge({ name }: { name: string }) {
   return <div className="workspace-badge"><span className="workspace-icon"><Database size={16} aria-hidden /></span>
-    <span className="workspace-text"><strong>Retail workspace</strong><small>StockWise Intelligence</small></span>
+    <span className="workspace-text"><strong title={name}>{name}</strong><small>StockWise Intelligence</small></span>
   </div>
 }
 
@@ -102,9 +103,22 @@ function LoadingOverview() {
 
 export function App() {
   const readOnly = useReadOnly()
-  const { pathname } = useLocation()
+  const { pathname, hash } = useLocation()
+  useEffect(() => {
+    if (!hash) return
+    const target = () => document.getElementById(hash.slice(1))
+    const scroll = () => target()?.scrollIntoView({ block: 'start' })
+    if (target()) { scroll(); return }
+    const observer = new MutationObserver(() => {
+      if (target()) { observer.disconnect(); scroll() }
+    })
+    observer.observe(document.getElementById('main-content') ?? document.body, { childList: true, subtree: true })
+    const timeout = window.setTimeout(() => observer.disconnect(), 5000)
+    return () => { observer.disconnect(); window.clearTimeout(timeout) }
+  }, [pathname, hash])
   const route = routes.find(item => item.path === pathname.replace(/\/+$/, '') || (item.path === '/' && pathname === '/'))
-  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')
+  const preferences = usePreferences()
+  const { theme } = preferences
   const [collapsed, setCollapsed] = useState(false)
   const [query, setQuery] = useState('')
   const search = useRef<HTMLDialogElement>(null)
@@ -140,20 +154,16 @@ export function App() {
   }, [])
 
   function toggleTheme() {
-    const next = theme === 'dark' ? 'light' : 'dark'
-    setTheme(next)
-    document.documentElement.dataset.theme = next
-    try { localStorage.setItem('stockwise-theme', next) }
-    catch (error) { console.warn('Unable to save StockWise theme preference', error) }
+    savePreferences({ ...preferences, theme: theme === 'dark' ? 'light' : 'dark' })
   }
 
   const results = routes.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()))
   return <div className={collapsed ? 'shell collapsed' : 'shell'}>
     <a href="#main-content" className="skip-link">Skip to content</a>
-    <aside className="sidebar"><Brand /><Navigation compact={collapsed} /><WorkspaceBadge /></aside>
+    <aside className="sidebar"><Brand /><Navigation compact={collapsed} /><WorkspaceBadge name={preferences.workspace} /></aside>
     <dialog ref={drawer} className="drawer" aria-label="Workspace navigation" onClose={() => mobileMenu.current?.focus()}>
       <div className="drawer-head"><Brand onNavigate={() => drawer.current?.close()} /><button className="icon-button" aria-label="Close navigation" onClick={() => drawer.current?.close()}><X size={20} /></button></div>
-      <Navigation onNavigate={() => drawer.current?.close()} /><WorkspaceBadge />
+      <Navigation onNavigate={() => drawer.current?.close()} /><WorkspaceBadge name={preferences.workspace} />
     </dialog>
     <div className="main-frame">
       <header className="topbar">
@@ -171,6 +181,8 @@ export function App() {
           <Route path="/" element={<PageBoundary key="overview" name="Overview"><Suspense fallback={<LoadingOverview />}><Overview /></Suspense></PageBoundary>} />
           <Route path="/data-center" element={<PageBoundary key="data-center" name="Data Center"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Data Center" />}><DataCenter /></Suspense></PageBoundary>} />
           <Route path="/demand-analytics" element={<PageBoundary key="demand-analytics" name="Demand Analytics"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Demand Analytics" />}><DemandAnalytics /></Suspense></PageBoundary>} />
+          <Route path="/settings" element={<PageBoundary key="settings" name="Settings"><Suspense fallback={<LoadingOverview />}><Settings /></Suspense></PageBoundary>} />
+          <Route path="/promotion-lab" element={<PageBoundary key="promotion-lab" name="Promotion Lab"><Suspense fallback={<LoadingOverview />}><StatisticalLab promotionOnly /></Suspense></PageBoundary>} />
           <Route path="/statistical-lab" element={<PageBoundary key="statistical-lab" name="Statistical Intelligence Lab"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Statistical Intelligence Lab" />}><StatisticalLab /></Suspense></PageBoundary>} />
           <Route path="/feature-studio" element={<PageBoundary key="feature-studio" name="Feature Engineering Studio"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Feature Engineering Studio" />}><FeatureStudio /></Suspense></PageBoundary>} />
           <Route path="/model-lab" element={<PageBoundary key="model-lab" name="Model Lab"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Model Lab" />}><ModelLab /></Suspense></PageBoundary>} />
@@ -184,7 +196,7 @@ export function App() {
           <Route path="/replenishment" element={<PageBoundary key="replenishment" name="Replenishment"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Replenishment" />}><Replenishment /></Suspense></PageBoundary>} />
           <Route path="/inventory-risk" element={<PageBoundary key="inventory-risk" name="Inventory Risk"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Inventory Risk" />}><InventoryRisk /></Suspense></PageBoundary>} />
           <Route path="/forecast-studio" element={<PageBoundary key="forecast-studio" name="Forecast Studio"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Forecast Studio" />}><ForecastStudio /></Suspense></PageBoundary>} />
-          {routes.filter(item => item.path !== '/operations' && item.path !== '/reports' && item.path !== '/decisions' && item.path !== '/' && item.path !== '/data-center' && item.path !== '/demand-analytics' && item.path !== '/statistical-lab' && item.path !== '/feature-studio' && item.path !== '/model-lab' && item.path !== '/forecast-studio' && item.path !== '/inventory-risk' && item.path !== '/replenishment' && item.path !== '/insights' && item.path !== '/scenario-planner').map(item => <Route key={item.path} path={item.path} element={<EmptyPage route={item} />} />)}
+          {routes.filter(item => item.path !== '/settings' && item.path !== '/promotion-lab' && item.path !== '/operations' && item.path !== '/reports' && item.path !== '/decisions' && item.path !== '/' && item.path !== '/data-center' && item.path !== '/demand-analytics' && item.path !== '/statistical-lab' && item.path !== '/feature-studio' && item.path !== '/model-lab' && item.path !== '/forecast-studio' && item.path !== '/inventory-risk' && item.path !== '/replenishment' && item.path !== '/insights' && item.path !== '/scenario-planner').map(item => <Route key={item.path} path={item.path} element={<EmptyPage route={item} />} />)}
           <Route path="*" element={<EmptyPage />} />
         </Routes>
       </main>

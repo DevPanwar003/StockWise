@@ -1,3 +1,4 @@
+import { formatTimestamp } from '../ui/format'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Activity, Database, FlaskConical, Play, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -311,7 +312,7 @@ export default function ModelLab() {
         <div className="table-scroll da-table ml-table" role="region" aria-label="Run history" tabIndex={0}>
           <table><thead><tr><th scope="col">Product</th><th scope="col">Store</th><th scope="col">Started</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
             <tbody>{catalog.runs.map(item => <tr key={item.id}><th scope="row">{item.product}</th><td>{item.store ?? '—'}</td>
-              <td>{new Date(item.started_at).toLocaleString()}</td><td>{item.status}</td>
+              <td>{formatTimestamp(item.started_at)}</td><td>{item.status}</td>
               <td><button className="da-text-button" type="button" disabled={choosing || starting} aria-pressed={opened === item.id} onClick={() => open(item.id, item)}>Open run</button></td></tr>)}</tbody></table>
         </div>
       </section> : null}

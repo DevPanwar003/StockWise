@@ -1,3 +1,4 @@
+import { formatTimestamp, units } from './ui/format'
 import { StatusTag, WorkflowNav } from './ui/Workflow'
 import { TableRegion } from './ui/TableRegion'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -29,14 +30,14 @@ async function request<T>(path: string, body?: object, signal?: AbortSignal): Pr
 
 const kindOptions = Object.entries(kinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)
 const statuses = ['pending', 'approved', 'rejected', 'expired', 'superseded']
-const date = (value: string) => new Date(value).toLocaleString()
+const date = (value: string) => formatTimestamp(value)
 
 function EvidenceDetails({ data, revision, monitoring }: { data: Evidence; revision: string; monitoring: number | null }) {
   return <div>
     <h3>{data.action}</h3>
     <p>Dataset v{data.version} · {data.scope.product} · {data.scope.store ?? 'Storeless'}
       {data.scope.destination_store && ' → ' + data.scope.destination_store}</p>
-    <p>{data.impact ? (data.impact.estimated ? 'Estimated ' : 'Observed ') + data.impact.value.toLocaleString() + ' ' + data.impact.unit : 'Impact unavailable'}</p>
+    <p>{data.impact ? (data.impact.estimated ? 'Estimated ' : 'Observed ') + units(data.impact.value) + ' ' + data.impact.unit : 'Impact unavailable'}</p>
     <p>{data.recommendation?.why}</p>
     <ul>{[...data.assumptions, ...(data.recommendation?.warnings ?? [])].map(item => <li key={item}>{item}</li>)}</ul>
     {monitoring !== null && <p>Related monitoring execution #{monitoring}</p>}

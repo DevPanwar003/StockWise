@@ -1,0 +1,16 @@
+.settings-page { display: grid; gap: 14px; min-width: 0; }
+.settings-page .overview-head { margin-bottom: 0; }
+.settings-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 14px; align-items: start; }
+.settings-panel { padding: var(--panel-padding); overflow-wrap: anywhere; }
+.settings-panel h3 { margin-top: 12px; font-weight: 650; }
+.settings-panel :where(a) { color: var(--accent); text-decoration: underline; }
+.settings-panel p { margin-top: 7px; color: var(--muted); font-size: .875rem; }
+.settings-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.settings-form label { display: grid; gap: 4px; font-size: .8125rem; font-weight: 600; min-width: 0; }
+.settings-form .button { justify-self: start; grid-column: 1 / -1; margin: 4px 0 0; }
+.settings-details { display: grid; gap: 6px; margin: 9px 0; font-size: .875rem; }
+.settings-details div { display: flex; flex-wrap: wrap; gap: 3px 10px; justify-content: space-between; border-bottom: 1px solid var(--border); }
+.settings-details dt { color: var(--muted); }
+.settings-details dd { font-variant-numeric: tabular-nums; min-width: 0; }
+@media (max-width: 780px) { .settings-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 420px) { .settings-form { grid-template-columns: minmax(0, 1fr); } }

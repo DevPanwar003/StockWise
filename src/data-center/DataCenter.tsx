@@ -1,3 +1,4 @@
+import { formatTimestamp } from '../ui/format'
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Check, ChevronLeft, Database, FileSpreadsheet, FileUp, ListChecks, ScanLine } from 'lucide-react'
@@ -44,7 +45,7 @@ function VersionHistory({ catalog, loading, error, disabled, onRetry, onMore, on
             <th scope="row">v{version.version}</th><td>{version.filename}</td>
             <td><span className={version.is_active ? 'dc-pill dc-positive' : 'dc-pill'}>{versionState(version)}</span></td>
             <td>{version.row_count === null ? '—' : number(version.row_count)}</td>
-            <td>{new Date(version.uploaded_at).toLocaleDateString()}</td>
+            <td>{formatTimestamp(version.uploaded_at, true)}</td>
             <td><button type="button" className="dc-inline" disabled={disabled} onClick={() => onOpen(version.id)}
               aria-label={`Open version ${version.version}`}>Open</button></td>
           </tr>)}</tbody>

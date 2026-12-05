@@ -1,3 +1,4 @@
+import { formatTimestamp } from './ui/format'
 import { EvidenceState } from './ui/PageState'
 import { StatusTag, WorkflowNav } from './ui/Workflow'
 import { TableRegion } from './ui/TableRegion'
@@ -17,7 +18,7 @@ type Run = { id: number; cadence: Cadence; status: string; trigger: string; queu
   period_end: string | null; result: { report_id: number; duplicate?: boolean } | null; error: string | null
   scope: { product: string | null; store: string | null } }
 const active = ['queued', 'running', 'retrying']
-const local = (value: string | null) => value ? new Date(value).toLocaleString() : '—'
+const local = (value: string | null) => value ? formatTimestamp(value) : '—'
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch('/api/reports' + path, init)
@@ -106,7 +107,7 @@ export default function ReportCenter() {
           <label className="cc-check"><input type="checkbox" name="confirmed" defaultChecked={schedule.confirmed_sales_currency} /> Recorded sales use this currency</label>
           <button className="button" disabled={busy}>Save report schedule</button>
         </form>
-        <p className="da-panel-note">Weekly schedules run on Monday. Monthly schedules run on the first. Next run (local): {local(chosen.next_at)}</p>
+        <p className="da-panel-note">Weekly schedules run on Monday. Monthly schedules run on the first. Next run (display time): {local(chosen.next_at)}</p>
         <button className="button" disabled={busy || dirty} onClick={() => void perform(async () => {
           const run = await api<Run>('/schedules/' + cadence + '/run', { method: 'POST' })
           setNotice('Generation #' + run.id + ' is ' + run.status + '.')
