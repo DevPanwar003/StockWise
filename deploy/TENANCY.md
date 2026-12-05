@@ -8,7 +8,7 @@ Each workspace has its own database, runtime database role, application routers,
 
 Take a coordinated database and artifact backup before an operator-approved migration. Migration 0018 preserves existing business IDs, audit events and artifact paths. Existing sessions are invalidated. Prepare a dedicated migration owner and separate runtime role before migrating. For Compose, run the secret setup script before provisioning the stack. Existing PostgreSQL volumes do not rerun initialization scripts. Have a database administrator provision the restricted stockwise_runtime login manually in that case. Keep its grants limited to this database and its schema. The migration uses STOCKWISE_DB_RUNTIME_ROLE to grant table and sequence permissions. The application refuses a PostgreSQL role with ownership or bypass privileges.
 
-After migration, an operator using the catalog owner provisions existing verified gateway subjects using parameterized equivalents of this statement:
+After migration, an operator using the catalog owner provisions existing verified gateway subjects using parameterized equivalents of this statement. See [workspace roles](ACCESS-CONTROL.md) to assign an Owner:
 
     INSERT INTO tenant_memberships (issuer, subject, tenant_id, enabled)
     VALUES (:verified_issuer, :verified_subject, '00000000-0000-4000-8000-000000000001', true);

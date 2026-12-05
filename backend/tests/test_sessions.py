@@ -34,14 +34,14 @@ def assertion(gateway, *, key=None, algorithm="HS256", **overrides):
     return message + "." + encode(hmac.digest(key or gateway.assertion_key, message.encode(), "sha256"))
 
 
-def enroll(settings, gateway, subject, tenant=LEGACY_TENANT):
+def enroll(settings, gateway, subject, tenant=LEGACY_TENANT, role="owner"):
     engine = database_engine(settings.database_url)
     with engine.begin() as connection:
         if tenant != LEGACY_TENANT:
             connection.execute(text("INSERT INTO tenants (id, enabled) VALUES (:id, true)"), {"id": tenant})
-        connection.execute(text("""INSERT INTO tenant_memberships (issuer, subject, tenant_id, enabled)
-                                    VALUES (:issuer, :subject, :tenant, true)"""),
-                           {"issuer": gateway.issuer, "subject": subject, "tenant": tenant})
+        connection.execute(text("""INSERT INTO tenant_memberships (issuer, subject, tenant_id, enabled, role)
+                                    VALUES (:issuer, :subject, :tenant, true, :role)"""),
+                           {"issuer": gateway.issuer, "subject": subject, "tenant": tenant, "role": role})
     engine.dispose()
 
 

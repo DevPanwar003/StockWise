@@ -7,6 +7,7 @@ import { FacetFilter } from '../demand-analytics/FacetFilter'
 import { modelKey, request as forecastRequest, type Choices, type Dataset, type Model } from '../forecast-studio/api'
 import { TransferAdvice } from '../replenishment/TransferAdvice'
 import { SupplierManagement } from './SupplierManagement'
+import { useSession } from '../SessionGate'
 import { useReadOnly } from '../capabilities'
 import { InventoryClassification } from './InventoryClassification'
 import type { Metrics, Point, Window } from '../model-lab/api'
@@ -153,6 +154,7 @@ export default function Insights() {
   const [explanation, setExplanation] = useState<Explanation | null>(null)
   const [explanationError, setExplanationError] = useState('')
   const readOnly = useReadOnly()
+  const { can } = useSession()
   const version = dataset?.version
   const exact = Boolean(filters.product && (!dataset?.store_mapped || filters.store))
   const choice = choices?.models.find(item => modelKey(item) === choiceKey)
@@ -224,7 +226,7 @@ export default function Insights() {
       <span className="empty-icon"><Lightbulb size={25} aria-hidden /></span><h2>No active dataset</h2>
       <p>Activate a CSV to generate business findings. Train a model to explain a forecast.</p><Link className="button" to="/data-center">Open Data Center</Link>
     </section>}
-    {ready && !dataset && !readOnly && <SupplierManagement version={version} />}
+    {ready && !dataset && !readOnly && can('procure') && <SupplierManagement version={version} />}
     {dataset && <>
       <section className="panel da-filters" aria-labelledby="ins-selection">
         <div className="da-filter-heading"><h2 id="ins-selection">Evidence scope</h2></div>
@@ -265,8 +267,8 @@ export default function Insights() {
       </section>
       {!readOnly && <section className="ins-results" aria-labelledby="ins-supply">
         <h2 id="ins-supply">Supplier and transfer evidence</h2>
-        <SupplierManagement version={version} />
-        {version && <TransferAdvice key={JSON.stringify([version, filters.product])} version={version} product={filters.product} />}
+        {can('procure') && <SupplierManagement version={version} />}
+        {version && can('plan') && <TransferAdvice key={JSON.stringify([version, filters.product])} version={version} product={filters.product} />}
       </section>}
       <section className="panel" aria-labelledby="ins-model">
         <header className="panel-head"><div><h2 id="ins-model">Model explainability</h2><p>Inspect the saved model’s exact next-day prediction and historical reliance.</p></div>

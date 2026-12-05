@@ -1,5 +1,6 @@
 import { formatTimestamp } from './ui/format'
 import { useEffect, useState, type FormEvent } from 'react'
+import { useSession } from './SessionGate'
 import { useReadOnly } from './capabilities'
 
 type Schedule = { enabled: boolean; interval_minutes: number; product: string | null; store: string | null }
@@ -22,6 +23,7 @@ async function api(path = '', init?: RequestInit) {
 
 export default function MonitoringPanel({ onComplete }: { onComplete: () => void }) {
   const readOnly = useReadOnly()
+  const canSchedule = useSession().can('schedule')
   const [health, setHealth] = useState<Health | null>(null)
   const [draft, setDraft] = useState<Schedule | null>(null)
   const [busy, setBusy] = useState(false)
@@ -90,8 +92,8 @@ export default function MonitoringPanel({ onComplete }: { onComplete: () => void
           onChange={e => setDraft({ ...draft, product: e.target.value || null })} /></label>
         <label>Monitoring store ID<input maxLength={4096} value={draft.store ?? ''}
           onChange={e => setDraft({ ...draft, store: e.target.value || null })} /></label>
-        <button className="button" disabled={busy}>Save schedule</button>
-        <button type="button" className="button" disabled={busy || active || !!dirty}
+        <button className="button" disabled={busy || !canSchedule}>Save schedule</button>
+        <button type="button" className="button" disabled={busy || active || !!dirty || !canSchedule}
           onClick={() => void submit()}>Run now</button>
       </form>
       <p>Next scheduled run {health.next_at ? local(health.next_at) : '— disabled'}</p>

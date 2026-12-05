@@ -75,7 +75,7 @@ def configure_release(api: FastAPI, engine: Engine, storage: Path, read_only: bo
 
     @api.middleware("http")
     async def release_headers(request: Request, call_next):
-        request_id = uuid4().hex
+        request_id = getattr(request.state, "request_id", None) or uuid4().hex
         request.state.request_id = request_id
         path = request.url.path.rstrip("/")
         if workspace_id is None:
@@ -128,7 +128,8 @@ def configure_release(api: FastAPI, engine: Engine, storage: Path, read_only: bo
         try:
             with engine.connect() as connection:
                 connection.execute(text("SELECT id FROM workspace_dataset WHERE id = 1")).scalar_one()
-                connection.execute(text("SELECT token_hash FROM application_sessions LIMIT 0"))
+                connection.execute(text("SELECT membership_revision FROM application_sessions LIMIT 0"))
+                connection.execute(text("SELECT id FROM workspace_access_audit LIMIT 0"))
                 connection.execute(text("SELECT id FROM model_runs LIMIT 0"))
                 connection.execute(text("SELECT id FROM scenario_runs LIMIT 0"))
                 connection.execute(text("SELECT series_id FROM planning_forecasts LIMIT 0"))

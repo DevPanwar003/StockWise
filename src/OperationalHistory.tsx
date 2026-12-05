@@ -1,3 +1,4 @@
+import { useSession } from './SessionGate'
 import { EvidenceState } from './ui/PageState'
 import { formatTimestamp, formatValue, number as formatNumber, percent as formatPercent } from './ui/format'
 import { StatusTag } from './ui/Workflow'
@@ -28,6 +29,7 @@ const duration = (value: Duration) => value.seconds === null ? 'Unavailable' : n
 
 export default function OperationalHistory() {
   const readOnly = useReadOnly()
+  const { can } = useSession()
   const [params, setParams] = useSearchParams()
   const decision = params.get('decision')
   const [filters, setFilters] = useState('')
@@ -96,7 +98,7 @@ export default function OperationalHistory() {
         <button className="button" disabled={busy}>Apply history filters</button>
       </form>
       <p>Default period is 30 days. Scoped runs match the saved job filters. Procurement events are shown once per audit record.</p>
-      <button className="button" disabled={busy || !history} onClick={() => void exportCsv()}>Export history CSV</button>
+      <button className="button" disabled={busy || !history || !can('export')} onClick={() => void exportCsv()}>Export history CSV</button>
       {exportError && <p role="alert">{exportError}</p>}
     </section>
     {busy && <EvidenceState kind="loading">Loading operational history…</EvidenceState>}

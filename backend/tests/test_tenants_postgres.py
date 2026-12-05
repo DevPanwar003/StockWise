@@ -39,6 +39,13 @@ def test_postgres_migration_runtime_role_and_rls(monkeypatch):
         with owner.begin() as connection:
             cfg.attributes["connection"] = connection
             command.upgrade(cfg, "0018_tenant_isolation")
+            connection.execute(text("""
+                INSERT INTO tenant_memberships (issuer, subject, tenant_id, enabled)
+                VALUES ('fixture', 'legacy-member', :id, true)
+            """), {"id": LEGACY_TENANT})
+        with owner.begin() as connection:
+            cfg.attributes["connection"] = connection
+            command.upgrade(cfg, "0019_workspace_rbac")
         verify_database(runtime, LEGACY_TENANT)
         with pytest.raises(RuntimeError):
             verify_database(runtime, OTHER)
@@ -47,12 +54,17 @@ def test_postgres_migration_runtime_role_and_rls(monkeypatch):
         with runtime.begin() as connection:
             assert connection.scalar(text("SELECT tenant_id FROM workspace_dataset WHERE id = 91")) == LEGACY_TENANT
             connection.execute(text("INSERT INTO workspace_dataset (id) VALUES (92)"))
+            assert connection.execute(text("SELECT subject, role, revision FROM tenant_memberships")).one() == (
+                "legacy-member", "manager", 1,
+            )
         for query in (
             "ALTER TABLE workspace_dataset DISABLE ROW LEVEL SECURITY",
             "UPDATE tenant_memberships SET enabled = false",
             "UPDATE workspace_dataset SET tenant_id = :other WHERE id = 92",
             "INSERT INTO workspace_dataset (id, tenant_id) VALUES (93, :other)",
             "DELETE FROM workspace_identity",
+            "DELETE FROM workspace_access_audit",
+            "UPDATE workspace_access_audit SET actor = 'forged'",
         ):
             with pytest.raises(DBAPIError), runtime.begin() as connection:
                 connection.execute(text(query), {"other": OTHER})

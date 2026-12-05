@@ -10,7 +10,7 @@ from tempfile import gettempdir
 from urllib.parse import unquote
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StrictStr
 from sqlalchemy import make_url, select, update
@@ -102,7 +102,7 @@ def pointer(session: Session) -> WorkspaceDataset:
     return workspace
 
 
-def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id: str | None = None) -> FastAPI:
+def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id: str | None = None, catalog=None) -> FastAPI:
     if isolated_demo:
         root = settings.storage.resolve()
         url = make_url(settings.database_url)
@@ -137,10 +137,14 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
             await asyncio.gather(*workers)
             engine.dispose()
 
+    from .access_control import workspace_authorization
+
+    secured = tenant_id is not None
     api = FastAPI(title="StockWise Dataset API", lifespan=lifespan,
-                  docs_url=None if settings.read_only else "/docs",
-                  redoc_url=None if settings.read_only else "/redoc",
-                  openapi_url=None if settings.read_only else "/openapi.json")
+                  dependencies=[Depends(workspace_authorization(engine))] if secured else [],
+                  docs_url=None if secured or settings.read_only else "/docs",
+                  redoc_url=None if secured or settings.read_only else "/redoc",
+                  openapi_url=None if secured or settings.read_only else "/openapi.json")
     configure_release(api, engine, settings.storage, settings.read_only, settings.gateway, isolated_demo, workspace_id=tenant_id)
 
     @api.get("/api/datasets")
@@ -325,6 +329,9 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
     api.include_router(transfer_router(engine, processed, settings.storage / "models", settings.read_only))
     api.include_router(multi_supplier_router(engine, processed, settings.storage / "models", settings.read_only))
     api.include_router(scenario_router(engine, processed, settings.storage / "models", settings.read_only))
+    if catalog is not None:
+        from .access_control import security_router
+        api.include_router(security_router(catalog, engine))
     return api
 
 

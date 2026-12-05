@@ -1,3 +1,4 @@
+import { useSession } from './SessionGate'
 import { formatTimestamp } from './ui/format'
 import { StatusTag, WorkflowNav } from './ui/Workflow'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -31,6 +32,7 @@ const decisionKinds: Record<string, string> = { stockout: 'purchase', excess: 'e
 
 export default function AlertCenter() {
   const readOnly = useReadOnly()
+  const canOperate = useSession().can('operate')
   const [filters, setFilters] = useState({ severity: '', status: '', category: '', product: '', store: '' })
   const [query, setQuery] = useState(new URLSearchParams())
   const [page, setPage] = useState<Page | null>(null)
@@ -117,7 +119,7 @@ export default function AlertCenter() {
             ['high_delay_days', 'High supplier delay days', 7, 365],
             ['stale_days', 'Evidence maximum age days', 30, 365]] as const).map(([id, label, value, max]) =>
               <label key={id}>{label}<input name={id} type="number" required min={1} max={max} defaultValue={value} /></label>)}
-          <button className="button" type="submit" disabled={busy}>Evaluate now</button>
+          <button className="button" type="submit" disabled={busy || !canOperate}>Evaluate now</button>
         </div>
       </form>
       {page && <WorkflowNav sections={[["alert-inbox", "Alert inbox"], ...(detail ? [["alert-evidence", "Selected alert evidence"]] as const : [])]} />}
@@ -145,7 +147,7 @@ export default function AlertCenter() {
         <p>{detail.action} <Link to={'/' + detail.module}>Open module</Link></p>
         {decisionKinds[detail.category] && (detail.status === 'open' || detail.status === 'acknowledged') &&
           <p><Link to={'/decisions?' + new URLSearchParams({ kind: decisionKinds[detail.category], product: detail.product, store: detail.store ?? '' })}>Review decision evidence</Link></p>}
-        {(detail.status === 'open' || detail.status === 'acknowledged') && <form className="cc-filters" key={detail.status} onSubmit={transition}>
+        {canOperate && (detail.status === 'open' || detail.status === 'acknowledged') && <form className="cc-filters" key={detail.status} onSubmit={transition}>
           <label>Alert transition<select name="status">{detail.status === 'open' && <option value="acknowledged">Acknowledge</option>}
             <option value="resolved">Resolve</option><option value="dismissed">Dismiss</option></select></label>
           <label>Transition reason<input name="reason" required maxLength={500} /></label>

@@ -1,3 +1,4 @@
+import { useSession } from './SessionGate'
 import { formatTimestamp } from './ui/format'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
@@ -12,6 +13,7 @@ type Outcome = {
 }
 
 export default function DecisionOutcome({ id, onLink }: { id: string; onLink: () => void }) {
+  const canExecute = useSession().can('execute')
   const [data, setData] = useState<Outcome | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -59,7 +61,7 @@ export default function DecisionOutcome({ id, onLink }: { id: string; onLink: ()
         <p>Receipts measure fulfilment and are not evidence of avoided stockouts or realized savings.</p>
         <Link to="/replenishment">Open purchasing workspace</Link>
       </> : <p>No verified execution is linked.</p>}
-      {!evidence && data.outcome === 'approved' && data.kind === 'purchase' && <form className="cc-filters" onSubmit={link}>
+      {canExecute && !evidence && data.outcome === 'approved' && data.kind === 'purchase' && <form className="cc-filters" onSubmit={link}>
         <label>Issued order number<input name="order" required maxLength={120} /></label>
         <label>Evidence link reason<input name="reason" required maxLength={500} /></label>
         <button className="button" disabled={busy}>Link issued order</button>

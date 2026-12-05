@@ -38,8 +38,15 @@ class PageBoundary extends Component<{ children: ReactNode; name: string }, { fa
   }
 }
 
+function routeVisible(path: string, can: (permission: string) => boolean) {
+  if (path === '/data-center') return can('data')
+  if (path === '/replenishment' || path === '/scenario-planner') return can('plan')
+  return true
+}
+
 function Navigation({ onNavigate, compact = false }: { onNavigate?: () => void; compact?: boolean }) {
   const id = useId()
+  const { can } = useSession()
   const { pathname } = useLocation()
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set())
   useEffect(() => {
@@ -61,7 +68,7 @@ function Navigation({ onNavigate, compact = false }: { onNavigate?: () => void; 
           })
         }}>{group}<ChevronDown size={14} aria-hidden /></button>}
         <div id={groupId} hidden={!expanded}>
-          {routes.filter(route => route.group === group).map(({ path, name, icon: Icon }) =>
+          {routes.filter(route => route.group === group && routeVisible(route.path, can)).map(({ path, name, icon: Icon }) =>
             <NavLink key={path} end={path === '/'} to={path} onClick={onNavigate} className="nav-link"
               title={name}>
               <Icon size={17} aria-hidden /><span>{name}</span>
@@ -159,7 +166,7 @@ export function App() {
     savePreferences({ ...preferences, theme: theme === 'dark' ? 'light' : 'dark' })
   }
 
-  const results = routes.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()))
+  const results = routes.filter(item => routeVisible(item.path, session.can) && item.name.toLowerCase().includes(query.trim().toLowerCase()))
   return <div className={collapsed ? 'shell collapsed' : 'shell'}>
     <a href="#main-content" className="skip-link">Skip to content</a>
     <aside className="sidebar"><Brand /><Navigation compact={collapsed} /><WorkspaceBadge name={preferences.workspace} /></aside>
@@ -182,7 +189,7 @@ export function App() {
         {session.signOutError && <p className="demo-mode" role="alert">{session.signOutError}</p>}
         {session.demo && <p className="demo-mode"><strong>Isolated synthetic demo</strong></p>}
         {readOnly && <p className="demo-mode" role="status"><strong>Read-only demo</strong> · Explore the prepared dataset, saved models, and scenario previews.</p>}
-        <Routes>
+        {route && !routeVisible(route.path, session.can) ? <section className="panel cc-card"><h1>{route.name}</h1><p>Your workspace role cannot open this workflow.</p></section> : <Routes>
           <Route path="/" element={<PageBoundary key="overview" name="Overview"><Suspense fallback={<LoadingOverview />}><Overview /></Suspense></PageBoundary>} />
           <Route path="/data-center" element={<PageBoundary key="data-center" name="Data Center"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Data Center" />}><DataCenter /></Suspense></PageBoundary>} />
           <Route path="/demand-analytics" element={<PageBoundary key="demand-analytics" name="Demand Analytics"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Demand Analytics" />}><DemandAnalytics /></Suspense></PageBoundary>} />
@@ -203,7 +210,7 @@ export function App() {
           <Route path="/forecast-studio" element={<PageBoundary key="forecast-studio" name="Forecast Studio"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Forecast Studio" />}><ForecastStudio /></Suspense></PageBoundary>} />
           {routes.filter(item => item.path !== '/settings' && item.path !== '/promotion-lab' && item.path !== '/operations' && item.path !== '/reports' && item.path !== '/decisions' && item.path !== '/' && item.path !== '/data-center' && item.path !== '/demand-analytics' && item.path !== '/statistical-lab' && item.path !== '/feature-studio' && item.path !== '/model-lab' && item.path !== '/forecast-studio' && item.path !== '/inventory-risk' && item.path !== '/replenishment' && item.path !== '/insights' && item.path !== '/scenario-planner').map(item => <Route key={item.path} path={item.path} element={<EmptyPage route={item} />} />)}
           <Route path="*" element={<EmptyPage />} />
-        </Routes>
+        </Routes>}
       </main>
     </div>
     <dialog ref={search} className="search-dialog" aria-labelledby="search-heading" onClick={event => { if (event.target === event.currentTarget) search.current?.close() }}>

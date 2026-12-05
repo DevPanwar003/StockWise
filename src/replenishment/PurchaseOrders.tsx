@@ -1,3 +1,4 @@
+import { useSession } from '../SessionGate'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useReadOnly } from '../capabilities'
 import { supplierRequest, type Page, type Supplier, type SupplierTerm } from '../insights/supplierApi'
@@ -39,6 +40,7 @@ const ORDERS = '/purchase-orders'
 
 export function PurchaseOrders({ version, verified }: { version?: number; verified?: Verified }) {
   const readOnly = useReadOnly()
+  const canProcure = useSession().can('procure')
   const [open, setOpen] = useState(false)
   const [rows, setRows] = useState<Page<Summary>>(blank)
   const [suppliers, setSuppliers] = useState<Page<Supplier>>(blank)
@@ -173,7 +175,7 @@ export function PurchaseOrders({ version, verified }: { version?: number; verifi
     else await write(ORDERS, 'POST', { version, order_number: number, supplier_id: supplier, currency, lines: payload })
   }
 
-  if (readOnly) return null
+  if (readOnly || !canProcure) return null
   return <details className="panel da-table-details" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Purchase Orders</summary>
     {open && <div className="ins-results">

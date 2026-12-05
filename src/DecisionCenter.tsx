@@ -3,6 +3,7 @@ import { StatusTag, WorkflowNav } from './ui/Workflow'
 import { TableRegion } from './ui/TableRegion'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { useSession } from './SessionGate'
 import { useReadOnly } from './capabilities'
 import './demand-analytics/demand.css'
 import './command-center.css'
@@ -55,6 +56,7 @@ function EvidenceDetails({ data, revision, monitoring }: { data: Evidence; revis
 
 export default function DecisionCenter() {
   const readOnly = useReadOnly()
+  const { can } = useSession()
   const [params] = useSearchParams()
   const initialKind = params.get('kind') as Kind | null
   const [kind, setKind] = useState<Kind>(initialKind && Object.prototype.hasOwnProperty.call(kinds, initialKind) ? initialKind : 'purchase')
@@ -124,10 +126,10 @@ export default function DecisionCenter() {
     {error && <p role="alert">{error} <button className="da-text-button" onClick={() => { setError(''); reload(value => value + 1) }}>Refresh</button></p>}
     {notice && <p role="status">{notice}</p>}
     <WorkflowNav sections={[
-      ['decision-proposal', 'New proposal'], ['decision-inbox', 'Inbox'],
+      ...(can('plan') ? [['decision-proposal', 'New proposal']] as const : []), ['decision-inbox', 'Inbox'],
       ...(selected ? [['decision-details', 'Selected decision']] as const : []),
     ]} />
-    <section className="panel cc-card workflow-target" id="decision-proposal" aria-label="New proposal">
+    {can('plan') && <section className="panel cc-card workflow-target" id="decision-proposal" aria-label="New proposal">
       <h2>New proposal</h2>
       <form className="cc-filters" onSubmit={preview} onChange={() => setProposal(null)}>
         <label>Proposal type<select value={kind} onChange={event => setKind(event.target.value as Kind)}>{kindOptions}</select></label>
@@ -144,7 +146,7 @@ export default function DecisionCenter() {
           setProposal(null); reload(value => value + 1); await show(decision.id); setNotice('Proposal submitted.')
         })}>Submit proposal</button>
       </>}
-    </section>
+    </section>}
     <section className="panel cc-card workflow-target" id="decision-inbox" aria-label="Decision inbox">
       <h2>Decision inbox</h2>
       <form className="cc-filters" onSubmit={event => {
@@ -174,7 +176,7 @@ export default function DecisionCenter() {
       <h2>Decision details</h2>
       <p><StatusTag value={selected.status} /> · Review deadline {date(selected.expires_at)}</p>
       <EvidenceDetails data={selected} revision={selected.revision} monitoring={selected.monitoring_run} />
-      {selected.status === 'pending' && <form className="cc-filters" key={selected.id} onSubmit={review}>
+      {selected.status === 'pending' && can('approve') && <form className="cc-filters" key={selected.id} onSubmit={review}>
         <label>Decision reason<input name="reason" required maxLength={500} /></label>
         <button className="button" value="approved" disabled={waiting}>Approve intent</button>
         <button className="button" value="rejected" disabled={waiting}>Reject proposal</button>

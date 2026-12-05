@@ -1,3 +1,4 @@
+import { useSession } from './SessionGate'
 import { useEffect, useRef } from 'react'
 import { StatusTag } from './ui/Workflow'
 import { EvidenceState } from './ui/PageState'
@@ -25,6 +26,7 @@ const money = new Set(['recorded_revenue', 'inventory_value', 'blocked_capital']
 const local = (at: string) => formatTimestamp(at)
 
 export default function ReportPreview({ report }: { report: Snapshot }) {
+  const { can } = useSession()
   const preview = useRef<HTMLElement>(null)
   useEffect(() => { preview.current?.focus({ preventScroll: true }); preview.current?.scrollIntoView({ block: 'start' }) }, [report.id])
   return <article ref={preview} tabIndex={-1} id="report-preview" className="panel cc-card report-print workflow-target" aria-label="Report preview">
@@ -35,7 +37,7 @@ export default function ReportPreview({ report }: { report: Snapshot }) {
       <p>{report.dataset ? 'Dataset v' + report.dataset.version + ' · ' + report.dataset.filename + ' · data through ' + report.dataset.as_of : 'Dataset unavailable'}</p>
       <p>Evidence captured {local(report.captured_at)} · Published {local(report.generated_at)}</p>
       <div className="report-toolbar">
-        <a className="button" href={'/api/reports/' + report.id + '/csv'} download>Download report CSV</a>{' '}
+        {can('export') && <a className="button" href={'/api/reports/' + report.id + '/csv'} download>Download report CSV</a>} {' '}
         <button type="button" className="button" onClick={() => window.print()}>Print report</button>
       </div>
     </header>

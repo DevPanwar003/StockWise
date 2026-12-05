@@ -1,3 +1,4 @@
+import { useSession } from '../SessionGate'
 import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { Database, Download, ShieldAlert } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -105,6 +106,7 @@ function Details({ row, horizon }: { row: Row; horizon: number }) {
 }
 
 function RiskTable({ report }: { report: Report }) {
+  const { can } = useSession()
   const [search, setSearch] = useState('')
   const [risk, setRisk] = useState('')
   const [source, setSource] = useState('')
@@ -130,7 +132,7 @@ function RiskTable({ report }: { report: Report }) {
   return <section className="panel" aria-labelledby="ir-table">
     <header className="panel-head"><div><h2 id="ir-table">Inventory risk table</h2>
       <p>{matches.length} of {report.rows.length} assessed series · {report.assumptions.lead_days}-day lead time · {percent(report.assumptions.service_level)} target service level</p></div>
-      <button type="button" className="button ir-export" disabled={!matches.length} onClick={() => exportRows(matches, report)}>
+      <button type="button" className="button ir-export" disabled={!matches.length || !can('export')} onClick={() => exportRows(matches, report)}>
         <Download size={15} aria-hidden /> Export CSV</button></header>
     <div className="ir-refine">
       <label><span>Search results</span><input value={search} placeholder="Product, store, or category" onChange={event => setSearch(event.target.value)} /></label>

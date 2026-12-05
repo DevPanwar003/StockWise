@@ -1,3 +1,4 @@
+import { useSession } from '../SessionGate'
 import { formatTimestamp } from '../ui/format'
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Activity, Database, Download, RefreshCw } from 'lucide-react'
@@ -32,12 +33,13 @@ function PointDetails({ point }: { point: Point }) {
 }
 
 function ForecastTable({ report }: { report: Forecast }) {
+  const { can } = useSession()
   const [opened, setOpened] = useState<string | null>(null)
   const interval = report.uncertainty.level !== null
   const empiricalLevels = ["80", "95"].filter(level => (report.prediction_intervals?.available_days[level] ?? 0) > 0)
   return <section className="panel" aria-labelledby="fc-table">
     <header className="panel-head"><div><h2 id="fc-table">Daily forecast</h2><p>Inspect each forecast’s inputs and their sources.</p></div>
-      <button type="button" className="button fc-export" onClick={() => exportCsv(report)}><Download size={15} aria-hidden /> Download CSV</button></header>
+      <button type="button" className="button fc-export" disabled={!can('export')} onClick={() => exportCsv(report)}><Download size={15} aria-hidden /> Download CSV</button></header>
     <div className="table-scroll da-table fc-table" role="region" aria-label="Daily forecast data" tabIndex={0}>
       <table><thead><tr><th scope="col">Date</th><th scope="col">Lead</th><th scope="col">Predicted units</th>
         {interval && <th scope="col">Approximate 95% interval</th>}
@@ -120,6 +122,7 @@ function Results({ report }: { report: Forecast }) {
 
 export default function ForecastStudio() {
   const readOnly = useReadOnly()
+  const canPlan = useSession().can('plan')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [dataset, setDataset] = useState<Dataset | null>(null)
@@ -284,7 +287,7 @@ export default function ForecastStudio() {
     </section>}
     {forecastLoading && <p className="da-status" role="status">Generating the forecast from the saved model…</p>}
     {forecastError && <p className="panel da-status da-error" role="alert">{forecastError}</p>}
-    {report && !readOnly && <div className="panel fc-plan-actions">
+    {report && !readOnly && canPlan && <div className="panel fc-plan-actions">
       <p><strong>{report.product} / {report.store ?? 'Storeless'}</strong> · {report.horizon}-day forecast · {report.model.name}</p>
       <button className="button" type="button" disabled={saving || saved || !report.summary.available_days}
         onClick={() => void saveForPlanning()}>{saving ? 'Saving…' : 'Save forecast for planning'}</button>

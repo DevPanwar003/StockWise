@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { listVersions, type Version } from './data-center/api'
+import { useSession } from './SessionGate'
+import { WorkspaceAccess } from './WorkspaceAccess'
 import { useReadOnly } from './capabilities'
 import { calendarDay, formatCurrency, formatTimestamp, formatValue, units } from './ui/format'
 import { releaseVersion, savePreferences, usePreferences, type Preferences } from './ui/preferences'
@@ -10,6 +12,7 @@ import './settings.css'
 export default function Settings() {
   const current = usePreferences()
   const readOnly = useReadOnly()
+  const { role, can } = useSession()
   const [draft, setDraft] = useState(current)
   const [dataset, setDataset] = useState<Version | null | undefined>()
   const [error, setError] = useState('')
@@ -69,6 +72,7 @@ export default function Settings() {
       <section className="panel settings-panel" aria-labelledby="workspace-info">
         <h2 id="workspace-info">Workspace information</h2>
         <dl className="settings-details">
+          {role && <div><dt>Workspace role</dt><dd>{role}</dd></div>}
           <div><dt>Application release</dt><dd>{releaseVersion}</dd></div>
           <div><dt>Active dataset</dt><dd>{dataset ? `v${dataset.version} · ${dataset.filename}` : dataset === null ? 'No active dataset' : error ? 'Unavailable' : 'Loading…'}</dd></div>
           {dataset && <><div><dt>Uploaded rows</dt><dd>{formatValue(dataset.row_count)}</dd></div>
@@ -87,9 +91,10 @@ export default function Settings() {
         </dl>
       </section>
     </div>
+    {can('admin') && <WorkspaceAccess />}
     <section className="panel settings-panel" aria-labelledby="configuration-links">
       <h2 id="configuration-links">Workflow configuration</h2>
-      {readOnly ? <p>Monitoring and reporting configuration are unavailable in the public demo.</p> :
+      {readOnly || !can('schedule') ? <p>Monitoring and reporting configuration require schedule permission.</p> :
         <p><Link className="workflow-link" to="/command-center#cc-monitoring">Monitoring schedule</Link>
           {' · '}<Link className="workflow-link" to="/reports#report-schedule">Reporting schedules</Link></p>}
       <p><Link className="workflow-link" to="/replenishment#rp-settings">Replenishment assumptions</Link>

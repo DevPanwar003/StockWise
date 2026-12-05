@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { compact, percent, units, type Filters } from '../demand-analytics/api'
 import { FacetFilter } from '../demand-analytics/FacetFilter'
+import { useSession } from '../SessionGate'
 import { useReadOnly } from '../capabilities'
 import { ForecastSignals } from '../forecast-studio/ForecastSignals'
 import { get, runPath, type Catalog, type Forecast, type Model, type Result, type RollingBacktest, type Run, type RunSummary } from './api'
@@ -160,6 +161,7 @@ function Configuration({ result }: { result: Result }) {
 
 export default function ModelLab() {
   const readOnly = useReadOnly()
+  const canTrain = useSession().can('train')
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [catalogRevision, setCatalogRevision] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -290,7 +292,7 @@ export default function ModelLab() {
     {!loading && !error && catalog && !dataset && <section className="panel empty"><span className="empty-icon"><FlaskConical size={24} aria-hidden /></span>
       <h2>No active dataset</h2><p>Validate and activate a retail CSV in Data Center before training a model.</p><Link className="button" to="/data-center">Open Data Center</Link></section>}
     {dataset && <>
-      {!readOnly && <section className="panel da-filters" aria-labelledby="ml-settings">
+      {!readOnly && canTrain && <section className="panel da-filters" aria-labelledby="ml-settings">
         <div className="da-filter-heading"><h2 id="ml-settings">New training run</h2></div>
         <form className="ml-form" onSubmit={start}>
           <FacetFilter key={`store-${dataset.version}`} dimension="store" label="Store" version={dataset.version} filters={filters}
@@ -333,8 +335,8 @@ export default function ModelLab() {
           <Backtest key={`observations-${activeRun.id}`} models={activeRun.result.models} selected={activeRun.selected_model} recommended={activeRun.result.recommended} />
           {activeRun.result.backtest && <RollingResults key={`rolling-${activeRun.id}`} report={activeRun.result.backtest}
             available={activeRun.result.models.filter(model => model.artifact_version).map(model => model.model)}
-            busy={choosing || readOnly} onSelect={model => void pick(model)} />}
-          <Leaderboard key={`leaderboard-${activeRun.id}`} result={activeRun.result} selected={activeRun.selected_model} busy={choosing || readOnly} onSelect={model => void pick(model)} />
+            busy={choosing || readOnly || !canTrain} onSelect={model => void pick(model)} />}
+          <Leaderboard key={`leaderboard-${activeRun.id}`} result={activeRun.result} selected={activeRun.selected_model} busy={choosing || readOnly || !canTrain} onSelect={model => void pick(model)} />
           <details className="panel da-table-details ml-technical"><summary>Run configuration and interval evidence</summary>
             <Configuration result={activeRun.result} />
             {activeRun.result.backtest && <details className="da-panel-note"><summary>Prediction interval availability by model</summary>

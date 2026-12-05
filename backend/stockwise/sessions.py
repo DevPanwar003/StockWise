@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from .db import timestamp, utc_now
 from .gateway_assertion import ASSERTION_HEADER, verify
 from .session_models import ApplicationSession
+from .permissions import ROLES
 from .tenant_models import Membership, Tenant
 
 COOKIE = "__Host-stockwise_session"
@@ -49,13 +50,16 @@ def find_session(engine, digest, now, gateway, allowed_tenants):
     if digest is None:
         return None
     with Session(engine) as session:
-        return session.scalar(select(ApplicationSession).join(Membership, Membership.subject == ApplicationSession.subject)
+        return session.execute(select(ApplicationSession, Membership.role).join(
+            Membership, Membership.subject == ApplicationSession.subject)
           .join(Tenant, Tenant.id == Membership.tenant_id).where(
             Membership.issuer == gateway.issuer, Membership.enabled.is_(True), Tenant.enabled.is_(True),
             ApplicationSession.tenant_id == Tenant.id, Tenant.id.in_(allowed_tenants),
+            ApplicationSession.membership_revision == Membership.revision,
+            Membership.role.in_(ROLES),
             ApplicationSession.token_hash == digest, ApplicationSession.revoked_at.is_(None),
             ApplicationSession.expires_at > now,
-        ))
+        )).first()
 
 
 def origin_allowed(request, gateway):
@@ -82,8 +86,12 @@ async def access_denial(request, engine, gateway, isolated_demo, allowed_tenants
     active = await run_in_threadpool(find_session, engine, session_hash(request, gateway), utc_now(), gateway, allowed_tenants)
     if active is None:
         return deny(401, "Sign in to access this workspace.")
-    request.state.subject = active.subject
-    request.state.tenant_id = active.tenant_id
+    application_session, role = active
+    request.state.subject = application_session.subject
+    request.state.tenant_id = application_session.tenant_id
+    request.state.issuer = gateway.issuer
+    request.state.role = role
+    request.state.membership_revision = application_session.membership_revision
     return None
 
 
@@ -96,7 +104,8 @@ def configure_sessions(api: FastAPI, engine, gateway, isolated_demo, allowed_ten
             return {"authenticated": False, "demo": False, "configured": False, "expires_at": None}
         row = find_session(engine, session_hash(request, gateway), utc_now(), gateway, allowed_tenants)
         return {"authenticated": row is not None, "demo": False, "configured": True,
-                "expires_at": timestamp(row.expires_at) if row else None}
+                "expires_at": timestamp(row[0].expires_at) if row else None,
+                "role": row[1] if row else None, "permissions": sorted(ROLES[row[1]]) if row else []}
 
     @api.post("/api/auth/login")
     def login(request: Request, response: Response):
@@ -115,12 +124,15 @@ def configure_sessions(api: FastAPI, engine, gateway, isolated_demo, allowed_ten
         nonce_hash = hashlib.sha256((gateway.issuer + "\0" + claims["jti"]).encode()).hexdigest()
         try:
             with Session(engine) as session, session.begin():
-                tenant_id = session.scalar(select(Tenant.id).join(Membership).where(
+                membership = session.execute(select(Tenant.id, Membership.role, Membership.revision)
+                                             .join(Membership).where(
                     Membership.issuer == gateway.issuer, Membership.subject == claims["sub"],
                     Membership.enabled.is_(True), Tenant.enabled.is_(True), Tenant.id.in_(allowed_tenants),
-                ))
-                if tenant_id is None:
+                    Membership.role.in_(ROLES),
+                )).first()
+                if membership is None:
                     return deny(403, "This account has no enabled workspace membership.")
+                tenant_id, role, membership_revision = membership
                 session.execute(delete(ApplicationSession).where(
                     ApplicationSession.expires_at <= now, ApplicationSession.assertion_expires_at <= now))
                 old = session_hash(request, gateway)
@@ -129,13 +141,15 @@ def configure_sessions(api: FastAPI, engine, gateway, isolated_demo, allowed_ten
                         ApplicationSession.token_hash == old, ApplicationSession.revoked_at.is_(None)
                     ).values(revoked_at=now))
                 session.add(ApplicationSession(token_hash=token_hash(token, gateway), assertion_hash=nonce_hash,
-                    subject=claims["sub"], tenant_id=tenant_id, created_at=now, expires_at=expires,
+                    subject=claims["sub"], tenant_id=tenant_id, membership_revision=membership_revision,
+                    created_at=now, expires_at=expires,
                     assertion_expires_at=datetime.fromtimestamp(claims["exp"], timezone.utc)))
         except IntegrityError:
             return deny(401, "The gateway assertion has already been used.")
         response.set_cookie(COOKIE, token, max_age=gateway.session_seconds, secure=True,
                             httponly=True, samesite="strict", path="/")
-        return {"authenticated": True, "demo": False, "configured": True, "expires_at": timestamp(expires)}
+        return {"authenticated": True, "demo": False, "configured": True, "expires_at": timestamp(expires),
+                "role": role, "permissions": sorted(ROLES[role])}
 
     @api.post("/api/auth/logout")
     def logout(request: Request):

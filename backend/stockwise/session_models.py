@@ -14,6 +14,7 @@ class ApplicationSession(Base):
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     assertion_hash: Mapped[str] = mapped_column(String(64), unique=True)
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"))
+    membership_revision: Mapped[int] = mapped_column()
     subject: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

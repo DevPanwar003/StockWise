@@ -3,6 +3,7 @@ import { EvidenceState } from './ui/PageState'
 import { StatusTag, WorkflowNav } from './ui/Workflow'
 import { TableRegion } from './ui/TableRegion'
 import { useEffect, useState, type FormEvent } from 'react'
+import { useSession } from './SessionGate'
 import { useReadOnly } from './capabilities'
 import ReportPreview, { type Snapshot } from './ReportPreview'
 import './demand-analytics/demand.css'
@@ -29,6 +30,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 export default function ReportCenter() {
   const readOnly = useReadOnly()
+  const { can } = useSession()
   const [cadence, setCadence] = useState<Cadence>('daily')
   const [schedules, setSchedules] = useState<Schedules | null>(null)
   const [dirty, setDirty] = useState(false)
@@ -105,10 +107,10 @@ export default function ReportCenter() {
           <label>Report store ID<input name="store" maxLength={4096} defaultValue={schedule.store ?? ''} /></label>
           <label>Report currency<input name="currency" maxLength={3} pattern="[A-Za-z]{3}" defaultValue={schedule.currency ?? ''} /></label>
           <label className="cc-check"><input type="checkbox" name="confirmed" defaultChecked={schedule.confirmed_sales_currency} /> Recorded sales use this currency</label>
-          <button className="button" disabled={busy}>Save report schedule</button>
+          <button className="button" disabled={busy || !can('schedule')}>Save report schedule</button>
         </form>
         <p className="da-panel-note">Weekly schedules run on Monday. Monthly schedules run on the first. Next run (display time): {local(chosen.next_at)}</p>
-        <button className="button" disabled={busy || dirty} onClick={() => void perform(async () => {
+        <button className="button" disabled={busy || dirty || !can('schedule')} onClick={() => void perform(async () => {
           const run = await api<Run>('/schedules/' + cadence + '/run', { method: 'POST' })
           setNotice('Generation #' + run.id + ' is ' + run.status + '.')
           setFilters(''); setOffset(0); reload(value => value + 1)

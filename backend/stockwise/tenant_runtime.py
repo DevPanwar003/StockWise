@@ -60,7 +60,7 @@ def tenant_app(settings, build_workspace, *, test_workspaces=None):
     if len(set(database_names)) != len(database_names):
         raise ValueError("Each tenant requires a dedicated database.")
     catalog = database_engine(settings.database_url)
-    children = {tenant_id: build_workspace(item, tenant_id=tenant_id)
+    children = {tenant_id: build_workspace(item, tenant_id=tenant_id, catalog=catalog)
                 for tenant_id, item in workspaces.items()}
 
     @asynccontextmanager

@@ -1,9 +1,9 @@
 import { Boxes, Moon, Sun } from 'lucide-react'
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { savePreferences, usePreferences } from './ui/preferences'
 
-type Status = { authenticated: boolean; configured: boolean; demo: boolean; expires_at: string | null }
-const Session = createContext({ demo: false, signOut: async () => {}, signingOut: false, signOutError: '' })
+type Status = { authenticated: boolean; configured: boolean; demo: boolean; expires_at: string | null; role?: string; permissions?: string[] }
+const Session = createContext({ demo: false, role: '', can: (_permission: string): boolean => false, signOut: async () => {}, recheck: () => {}, signingOut: false, signOutError: '' })
 export const useSession = () => useContext(Session)
 
 export function SessionGate({ children }: { children: ReactNode }) {
@@ -12,6 +12,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [check, setCheck] = useState(0)
+  const lastCheck = useRef(0)
 
   useEffect(() => {
     if (busy) return
@@ -29,7 +30,8 @@ export function SessionGate({ children }: { children: ReactNode }) {
         }
       }
     }
-    if (!status) void refresh()
+    if (!status || check !== lastCheck.current) void refresh()
+    lastCheck.current = check
     const expiry = status?.expires_at
     const timer = expiry ? window.setTimeout(() => {
       setStatus(null)
@@ -42,7 +44,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       window.clearTimeout(timer)
       window.removeEventListener('focus', focus)
     }
-  }, [busy, check, status?.authenticated, status?.demo, status?.expires_at])
+  }, [busy, check, status?.authenticated, status?.demo, status?.expires_at, status?.role])
 
   async function act(action: 'login' | 'logout') {
     setBusy(true)
@@ -63,7 +65,9 @@ export function SessionGate({ children }: { children: ReactNode }) {
   }
 
   if (status?.authenticated) return <Session.Provider value={{
-    demo: status.demo, signOut: () => act('logout'), signingOut: busy, signOutError: error,
+    demo: status.demo, role: status.role ?? '',
+    can: permission => status.demo ? permission !== 'admin' : Boolean(status.permissions?.includes(permission)),
+    signOut: () => act('logout'), recheck: () => setCheck(value => value + 1), signingOut: busy, signOutError: error,
   }}>{children}</Session.Provider>
 
   return <main className="session-screen">
