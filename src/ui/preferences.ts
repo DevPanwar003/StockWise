@@ -7,7 +7,7 @@ export const timeZones = ['local', 'UTC', 'Asia/Kolkata', 'Europe/London', 'Amer
 const themes = ['dark', 'light'] as const
 const key = 'stockwise-display-preferences'
 const label = 'Retail workspace'
-export const releaseVersion = 'v0.7.0-rc.1'
+export const releaseVersion = 'v0.7.1-rc.1'
 
 export type Preferences = {
   theme: typeof themes[number]

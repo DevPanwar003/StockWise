@@ -18,7 +18,7 @@ test('Settings persist independent display preferences and keep currency provena
   await page.goto('/settings')
   const info = page.getByRole('region', { name: 'Workspace information' })
   await expect(info.getByText(/settings-fixture\.csv/)).toBeVisible()
-  await expect(info.getByText('v0.7.0-rc.1', { exact: true })).toBeVisible()
+  await expect(info.getByText('v0.7.1-rc.1', { exact: true })).toBeVisible()
   await page.getByLabel('Workspace display name').fill('Regional planning')
   await page.getByLabel('Theme', { exact: true }).selectOption('light')
   await page.getByLabel('Display locale').selectOption('en-IN')
