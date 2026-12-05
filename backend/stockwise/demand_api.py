@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Response
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from .artifact_paths import uuid_path
 from .db import DatasetVersion, WorkspaceDataset
 from .demand import (OptionsRequest, ReportRequest, RowsRequest, analyze, dimension_options,
                      index_sales, inspect_rows)
@@ -25,7 +26,7 @@ def load_index(dataset: DatasetVersion | None, processed: Path):
     if dataset is None or not dataset.report_id or not dataset.mapping or not dataset.activated_at:
         raise HTTPException(503, "The active version has no validated sales artifact.")
     try:
-        return index_sales(processed / f"{dataset.report_id}.jsonl")
+        return index_sales(uuid_path(processed, dataset.report_id, ".jsonl"))
     except FileNotFoundError as error:
         raise HTTPException(503, "The active version's processed file is unavailable.") from error
 
@@ -61,4 +62,3 @@ def demand_router(engine: Engine, processed: Path) -> APIRouter:
         return inspect_rows(load_index(get_active(engine, body.version), processed), body)
 
     return router
-

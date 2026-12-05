@@ -71,6 +71,9 @@ def origin_allowed(request, gateway):
 
 async def access_denial(request, engine, gateway, isolated_demo, allowed_tenants):
     path = request.url.path.rstrip("/")
+    origins = request.headers.getlist("origin")
+    if gateway is not None and origins and origins != [gateway.origin] and path.startswith("/api/"):
+        return deny(403, "Request origin could not be verified.")
     if request.method in SAFE and path in PUBLIC_READS:
         return None
     if isolated_demo:
@@ -86,7 +89,10 @@ async def access_denial(request, engine, gateway, isolated_demo, allowed_tenants
         return deny(403, "Request origin could not be verified.")
     if request.method == "POST" and path in SESSION_ACTIONS:
         return None
-    active = await run_in_threadpool(find_session, engine, session_hash(request, gateway), utc_now(), gateway, allowed_tenants)
+    digest = session_hash(request, gateway)
+    if digest is None:
+        return deny(401, "Sign in to access this workspace.")
+    active = await run_in_threadpool(find_session, engine, digest, utc_now(), gateway, allowed_tenants)
     if active is None:
         return deny(401, "Sign in to access this workspace.")
     application_session, role = active
@@ -178,6 +184,8 @@ def configure_sessions(api: FastAPI, engine, gateway, isolated_demo, allowed_ten
                     assertion_expires_at=datetime.fromtimestamp(claims["exp"], timezone.utc)))
         except IntegrityError:
             return deny(401, "The gateway assertion has already been used.")
+        request.state.subject = claims["sub"]
+        request.state.tenant_id = tenant_id
         response.set_cookie(COOKIE, token, max_age=gateway.session_seconds, secure=True,
                             httponly=True, samesite="strict", path="/")
         return {"authenticated": True, "demo": False, "configured": True, "expires_at": timestamp(expires),
@@ -209,6 +217,7 @@ def configure_sessions(api: FastAPI, engine, gateway, isolated_demo, allowed_ten
             if expires is None:
                 return deny(401, "The workspace session changed. Sign in again.")
         lifetime = max(0, int((expires.replace(tzinfo=expires.tzinfo or timezone.utc) - now).total_seconds()))
+        request.state.tenant_id = tenant_id
         response.set_cookie(COOKIE, token, max_age=lifetime, secure=True, httponly=True, samesite="strict", path="/")
         return {"tenant_id": tenant_id, "role": role}
 
@@ -219,9 +228,11 @@ def configure_sessions(api: FastAPI, engine, gateway, isolated_demo, allowed_ten
         digest = session_hash(request, gateway)
         if digest is not None:
             with Session(engine) as session, session.begin():
-                session.execute(update(ApplicationSession).where(
+                revoked = session.execute(update(ApplicationSession).where(
                     ApplicationSession.token_hash == digest, ApplicationSession.revoked_at.is_(None)
-                ).values(revoked_at=utc_now()))
+                ).values(revoked_at=utc_now()).returning(ApplicationSession.subject, ApplicationSession.tenant_id)).first()
+                if revoked is not None:
+                    request.state.subject, request.state.tenant_id = revoked
         response = Response(status_code=204)
         response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="strict", path="/")
         return response

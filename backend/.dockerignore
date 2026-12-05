@@ -1,5 +1,6 @@
 **
 !Dockerfile
+!runtime-packages.sh
 !requirements.txt
 !requirements-xgboost.txt
 !alembic.ini

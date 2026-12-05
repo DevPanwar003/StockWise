@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session, defer
 
+from .artifact_paths import open_artifact, uuid_path
 from .db import ModelRun, timestamp, utc_now
 from .demand_api import get_active, load_index
 from .feature_api import feature_index
@@ -63,7 +64,7 @@ def save_artifact(directory: Path, run_id: str, dataset_version: int, source_has
 def load_artifact(directory: Path, run: ModelRun, model: str, artifact_sha: str, source_hash: str):
     if model not in MODEL_KEYS:
         raise ValueError("Unknown model.")
-    with (directory / f"{model}.json").open("rb") as source:
+    with open_artifact(directory / f"{model}.json", "rb") as source:
         contents = source.read(8 * 1024 * 1024 + 1)
     if len(contents) > 8 * 1024 * 1024 or hashlib.sha256(contents).hexdigest() != artifact_sha:
         raise ValueError("Model artifact checksum does not match.")
@@ -104,7 +105,7 @@ def model_router(engine: Engine, processed: Path, artifacts: Path, calendar_path
         return run
 
     def training_task(run_id, dataset_version, checksum, path, key, seed, horizon):
-        directory = artifacts / run_id
+        directory = uuid_path(artifacts, run_id)
         def persist(model, payload):
             return save_artifact(directory, run_id, dataset_version, checksum, seed, model, payload)
 
@@ -153,7 +154,7 @@ def model_router(engine: Engine, processed: Path, artifacts: Path, calendar_path
     def start(body: TrainRequest, background: BackgroundTasks):
         dataset = get_active(engine, body.version)
         load_index(dataset, processed)
-        path = processed / f"{dataset.report_id}.jsonl"
+        path = uuid_path(processed, dataset.report_id, ".jsonl")
         store_mapped = "store_id" in (dataset.mapping or {})
         if store_mapped and not body.store:
             raise HTTPException(422, "Select a store for this product.")
@@ -199,7 +200,7 @@ def model_router(engine: Engine, processed: Path, artifacts: Path, calendar_path
             if run.status != "completed" or not row or row["status"] != "trained" or not row["artifact_version"]:
                 raise HTTPException(422, "Select a model with valid validation results and a saved artifact.")
             try:
-                load_artifact(artifacts / run.id, run, body.model, row["artifact_version"], dataset.sha256)
+                load_artifact(uuid_path(artifacts, run.id), run, body.model, row["artifact_version"], dataset.sha256)
             except (OSError, ValueError, KeyError) as error:
                 logger.warning("Could not select model artifact for run %s", run.id, exc_info=True)
                 raise HTTPException(409, "The artifact could not be verified. Train a new run.") from error
@@ -219,9 +220,9 @@ def model_router(engine: Engine, processed: Path, artifacts: Path, calendar_path
                 raise HTTPException(422, "Select a model for this run first.")
             row = next(item for item in run.result["models"] if item["model"] == run.selected_model)
             try:
-                payload = load_artifact(artifacts / run.id, run, run.selected_model, row["artifact_version"], dataset.sha256)
+                payload = load_artifact(uuid_path(artifacts, run.id), run, run.selected_model, row["artifact_version"], dataset.sha256)
                 load_index(dataset, processed)
-                index = feature_index(processed / f"{dataset.report_id}.jsonl")
+                index = feature_index(uuid_path(processed, dataset.report_id, ".jsonl"))
                 key = (run.product, run.store)
                 day = index.series[key].ordered[-1] + 1
                 if day > date.max.toordinal():
@@ -238,6 +239,3 @@ def model_router(engine: Engine, processed: Path, artifacts: Path, calendar_path
                     "artifact_version": row["artifact_version"]}
 
     return router
-
-
-

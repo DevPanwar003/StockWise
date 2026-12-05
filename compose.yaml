@@ -4,7 +4,9 @@ services:
     logging: &service_logs
       driver: local
       options: {max-size: "10m", max-file: "3"}
-    image: postgres:17-alpine
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: stockwise
@@ -33,6 +35,12 @@ services:
       STOCKWISE_STORAGE: /var/lib/stockwise
       STOCKWISE_READ_ONLY: ${STOCKWISE_READ_ONLY:-false}
       STOCKWISE_MAX_UPLOAD_BYTES: ${STOCKWISE_MAX_UPLOAD_BYTES:-26214400}
+      STOCKWISE_LIMIT_EDGE_PER_MINUTE: ${STOCKWISE_LIMIT_EDGE_PER_MINUTE:-900}
+      STOCKWISE_LIMIT_AUTH_PER_MINUTE: ${STOCKWISE_LIMIT_AUTH_PER_MINUTE:-120}
+      STOCKWISE_LIMIT_TENANT_PER_MINUTE: ${STOCKWISE_LIMIT_TENANT_PER_MINUTE:-300}
+      STOCKWISE_LIMIT_CONCURRENT_WRITES: ${STOCKWISE_LIMIT_CONCURRENT_WRITES:-4}
+      STOCKWISE_LIMIT_DATASET_BYTES: ${STOCKWISE_LIMIT_DATASET_BYTES:-2147483648}
+      STOCKWISE_LIMIT_DATASET_VERSIONS: ${STOCKWISE_LIMIT_DATASET_VERSIONS:-250}
     environment:
       <<: *api_env
       STOCKWISE_DB_USER: stockwise

@@ -9,6 +9,7 @@ from statistics import fmean, stdev
 
 from scipy import stats
 
+from .artifact_paths import open_artifact
 from .features import Series, Key
 from .forecasting import day_string
 from .inventory_timeline import simulate_inventory, receipt_schedule, stock_events, valid_units
@@ -46,7 +47,7 @@ def inventory_index(path: Path) -> Inventory:
     category_days: dict[Key, int] = {}
     invalid_demand_days: dict[Key, set[int]] = {}
     latest = None
-    with path.open(encoding="utf-8") as stream:
+    with open_artifact(path, encoding="utf-8") as stream:
         for line in stream:
             row = json.loads(line)
             if not row["date"] or not row["product_id"]:
@@ -202,5 +203,3 @@ def evaluate(stock: dict, forecasts: list[float | None], errors: list[dict], as_
         "risk": risk, "risk_label": label, "risk_reason": reason, "action": action, "health": health,
         "calibration_days": calibration_days, "buffer_note": buffer_note, "safety_calibration": calibration,
     }
-
-

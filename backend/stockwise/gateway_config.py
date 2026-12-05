@@ -24,13 +24,22 @@ def gateway_from_environment() -> Gateway | None:
         return None
     if not all((issuer, audience, origin, key_file)):
         raise ValueError("Gateway issuer, audience, HTTPS origin and assertion key file are required.")
+    if any(not value.isprintable() or not value.strip() or len(value) > 255 for value in (issuer, audience)):
+        raise ValueError("Gateway issuer and audience must be printable and at most 255 characters.")
     parsed = urlsplit(origin)
     port = parsed.port
     host = parsed.hostname or ""
     canonical = "https://" + host + (f":{port}" if port not in (None, 443) else "")
     if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", host) or origin != canonical:
         raise ValueError("Gateway origin must be a canonical HTTPS origin without a path.")
-    key_text = Path(key_file).read_text(encoding="ascii").strip()
+    try:
+        with Path(key_file).open("r", encoding="ascii") as source:
+            key_text = source.read(257)
+        if len(key_text) > 256:
+            raise ValueError
+        key_text = key_text.strip()
+    except (OSError, UnicodeError, ValueError):
+        raise ValueError("The gateway assertion key file is unreadable or invalid.") from None
     if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", key_text):
         raise ValueError("The gateway key requires at least 32 random bytes encoded as unpadded base64url.")
     try:

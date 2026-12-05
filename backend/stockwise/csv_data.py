@@ -7,6 +7,8 @@ from io import StringIO
 from pathlib import Path
 from typing import TextIO
 
+from .artifact_paths import open_artifact
+
 MAX_ROWS = 250_000
 MAX_COLUMNS = 80
 MAX_CELLS = 2_000_000
@@ -72,7 +74,7 @@ class BoundedRecords:
 def csv_records(path: Path | StringIO) -> Iterator[tuple[list[str], Iterator[tuple[int, list[str]]]]]:
     """Return the header and one-based CSV record numbers, including the header."""
     try:
-        with (path.open(encoding="utf-8-sig", newline="") if isinstance(path, Path) else path) as source:
+        with (open_artifact(path, encoding="utf-8-sig", newline="") if isinstance(path, Path) else path) as source:
             reader = BoundedRecords(source).records()
             header = [item.strip() for item in next(reader, [])]
             if not header or any(not item for item in header):
@@ -149,6 +151,3 @@ def check_mapping(mapping: dict[str, str], columns: list[str]) -> None:
         raise DataError("Each mapped field must reference a column in this CSV.")
     if len(set(mapping.values())) != len(mapping):
         raise DataError("Use each source column for only one field.")
-
-
-

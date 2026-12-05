@@ -19,4 +19,4 @@ After gateway sign-in, the StockWise sign-in button exchanges the assertion for 
 
 Sign-in also requires an enabled, operator-provisioned [workspace membership](TENANCY.md).
 
-The only public API reads are health, capabilities and session status. A missing gateway configuration fails closed. Alembic revisions 0017 and 0018 add sessions and workspace isolation. Verify on a disposable database before deployment. The test preview is the only unauthenticated mode and is restricted to temporary synthetic SQLite storage and loopback. This phase grants authenticated workspace members the same existing capabilities.
+The only public API reads are health, capabilities and session status. A missing gateway configuration fails closed. Alembic revisions 0017 and 0018 add sessions and workspace isolation. Verify on a disposable database before deployment. The test preview is the only unauthenticated mode and is restricted to temporary synthetic SQLite storage and loopback. API permissions follow [workspace roles](ACCESS-CONTROL.md). See [production controls](SECURITY.md) for rate limits, request logging and key rotation.

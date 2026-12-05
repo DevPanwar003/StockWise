@@ -1,7 +1,8 @@
 import asyncio
+import codecs
 import hashlib
 import os
-from shutil import copyfile
+from shutil import copyfileobj
 import unicodedata
 from contextlib import asynccontextmanager
 from functools import partial
@@ -13,10 +14,11 @@ from uuid import UUID, uuid4
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StrictStr
-from sqlalchemy import make_url, select, update
+from sqlalchemy import func, make_url, select, update
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from .artifact_paths import checked_directory, checked_stat, open_artifact, uuid_path
 from .config import Settings
 from .release import configure_release
 from .csv_data import ALIASES, DataError, check_mapping, preview
@@ -119,8 +121,11 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
         if tenant_id is not None:
             from .tenant_runtime import verify_database
             await run_in_threadpool(verify_database, engine, tenant_id)
-        raw.mkdir(parents=True, exist_ok=True)
-        processed.mkdir(parents=True, exist_ok=True)
+        settings.storage.mkdir(parents=True, exist_ok=True)
+        checked_directory(settings.storage)
+        for directory in (raw, processed, settings.storage / "models"):
+            directory.mkdir(exist_ok=True)
+            checked_directory(directory)
         stop = asyncio.Event()
         workers = []
         if not settings.read_only and (settings.gateway is not None or isolated_demo):
@@ -145,7 +150,7 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
                   docs_url=None if secured or settings.read_only else "/docs",
                   redoc_url=None if secured or settings.read_only else "/redoc",
                   openapi_url=None if secured or settings.read_only else "/openapi.json")
-    configure_release(api, engine, settings.storage, settings.read_only, settings.gateway, isolated_demo, workspace_id=tenant_id)
+    configure_release(api, engine, settings.storage, settings.read_only, settings.gateway, isolated_demo, workspace_id=tenant_id, limits=settings.limits)
 
     @api.get("/api/datasets")
     def datasets(offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
@@ -171,8 +176,13 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
     def download_original(dataset_id: UUID):
         with Session(engine) as session:
             dataset = get_dataset(session, dataset_id)
+            source = raw / f"{dataset_id}.csv"
+            try:
+                info = checked_stat(source)
+            except OSError:
+                raise HTTPException(404, "The original dataset file is unavailable.") from None
             return FileResponse(
-                raw / f"{dataset_id}.csv", filename=dataset.filename, media_type="application/octet-stream",
+                source, filename=dataset.filename, media_type="application/octet-stream", stat_result=info,
                 headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"},
             )
 
@@ -181,6 +191,11 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
         first_rows = preview(stage)
         first_rows["suggested_mapping"].update(original_mapping or {})
         with Session(engine) as session:
+            session.execute(update(WorkspaceDataset).where(WorkspaceDataset.id == 1).values(
+                active_version=WorkspaceDataset.active_version))
+            count, total = session.execute(select(func.count(), func.coalesce(func.sum(DatasetVersion.bytes), 0))).one()
+            if count >= settings.limits.dataset_versions or total + size > settings.limits.dataset_bytes:
+                raise HTTPException(413, "The workspace dataset storage quota is exhausted.")
             dataset = DatasetVersion(
                 id=str(dataset_id), filename=filename, bytes=size, sha256=checksum, preview=first_rows,
             )
@@ -199,11 +214,14 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
     async def upload(request: Request):
         if request.headers.get("content-type", "").split(";")[0].strip().lower() != "text/csv":
             raise HTTPException(415, "Send the original CSV as text/csv.")
+        if request.headers.get("content-encoding", "identity").strip().lower() != "identity":
+            raise HTTPException(415, "Upload an uncompressed UTF-8 CSV file.")
         filename = filename_label(request.headers.get("x-filename", ""))
         dataset_id = uuid4()
         stage = raw / f"{dataset_id}.part"
         target = raw / f"{dataset_id}.csv"
         digest = hashlib.sha256()
+        decoder = codecs.getincrementaldecoder("utf-8")()
         size = 0
         limit_message = f"The CSV exceeds the {settings.max_bytes:,}-byte upload limit."
         content_length = request.headers.get("content-length")
@@ -215,11 +233,17 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
                     size += len(chunk)
                     if size > settings.max_bytes:
                         raise HTTPException(413, limit_message)
+                    if b"\x00" in chunk:
+                        raise DataError("The upload must be UTF-8 CSV text without null bytes.")
+                    decoder.decode(chunk)
                     digest.update(chunk)
                     stream.write(chunk)
+            decoder.decode(b"", final=True)
             if not size:
                 raise HTTPException(422, "The CSV is empty.")
             return await run_in_threadpool(save_upload, stage, target, dataset_id, filename, size, digest.hexdigest())
+        except UnicodeDecodeError:
+            raise HTTPException(422, "Save the file as UTF-8 CSV and try again.") from None
         except DataError as error:
             raise HTTPException(422, str(error)) from error
         finally:
@@ -234,7 +258,8 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
         new_id = uuid4()
         stage = raw / f"{new_id}.part"
         try:
-            copyfile(raw / f"{dataset_id}.csv", stage)
+            with open_artifact(raw / f"{dataset_id}.csv", "rb") as source, stage.open("xb") as destination:
+                copyfileobj(source, destination)
             return save_upload(stage, raw / f"{new_id}.csv", new_id, filename, size, checksum, original_mapping)
         finally:
             stage.unlink(missing_ok=True)
@@ -291,8 +316,10 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
                 raise HTTPException(422, "At least one record must have a valid date, product ID and units sold.")
             if dataset.report["issues"] and not body.acknowledge_issues:
                 raise HTTPException(422, "Acknowledge the quality findings before activation.")
-            if not (processed / f"{dataset.report_id}.jsonl").is_file():
-                raise RuntimeError("The validated dataset artifact is missing.")
+            try:
+                checked_stat(uuid_path(processed, dataset.report_id, ".jsonl"))
+            except OSError:
+                raise HTTPException(409, "The validated dataset artifact is unavailable.") from None
             changed = session.execute(
                 update(DatasetVersion).where(
                     DatasetVersion.id == str(dataset_id), DatasetVersion.report_id == str(body.report_id),

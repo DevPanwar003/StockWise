@@ -78,7 +78,7 @@ def tenant_app(settings, build_workspace, *, test_workspaces=None):
 
     api = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     configure_release(api, catalog, settings.storage, settings.read_only, settings.gateway, False,
-                      allowed_tenants=frozenset(children))
+                      allowed_tenants=frozenset(children), limits=settings.limits)
 
     async def dispatch(scope, receive, send):
         state = scope.get("state", {})

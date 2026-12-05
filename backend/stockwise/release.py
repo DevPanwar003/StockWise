@@ -10,6 +10,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from .security_events import AUTH_ACTIONS, log_security_event
+from .security_limits import Limits, TrafficGate
 from .sessions import SESSION_ACTIONS, access_denial, configure_sessions
 
 logger = logging.getLogger(__name__)
@@ -20,10 +22,17 @@ READ_ONLY_POSTS = frozenset({
     "/api/scenarios/simulate", "/api/scenarios/compare",
 })
 MAX_JSON_BYTES = 2 * 1024 * 1024
+MAX_AUTH_BYTES = 4 * 1024
 
 
 def error_response(status, detail):
     return JSONResponse({"detail": detail}, status_code=status)
+
+
+def throttle(retry):
+    response = error_response(429, "Request quota exceeded. Try again shortly.")
+    response.headers["Retry-After"] = str(retry)
+    return response
 
 
 class RequestLimit:
@@ -38,9 +47,10 @@ class RequestLimit:
         path = scope["path"].rstrip("/")
         if path == "/api/datasets":
             return await self.app(scope, receive, send)
+        limit = MAX_AUTH_BYTES if path.startswith("/api/auth/") else MAX_JSON_BYTES
         headers = dict(scope["headers"])
         declared = headers.get(b"content-length", b"")
-        if declared.isdigit() and (len(declared) > 12 or int(declared) > MAX_JSON_BYTES):
+        if declared.isdigit() and (len(declared) > 12 or int(declared) > limit):
             return await error_response(413, "Request body is too large.")(scope, receive, send)
         body = bytearray()
         while True:
@@ -48,7 +58,7 @@ class RequestLimit:
             if message["type"] == "http.disconnect":
                 return
             chunk = message.get("body", b"")
-            if len(body) + len(chunk) > MAX_JSON_BYTES:
+            if len(body) + len(chunk) > limit:
                 return await error_response(413, "Request body is too large.")(scope, receive, send)
             body.extend(chunk)
             if not message.get("more_body", False):
@@ -68,8 +78,9 @@ class RequestLimit:
 
 
 def configure_release(api: FastAPI, engine: Engine, storage: Path, read_only: bool, gateway, isolated_demo: bool,
-                      *, allowed_tenants=frozenset(), workspace_id=None):
+                      *, allowed_tenants=frozenset(), workspace_id=None, limits=None):
     api.add_middleware(RequestLimit)
+    traffic = TrafficGate(limits or Limits())
     if workspace_id is None:
         configure_sessions(api, engine, gateway, isolated_demo, allowed_tenants)
 
@@ -78,8 +89,22 @@ def configure_release(api: FastAPI, engine: Engine, storage: Path, read_only: bo
         request_id = getattr(request.state, "request_id", None) or uuid4().hex
         request.state.request_id = request_id
         path = request.url.path.rstrip("/")
-        if workspace_id is None:
+        retry = None
+        if workspace_id is None and path not in {"/api/health/live", "/api/health/ready"}:
+            retry = traffic.consume("edge", traffic.limits.edge_per_minute)
+            if retry is None and path.startswith("/api/auth/"):
+                retry = traffic.consume("auth", traffic.limits.auth_per_minute)
+        tenant = None
+        if retry is not None:
+            denied = throttle(retry)
+        elif workspace_id is None:
             denied = await access_denial(request, engine, gateway, isolated_demo, allowed_tenants)
+            if denied is None:
+                tenant = getattr(request.state, "tenant_id", "demo" if isolated_demo else None)
+                if tenant is not None:
+                    retry = traffic.consume(("workspace", tenant), traffic.limits.tenant_per_minute)
+                    if retry is not None:
+                        denied = throttle(retry)
         else:
             denied = None if getattr(request.state, "tenant_id", None) == workspace_id else error_response(
                 403, "Workspace membership is unavailable.")
@@ -92,7 +117,23 @@ def configure_release(api: FastAPI, engine: Engine, storage: Path, read_only: bo
         ):
             response = error_response(403, "This workspace is read-only.")
         else:
-            response = await call_next(request)
+            write_slot = tenant is not None and request.method not in {"GET", "HEAD", "OPTIONS"}
+            if write_slot and not traffic.start_write(tenant):
+                response = throttle(1)
+            else:
+                try:
+                    response = await call_next(request)
+                finally:
+                    if write_slot:
+                        traffic.finish_write(tenant)
+        if workspace_id is None and gateway is not None:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+            if (path in AUTH_ACTIONS or response.status_code in {401, 403, 413, 415, 429}) and (
+                traffic.consume("security-log", 300) is None
+            ):
+                log_security_event(request, path, response.status_code, gateway)
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         if path.startswith("/api/"):

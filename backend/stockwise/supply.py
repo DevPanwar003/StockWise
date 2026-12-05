@@ -8,6 +8,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .artifact_paths import uuid_path
 from .csv_data import detect_mapping
 from .demand_api import load_index
 from .feature_api import feature_index
@@ -94,7 +95,7 @@ class SupplyContext:
 
 def supply_context(dataset, processed: Path, *, inventory_engine=None, reader: Session | None = None) -> SupplyContext:
     load_index(dataset, processed)
-    path = processed / f"{dataset.report_id}.jsonl"
+    path = uuid_path(processed, dataset.report_id, ".jsonl")
     indexed = feature_index(path)
     inventory = inventory_index(path)
     snapshot = (active_snapshot(inventory_engine, dataset.version, reader=reader)
@@ -279,7 +280,7 @@ def forecast_evidence(ctx: SupplyContext, key: Key, selection, artifacts: Path, 
     if as_of + horizon > date.max.toordinal():
         return [], [], {**evidence, "status": "unavailable"}, "The forecast horizon exceeds the supported calendar."
     try:
-        payload = load_artifact(artifacts / run.id, run, model["model"], model["artifact_version"], ctx.dataset.sha256)
+        payload = load_artifact(uuid_path(artifacts, run.id), run, model["model"], model["artifact_version"], ctx.dataset.sha256)
         calendar_config = run.result["configuration"]["holiday_calendar"]
         calendar = (HolidayCalendar(date.fromisoformat(calendar_config["start"]), date.fromisoformat(calendar_config["end"]),
                                     frozenset(date.fromisoformat(item) for item in calendar_config["holidays"]))
@@ -328,6 +329,3 @@ def forecast_evidence(ctx: SupplyContext, key: Key, selection, artifacts: Path, 
     except Exception:
         logger.exception("Could not apply supply forecast run %s", run.id)
         return [], [], {**evidence, "status": "unavailable"}, "The saved forecast could not be loaded. Review or retrain the model."
-
-
-

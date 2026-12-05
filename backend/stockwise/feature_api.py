@@ -4,6 +4,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Response
 from sqlalchemy import Engine
 
+from .artifact_paths import uuid_path
 from .demand import index_sales
 from .demand_api import get_active, load_index
 from .features import FeatureRequest, HolidayCalendar, build_index, report, request_scope
@@ -25,7 +26,7 @@ def feature_router(engine: Engine, processed: Path, calendar_path: Path | None) 
         if dataset is None:
             return {"dataset": None, "report": None}
         load_index(dataset, processed)
-        index = feature_index(processed / f"{dataset.report_id}.jsonl")
+        index = feature_index(uuid_path(processed, dataset.report_id, ".jsonl"))
         mapping = dataset.mapping or {}
         store_mapped = "store_id" in mapping
         try:
@@ -40,5 +41,3 @@ def feature_router(engine: Engine, processed: Path, calendar_path: Path | None) 
         }
 
     return router
-
-

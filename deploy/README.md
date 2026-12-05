@@ -2,7 +2,7 @@
 
 ## Local production stack
 
-Configure the [authenticated HTTPS gateway](AUTHENTICATION.md) and review [workspace membership and migration](TENANCY.md) first. Run from the repository root with Docker Engine and Compose v2:
+Configure the [authenticated HTTPS gateway](AUTHENTICATION.md) and review [workspace membership and migration](TENANCY.md) and [production security controls](SECURITY.md) first. Run from the repository root with Docker Engine and Compose v2:
 
 ```sh
 node scripts/setup-secrets.mjs

@@ -4,6 +4,7 @@ import json
 import math
 from collections import Counter
 
+from .artifact_paths import open_artifact, uuid_path
 from .config import Settings
 from .csv_data import csv_records, preview
 from .db import database_engine
@@ -31,7 +32,7 @@ def inspect_inventory(settings: Settings, *, show_samples: bool = False) -> dict
         normalized_types: Counter[str] = Counter()
         valid = normalized_rows = canonical_keys = 0
         samples: list[int | float] = []
-        with (processed / f"{dataset.report_id}.jsonl").open(encoding="utf-8") as stream:
+        with open_artifact(uuid_path(processed, dataset.report_id, ".jsonl"), encoding="utf-8") as stream:
             for line in stream:
                 row = json.loads(line)
                 normalized_rows += 1

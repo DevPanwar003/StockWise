@@ -9,6 +9,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .artifact_paths import uuid_path
 from .db import WorkspaceDataset
 from .demand_api import get_active, load_index
 from .feature_api import feature_index
@@ -143,7 +144,7 @@ def supplier_router(engine, processed, read_only):
                             .values(active_version=WorkspaceDataset.active_version))
             dataset = get_active(engine, body.version, reader=session)
             load_index(dataset, processed)
-            index = feature_index(processed / f"{dataset.report_id}.jsonl")
+            index = feature_index(uuid_path(processed, dataset.report_id, ".jsonl"))
             if (body.product, body.store) not in index.series:
                 raise HTTPException(404, "No active sales series matches the exact product and store.")
             item = session.scalar(select(StockItem).where(StockItem.code == body.stock_code))

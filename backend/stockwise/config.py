@@ -1,9 +1,11 @@
 import os
 from .gateway_config import Gateway, gateway_from_environment
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from sqlalchemy import URL
+
+from .security_limits import Limits
 
 UPLOAD_LIMIT = 25 * 1024 * 1024
 
@@ -32,7 +34,14 @@ def database_url(storage: Path) -> str:
     password_path = os.getenv("STOCKWISE_DB_PASSWORD_FILE")
     if not password_path:
         raise ValueError("A PostgreSQL secret file is required with STOCKWISE_DB_HOST.")
-    password = Path(password_path).read_text(encoding="utf-8-sig").rstrip("\r\n")
+    try:
+        with Path(password_path).open("r", encoding="utf-8-sig") as source:
+            password = source.read(4097)
+        if len(password) > 4096:
+            raise ValueError
+        password = password.rstrip("\r\n")
+    except (OSError, ValueError):
+        raise ValueError("The PostgreSQL secret file is unreadable or invalid.") from None
     if not password:
         raise ValueError("The PostgreSQL secret file is empty.")
     return URL.create("postgresql+psycopg", username=os.getenv("STOCKWISE_DB_USER", "stockwise"),
@@ -43,11 +52,12 @@ def database_url(storage: Path) -> str:
 @dataclass(frozen=True)
 class Settings:
     storage: Path
-    database_url: str
+    database_url: str = field(repr=False)
     max_bytes: int
     holiday_calendar: Path | None = None
     read_only: bool = False
     gateway: Gateway | None = None
+    limits: Limits = field(default_factory=Limits)
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -57,4 +67,4 @@ class Settings:
             raise ValueError(f"STOCKWISE_MAX_UPLOAD_BYTES must be between 1 and {UPLOAD_LIMIT}.")
         calendar = os.getenv("STOCKWISE_HOLIDAY_CALENDAR")
         return cls(storage, database_url(storage), max_bytes, Path(calendar).resolve() if calendar else None,
-                   flag("STOCKWISE_READ_ONLY"), gateway_from_environment())
+                   flag("STOCKWISE_READ_ONLY"), gateway_from_environment(), Limits.from_environment())

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, StrictStr
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
+from .artifact_paths import uuid_path
 from .csv_data import DataError
 from .db import ActiveInventory, InventorySnapshot, WorkspaceDataset
 from .demand_api import get_active, load_index
@@ -67,7 +68,7 @@ def inventory_snapshot_router(engine: Engine, processed: Path, read_only: bool =
 
     def index_for(dataset):
         load_index(dataset, processed)
-        return feature_index(processed / f"{dataset.report_id}.jsonl")
+        return feature_index(uuid_path(processed, dataset.report_id, ".jsonl"))
 
     @router.get("")
     def catalog(offset: int = 0):

@@ -1,0 +1,7 @@
+FROM postgres:17-alpine
+RUN apk upgrade --no-cache busybox libxml2 libcrypto3 libssl3 \
+    && apk add --no-cache su-exec \
+    && sed -i 's/exec gosu postgres /exec su-exec postgres /' /usr/local/bin/docker-entrypoint.sh \
+    && grep -Fq 'exec su-exec postgres ' /usr/local/bin/docker-entrypoint.sh \
+    && ! grep -Eq '(^|[[:space:]])gosu([[:space:]]|$)' /usr/local/bin/docker-entrypoint.sh \
+    && rm /usr/local/bin/gosu

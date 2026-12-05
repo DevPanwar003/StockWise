@@ -3,6 +3,7 @@ from datetime import date
 
 from sqlalchemy import select
 
+from .artifact_paths import uuid_path
 from .db import DatasetVersion, ModelRun, PlanningForecast
 from .feature_api import feature_index
 from .forecast_studio import project
@@ -17,7 +18,7 @@ def refresh_candidate(session, processed, version, product, store):
     key = product, store
     if (store is None) != ("store_id" not in dataset.mapping):
         return {"status": "skipped", "reason": "Select an exact product and store to refresh."}
-    index = feature_index(processed / f"{dataset.report_id}.jsonl")
+    index = feature_index(uuid_path(processed, dataset.report_id, ".jsonl"))
     series = index.series.get(key)
     if series is None or len(series.ordered) < MIN_HISTORY:
         return {"status": "skipped", "reason": "Insufficient observed history."}

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from .artifact_paths import uuid_path
 from .automatic_selection import BASELINES
 from .backtesting import HORIZONS
 from .db import ModelRun, timestamp
@@ -84,7 +85,7 @@ def forecast_router(engine: Engine, processed: Path, artifacts: Path) -> APIRout
         if "store_id" in mapping and not body.store:
             raise HTTPException(422, "Select a store before forecasting.")
         key = (body.product, body.store if "store_id" in mapping else None)
-        index = feature_index(processed / f"{dataset.report_id}.jsonl")
+        index = feature_index(uuid_path(processed, dataset.report_id, ".jsonl"))
         if key not in index.series:
             raise HTTPException(422, "No valid observations exist for this product and store.")
         if body.category and ("category" not in mapping or not any(
@@ -137,7 +138,7 @@ def forecast_router(engine: Engine, processed: Path, artifacts: Path) -> APIRout
             windows = run.result["windows"]
             calendar_config = run.result["configuration"]["holiday_calendar"]
             try:
-                artifact = load_artifact(artifacts / run.id, run, body.model, model["artifact_version"], dataset.sha256)
+                artifact = load_artifact(uuid_path(artifacts, run.id), run, body.model, model["artifact_version"], dataset.sha256)
             except (OSError, ValueError, KeyError) as error:
                 logger.warning("Forecast Studio could not verify artifact for run %s", run.id, exc_info=True)
                 raise HTTPException(409, "The saved model could not be verified. Train a new run in Model Lab.") from error
@@ -184,4 +185,3 @@ def forecast_router(engine: Engine, processed: Path, artifacts: Path) -> APIRout
         return {"saved": True}
 
     return router
-

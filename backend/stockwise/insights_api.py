@@ -11,6 +11,7 @@ from pydantic import Field, StrictBool, field_validator
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from .artifact_paths import uuid_path
 from .acquisition_cost import acquisition_cost
 from .ledger import financial_stock_history
 from .automatic_selection import profile_demand
@@ -359,7 +360,7 @@ def insights_router(engine: Engine, processed: Path, artifacts: Path) -> APIRout
         if store_mapped and not body.store:
             raise HTTPException(422, "Select the product and store of the trained series.")
         key = body.product, body.store if store_mapped else None
-        index = feature_index(processed / f"{dataset.report_id}.jsonl")
+        index = feature_index(uuid_path(processed, dataset.report_id, ".jsonl"))
         if key not in index.series:
             raise HTTPException(404, "No observations exist for the selected series.")
         if body.category and not any(row.store == key[1] for row in sales.matching(
@@ -378,7 +379,7 @@ def insights_router(engine: Engine, processed: Path, artifacts: Path) -> APIRout
             window = run.result["windows"]["test"]
             score = model["test"]
             try:
-                payload = load_artifact(artifacts / run.id, run, body.model, model["artifact_version"], dataset.sha256)
+                payload = load_artifact(uuid_path(artifacts, run.id), run, body.model, model["artifact_version"], dataset.sha256)
             except (OSError, ValueError, KeyError) as error:
                 logger.warning("Could not verify artifact for explanation %s", run.id, exc_info=True)
                 raise HTTPException(409, "The saved model could not be verified. Train a new run.") from error
@@ -412,4 +413,3 @@ def insights_router(engine: Engine, processed: Path, artifacts: Path) -> APIRout
         }
 
     return router
-

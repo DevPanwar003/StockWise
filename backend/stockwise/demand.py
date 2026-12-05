@@ -13,6 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from .artifact_paths import open_artifact
 from .profiling import quantile
 
 Grain = Literal["day", "week", "month"]
@@ -105,7 +106,7 @@ class SalesIndex:
 def index_sales(path: Path) -> SalesIndex:
     rows = []
     excluded = 0
-    with path.open(encoding="utf-8") as source:
+    with open_artifact(path, encoding="utf-8") as source:
         for line in source:
             value = json.loads(line)
             if any(value[key] is None for key in ("date", "product_id", "units_sold")):
@@ -349,8 +350,3 @@ def inspect_rows(index: SalesIndex, request: RowsRequest) -> dict:
             rows.append(row.as_record())
         seen += 1
     return {"rows": rows, "total": seen}
-
-
-
-
-
