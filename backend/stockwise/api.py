@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .artifact_paths import checked_directory, checked_stat, open_artifact, uuid_path
 from .config import Settings
+from .recovery_bundle import MARKER
 from .release import configure_release
 from .csv_data import ALIASES, DataError, check_mapping, preview
 from .db import DatasetVersion, WorkspaceDataset, database_engine, timestamp, utc_now
@@ -118,6 +119,8 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        if (settings.storage / MARKER).exists():
+            raise RuntimeError("The workspace has an incomplete offline restore.")
         if tenant_id is not None:
             from .tenant_runtime import verify_database
             await run_in_threadpool(verify_database, engine, tenant_id)

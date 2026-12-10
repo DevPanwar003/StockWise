@@ -22,7 +22,7 @@ Use the disposable loopback preview described in the [README](../README.md#local
 
 - `GET /api/health/live` checks process liveness. `GET /api/health/ready` checks database tables and artifact storage access. Keep health checks private if deploying through a managed gateway.
 - Log output is available through `docker compose logs --tail=150 api`. Error responses carry a request ID. Avoid placing private identifiers, credentials, or tokens in query strings.
-- The `postgres_data` volume stores PostgreSQL data. The `artifact_data` volume stores raw, normalized, and model files. Back them up as a coordinated pair during a maintenance window with writes suspended. A successful restore must include both.
+- The `postgres_data` volume stores PostgreSQL data. The `artifact_data` volume stores raw, normalized, and model files. Back them up as a coordinated pair during a maintenance window with writes suspended. A successful restore must include both. See the [tenant-scoped recovery runbook](RECOVERY.md) for offline backups, retention, health checks and restore drills.
 - The PostgreSQL init script runs when the database volume is first initialized. Changing a secret file later requires updating the corresponding database role password and restarting the dependent services.
 - Rebuild and rerun smoke and advisory checks when changing application dependencies or upstream base images.
 

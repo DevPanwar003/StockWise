@@ -1,4 +1,5 @@
 from contextlib import nullcontext
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Response
@@ -31,6 +32,12 @@ def load_index(dataset: DatasetVersion | None, processed: Path):
         raise HTTPException(503, "The active version's processed file is unavailable.") from error
 
 
+@lru_cache(maxsize=8)
+def report_for_artifact(path: Path, controls: str) -> dict:
+    # Paths include workspace storage and an immutable validation revision.
+    return analyze(index_sales(path), ReportRequest.model_validate_json(controls))
+
+
 def demand_router(engine: Engine, processed: Path) -> APIRouter:
     router = APIRouter(prefix="/api/analytics/demand", tags=["Demand Analytics"])
 
@@ -48,7 +55,7 @@ def demand_router(engine: Engine, processed: Path) -> APIRouter:
                 "excluded": index.excluded, "price_mapped": "price" in dataset.mapping,
                 "store_mapped": "store_id" in dataset.mapping, "category_mapped": "category" in dataset.mapping,
             },
-            "report": analyze(index, body),
+            "report": report_for_artifact(uuid_path(processed, dataset.report_id, ".jsonl"), body.model_dump_json()),
         }
 
     @router.post("/options")
