@@ -44,3 +44,18 @@ Restricted PostgreSQL migration and read-only API readiness passed, along with S
 | libuuid1 2.41.5-0+deb13u1. CVE-2026-76642 and CVE-2026-78408 through CVE-2026-78410. | Trivy lists no Debian fix. It associates the Debian util-linux source advisories with libuuid1. The affected mount and namespace executables are absent. Python retains the UUID library. The workload runs non-root and the API drops privilege escalation. |
 
 The unsuppressed scan also returned 40 medium, 18 low and 3 unknown findings across the retained GCC runtime libraries, libc6, libbz2, liblzma, libsqlite3, libssl and libuuid. Trivy lists no fixed Debian version for these entries, with two libssl fixes marked deferred. The seven high records remain a release gate pending vendor fixes or an explicit applicability review.
+
+## Phase 7.7 fresh Compose scan
+
+Trivy 0.77.0 used its database updated 2026-12-10 13:11 UTC. Default production Compose images were rebuilt with refreshed base references. API and migration had distinct image digests and were both scanned. No findings were suppressed.
+
+| Image | Critical | High | Total |
+| --- | ---: | ---: | ---: |
+| API | 0 | 7 | 66 |
+| Migration | 0 | 7 | 66 |
+| Frontend | 0 | 0 | 1 |
+| PostgreSQL | 0 | 0 | 0 |
+
+The seven distinct findings above remain in libsqlite3-0 3.46.1-7+deb13u2 and libuuid1 2.41.5-0+deb13u1. The corresponding Debian 13 OSV records list no fixed version for any of the seven. The applicable features and execution boundaries remain as reviewed in Phase 7.5B. PostgreSQL's refreshed image uses Alpine 3.25. Trivy warned that its lifecycle list did not recognize the release. The vendor v3.25 security feed was reachable.
+
+The shipped Compose stack passed fresh database bootstrap, restricted API readiness, SPA fallback, CSP and unauthenticated access denial. Current production gates are in [production readiness](PRODUCTION-READINESS.md).

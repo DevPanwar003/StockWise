@@ -139,6 +139,7 @@ def test_api_reads_only_the_active_validated_version(client):
     })
     assert activate(client, second).status_code == 200
     assert client.post(DEMAND + "/records", json={"version": version}).status_code == 409
-    newer = client.post(DEMAND, json={}).json()
+    # Identical controls must use the newly activated artifact, even after a cached report.
+    newer = client.post(DEMAND, json={"grain": "week"}).json()
+    assert newer["dataset"]["version"] != version
     assert newer["report"]["summary"]["units"] == 42 and newer["report"]["summary"]["revenue"] is None
-
