@@ -27,3 +27,5 @@ Use the disposable loopback preview described in the [README](../README.md#local
 - Rebuild and rerun smoke and advisory checks when changing application dependencies or upstream base images.
 
 The verification host had no Docker daemon. Compose configuration was validated, and the runtime checks that require Docker are listed in [release verification](../docs/RELEASE.md).
+
+For private certificate-based HTTPS ingress, use the [mutual TLS overlay](PRIVATE-HTTPS.md).

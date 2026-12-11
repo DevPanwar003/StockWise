@@ -65,6 +65,14 @@ def find_session(engine, digest, now, gateway, allowed_tenants):
         )).first()
 
 
+def gateway_subject(request, gateway):
+    assertions = request.headers.getlist(ASSERTION_HEADER)
+    try:
+        return verify(assertions[0], gateway, utc_now())["sub"] if len(assertions) == 1 else None
+    except (ValueError, RecursionError):
+        return None
+
+
 def origin_allowed(request, gateway):
     return request.headers.getlist("origin") == [gateway.origin]
 
@@ -96,6 +104,8 @@ async def access_denial(request, engine, gateway, isolated_demo, allowed_tenants
     if active is None:
         return deny(401, "Sign in to access this workspace.")
     application_session, role = active
+    if gateway.bind_subject and gateway_subject(request, gateway) != application_session.subject:
+        return deny(401, "The gateway identity does not match this session.")
     request.state.subject = application_session.subject
     request.state.tenant_id = application_session.tenant_id
     request.state.issuer = gateway.issuer
@@ -136,6 +146,8 @@ def configure_sessions(api: FastAPI, engine, gateway, isolated_demo, allowed_ten
         if gateway is None:
             return {"authenticated": False, "demo": False, "configured": False, "expires_at": None}
         row = find_session(engine, session_hash(request, gateway), utc_now(), gateway, allowed_tenants)
+        if row and gateway.bind_subject and gateway_subject(request, gateway) != row[0].subject:
+            row = None
         return {"authenticated": row is not None, "demo": False, "configured": True,
                 "expires_at": timestamp(row[0].expires_at) if row else None,
                 "role": row[1] if row else None, "permissions": sorted(ROLES[row[1]]) if row else [],
@@ -176,7 +188,8 @@ def configure_sessions(api: FastAPI, engine, gateway, isolated_demo, allowed_ten
                 old = session_hash(request, gateway)
                 if old is not None:
                     session.execute(update(ApplicationSession).where(
-                        ApplicationSession.token_hash == old, ApplicationSession.revoked_at.is_(None)
+                        ApplicationSession.token_hash == old, ApplicationSession.revoked_at.is_(None),
+                        ApplicationSession.subject == claims["sub"]
                     ).values(revoked_at=now))
                 session.add(ApplicationSession(token_hash=token_hash(token, gateway), assertion_hash=nonce_hash,
                     subject=claims["sub"], tenant_id=tenant_id, membership_revision=membership_revision,
@@ -226,11 +239,18 @@ def configure_sessions(api: FastAPI, engine, gateway, isolated_demo, allowed_ten
         if gateway is None:
             return deny(503, "Gateway sign-in is unavailable.")
         digest = session_hash(request, gateway)
+        subject = gateway_subject(request, gateway) if gateway.bind_subject else None
+        if gateway.bind_subject and subject is None:
+            return deny(401, "A verified gateway identity is required.")
         if digest is not None:
             with Session(engine) as session, session.begin():
-                revoked = session.execute(update(ApplicationSession).where(
+                statement = update(ApplicationSession).where(
                     ApplicationSession.token_hash == digest, ApplicationSession.revoked_at.is_(None)
-                ).values(revoked_at=utc_now()).returning(ApplicationSession.subject, ApplicationSession.tenant_id)).first()
+                )
+                if subject is not None:
+                    statement = statement.where(ApplicationSession.subject == subject)
+                revoked = session.execute(statement.values(revoked_at=utc_now()).returning(
+                    ApplicationSession.subject, ApplicationSession.tenant_id)).first()
                 if revoked is not None:
                     request.state.subject, request.state.tenant_id = revoked
         response = Response(status_code=204)

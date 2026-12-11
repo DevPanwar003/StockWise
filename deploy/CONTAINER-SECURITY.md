@@ -78,3 +78,9 @@ The shared API and migration image omits the Python SQLite native extension and 
 A fresh unsuppressed Trivy 0.77.0 scan used vulnerability data updated 2026-12-11 01:20 UTC. The shared image moved from zero critical and three high findings to zero critical and zero high. The inventory reports no SQLite packages and direct runtime checks confirmed the SQLite extension and shared library are absent. Package metadata was retained. Trivy still reports 26 medium, 12 low and six unknown findings. Python, pandas, NumPy, SciPy, scikit-learn, SQLAlchemy, Alembic and psycopg imported successfully in the final image.
 
 This closes the three production image SQLite findings. Target identity and HTTPS ingress, encrypted staging and operator key recovery remain separate production gates.
+
+## Phase 8.2 triage
+
+The unsuppressed backend image rescan reported zero critical, zero high, 26 medium, 12 low and six unknown findings. Of the 26 medium entries, 24 were listed against four binary packages from GCC 14. The other two were in libbz2 and OpenSSL. The six unknown entries were split between libc and liblzma. No fixed medium or low package was returned by the scan.
+
+Prioritize vendor follow-up for OpenSSL, libc and compression libraries because they are reachable runtime components. Keep GCC runtime update monitoring in place because forecasting loads these libraries. Retain all findings in the deployment record and recheck the exact target image digests before approval.

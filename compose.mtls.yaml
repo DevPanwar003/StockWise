@@ -1,0 +1,50 @@
+services:
+  frontend:
+    ports: !reset []
+  api:
+    environment:
+      STOCKWISE_GATEWAY_BIND_SUBJECT: "true"
+  certificate-signer:
+    build:
+      context: ./backend
+    command: ["uvicorn", "stockwise.certificate_gateway:app", "--host", "0.0.0.0", "--port", "8080", "--no-proxy-headers", "--no-access-log", "--limit-concurrency", "40"]
+    environment:
+      STOCKWISE_GATEWAY_ISSUER: ${STOCKWISE_GATEWAY_ISSUER:?Set the gateway issuer}
+      STOCKWISE_GATEWAY_AUDIENCE: ${STOCKWISE_GATEWAY_AUDIENCE:?Set the gateway audience}
+      STOCKWISE_GATEWAY_ORIGIN: ${STOCKWISE_GATEWAY_ORIGIN:?Set the HTTPS origin}
+      STOCKWISE_GATEWAY_BIND_SUBJECT: "true"
+      STOCKWISE_GATEWAY_KEY_FILE: /run/secrets/gateway_assertion_key
+    secrets: [gateway_assertion_key]
+    networks: [certificate_auth]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: local, options: {max-size: "10m", max-file: "3"}}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import http.client; c=http.client.HTTPConnection('127.0.0.1',8080,timeout=3); c.request('GET','/assert'); assert c.getresponse().status==401"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+  ingress:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    depends_on:
+      frontend: {condition: service_healthy}
+      certificate-signer: {condition: service_healthy}
+    ports: ["127.0.0.1:${STOCKWISE_HTTPS_PORT:-8443}:8443"]
+    networks: [web, certificate_auth]
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - ./deploy/nginx-mtls.conf:/etc/nginx/nginx.conf:ro
+    secrets: [tls_chain, tls_key, client_ca, client_crl]
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: local, options: {max-size: "10m", max-file: "3"}}
+networks:
+  certificate_auth: {internal: true}
+secrets:
+  tls_chain: {file: "${STOCKWISE_TLS_CHAIN:?Set the HTTPS certificate chain file}"}
+  tls_key: {file: "${STOCKWISE_TLS_KEY:?Set the HTTPS private key file}"}
+  client_ca: {file: "${STOCKWISE_CLIENT_CA:?Set the private client CA certificate file}"}
+  client_crl: {file: "${STOCKWISE_CLIENT_CRL:?Set the client CA revocation list file}"}

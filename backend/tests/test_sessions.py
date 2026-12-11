@@ -114,3 +114,23 @@ def test_missing_config_fails_closed_and_demo_requires_loopback(settings):
         assert remote.get("/api/datasets", headers={"X-Forwarded-For": "127.0.0.1"}).status_code == 403
     with TestClient(demo, base_url="http://example.test", client=("127.0.0.1", 50000)) as local:
         assert local.get("/api/datasets").status_code == 403
+
+
+def test_gateway_subject_binding_blocks_a_valid_cookie_from_another_identity(settings):
+    gateway = Gateway("fixture-issuer", "stockwise", ORIGIN, secrets.token_bytes(32), bind_subject=True)
+    enroll(settings, gateway, "test-member")
+    with TestClient(create_app(replace(settings, gateway=gateway), secure=True), base_url=ORIGIN) as browser:
+        assert login(browser, assertion(gateway, sub="test-member")).status_code == 200
+        rightful = {"X-StockWise-Assertion": assertion(gateway, sub="test-member")}
+        other = {"X-StockWise-Assertion": assertion(gateway, sub="other-member")}
+        assert browser.get("/api/datasets", headers=rightful).status_code == 200
+        assert browser.get("/api/datasets").status_code == 401
+        assert browser.get("/api/datasets", headers=other).status_code == 401
+        assert not browser.get("/api/auth/session", headers=other).json()["authenticated"]
+        saved_cookie = browser.cookies.get("__Host-stockwise_session")
+        assert browser.post("/api/auth/logout", headers={"Origin": ORIGIN, **other}).status_code == 204
+        # Logout clears the browser cookie even when it cannot revoke the other subject's session.
+        browser.cookies.set("__Host-stockwise_session", saved_cookie)
+        assert browser.get("/api/datasets", headers=rightful).status_code == 200
+        assert browser.post("/api/auth/logout", headers={"Origin": ORIGIN, **rightful}).status_code == 204
+        assert browser.get("/api/datasets", headers=rightful).status_code == 401

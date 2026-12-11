@@ -48,8 +48,8 @@ The operator helper encrypts a tar archive containing the sealed recovery bundle
 Run these commands from the checkout on an encrypted operator staging volume. Only the ciphertext belongs in backup storage. The tar bundle and decryption staging can contain plaintext.
 
 ```sh
-node scripts/recovery-crypt.mjs encrypt bundle.tar bundle.swbackup /private/backup.key
-node scripts/recovery-crypt.mjs decrypt bundle.swbackup restored.tar /private/backup.key
+node scripts/recovery-crypt.mjs encrypt /private/backup.key bundle.tar bundle.swbackup
+node scripts/recovery-crypt.mjs decrypt /private/backup.key bundle.swbackup restored.tar
 ```
 
 After decryption, extract into a private staging directory and run the documented bundle verification before restore. The helper refuses to replace an existing target and publishes output only after authentication succeeds. The disposable PostgreSQL drill rejected wrong-key and modified ciphertext without publishing plaintext. It recovered 49 database rows and 46 bundle files and verified rollback, balances, artifacts and export behavior. Deployment still requires evidence for the encrypted staging volume and the operator's key recovery procedure.

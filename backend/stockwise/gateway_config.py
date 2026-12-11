@@ -14,6 +14,7 @@ class Gateway:
     origin: str
     assertion_key: bytes = field(repr=False)
     session_seconds: int = 8 * 60 * 60
+    bind_subject: bool = False
 
 
 def gateway_from_environment() -> Gateway | None:
@@ -48,4 +49,7 @@ def gateway_from_environment() -> Gateway | None:
         raise ValueError("Invalid gateway assertion key encoding.") from error
     if len(key) < 32 or base64.urlsafe_b64encode(key).decode().rstrip("=") != key_text:
         raise ValueError("Invalid gateway assertion key encoding.")
-    return Gateway(issuer, audience, origin, key)
+    bind_subject = os.getenv("STOCKWISE_GATEWAY_BIND_SUBJECT", "false")
+    if bind_subject not in {"true", "false"}:
+        raise ValueError("STOCKWISE_GATEWAY_BIND_SUBJECT must be true or false.")
+    return Gateway(issuer, audience, origin, key, bind_subject=bind_subject == "true")
