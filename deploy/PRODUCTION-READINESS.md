@@ -16,3 +16,7 @@
 3. Verify the configured upstream HTTPS gateway in the target environment. Signed test assertions and isolated proxy readiness provide local evidence. A deployed identity provider and HTTPS ingress are outside this verification.
 
 Public registration and second-tenant production activation remain disabled. No data, gateway, database or stock was activated in production.
+
+## Phase 7.8 gate update
+
+The encrypted archive workflow and local HTTPS fixture passed. Before production, verify encrypted staging and key recovery procedures, and validate the target identity provider and HTTPS ingress. The shared backend runtime now has three unresolved SQLite high findings and zero critical findings. Production remains blocked. See the [release gate](../docs/RELEASE-v0.8.0-rc.1.md#phase-78-release-gate).

@@ -59,3 +59,14 @@ Trivy 0.77.0 used its database updated 2026-12-10 13:11 UTC. Default production 
 The seven distinct findings above remain in libsqlite3-0 3.46.1-7+deb13u2 and libuuid1 2.41.5-0+deb13u1. The corresponding Debian 13 OSV records list no fixed version for any of the seven. The applicable features and execution boundaries remain as reviewed in Phase 7.5B. PostgreSQL's refreshed image uses Alpine 3.25. Trivy warned that its lifecycle list did not recognize the release. The vendor v3.25 security feed was reachable.
 
 The shipped Compose stack passed fresh database bootstrap, restricted API readiness, SPA fallback, CSP and unauthenticated access denial. Current production gates are in [production readiness](PRODUCTION-READINESS.md).
+
+## Phase 7.8 runtime findings
+
+The API and migration services use the same backend Dockerfile and default runtime target. A refreshed build of that target used Trivy 0.77.0 with vulnerability data dated 2026-12-10 13:11 UTC. It reported zero critical and three high findings, down from seven highs. No findings were suppressed. The optional Python UUID1 accelerator was removed, and the package inventory confirmed libuuid1 was absent. UUID4, SQLite, pandas, NumPy, SciPy, scikit-learn, Alembic and the FastAPI module loaded in the final image.
+
+The three remaining findings concern FTS5 or SQLite session changesets. StockWise uses neither feature and production uses PostgreSQL. SQLite remains in the image for supported local migrations. Debian 13 lists no fixed package for these SQLite findings or the four util-linux findings removed from the image. The refreshed compatible Debian runtime therefore leaves the SQLite findings open. A patched SQLite package with compatible Python bindings remains the next runtime gate.
+
+| Package | Debian advisories |
+| --- | --- |
+| libsqlite3-0 | [CVE-2026-119373](https://osv.dev/vulnerability/DEBIAN-CVE-2026-119373), [CVE-2026-119374](https://osv.dev/vulnerability/DEBIAN-CVE-2026-119374), [CVE-2026-119379](https://osv.dev/vulnerability/DEBIAN-CVE-2026-119379) |
+| libuuid1, removed | [CVE-2026-76642](https://osv.dev/vulnerability/DEBIAN-CVE-2026-76642), [CVE-2026-78408](https://osv.dev/vulnerability/DEBIAN-CVE-2026-78408), [CVE-2026-78409](https://osv.dev/vulnerability/DEBIAN-CVE-2026-78409), [CVE-2026-78410](https://osv.dev/vulnerability/DEBIAN-CVE-2026-78410) |

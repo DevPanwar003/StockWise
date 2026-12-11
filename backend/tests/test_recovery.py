@@ -4,6 +4,8 @@ from datetime import date, timedelta
 import os
 from pathlib import Path
 import secrets
+from subprocess import run as command
+import tarfile
 from statistics import median, quantiles
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -158,6 +160,42 @@ def exercise(source, target, failed, owner, target_owner, failure_owner, gateway
         verify(archive, LEGACY_TENANT, secrets.token_bytes(32))
     with pytest.raises(ValueError, match="workspace"):
         verify(archive, OTHER, key)
+    crypto = Path(__file__).resolve().parents[2] / "scripts" / "recovery-crypt.mjs"
+    key_file = root / "encryption.key"
+    wrong_key = root / "wrong.key"
+    for path in (key_file, wrong_key):
+        with open(path, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as stream:
+            stream.write(secrets.token_bytes(32))
+    package = root / "sealed.tar"
+    with tarfile.open(package, "x") as bundle:
+        bundle.add(archive, arcname=archive.name)
+    ciphertext = root / "encrypted.swb"
+
+    def crypt(mode, cipher_key, source, output):
+        return command(["node", str(crypto), mode, str(cipher_key), str(source), str(output)], capture_output=True)
+
+    result = crypt("encrypt", key_file, package, ciphertext)
+    assert result.returncode == 0, result.stderr
+    assert b"recovery-owner" in package.read_bytes() and b"recovery-owner" not in ciphertext.read_bytes()
+    package.unlink()
+    decoded = root / "decoded.tar"
+    assert crypt("decrypt", wrong_key, ciphertext, decoded).returncode != 0
+    assert not decoded.exists()
+    damaged = root / "tampered.swb"
+    raw = bytearray(ciphertext.read_bytes())
+    raw[len(raw) // 2] ^= 1
+    damaged.write_bytes(raw)
+    assert crypt("decrypt", key_file, damaged, decoded).returncode != 0
+    assert not decoded.exists()
+    result = crypt("decrypt", key_file, ciphertext, decoded)
+    assert result.returncode == 0, result.stderr
+    recovered_store = root / "decrypted"
+    recovered_store.mkdir(mode=0o700)
+    with tarfile.open(decoded, "r") as bundle:
+        bundle.extractall(recovered_store, filter="data")
+    archive = recovered_store / archive.name
+    assert verify(archive, LEGACY_TENANT, key) == manifest
+
     artifact = archive / next(name for name in manifest["files"] if name.startswith("artifacts/"))
     original = artifact.read_bytes()
     artifact.write_bytes(original + b"tamper")

@@ -40,3 +40,16 @@ The in-process ASGI benchmark drove 24 authenticated requests per case against d
 The uncached demand request took 1814.60 ms in the final run, including initial index loading. The warm result describes repeated identical requests. Import time varied without an import optimization. Measurements include the Windows test harness and local database access and exclude ingress and production traffic.
 
 The final deployment image directly tested pandas 3.1.2 operations with NumPy 2.5.5, SciPy 1.18.1 and scikit-learn 1.9.1. The previous seven high-severity container findings still block production release.
+
+## Phase 7.8 encrypted archive drill
+
+The operator helper encrypts a tar archive containing the sealed recovery bundle. It uses AES-256-GCM with a fresh nonce and a separate raw 32-byte key. Keep the key outside backup storage, with an independently recoverable offline copy. Restrict the key file to the operator account using owner-only Unix permissions or a private Windows ACL. Keep it separate from the manifest signing key and record which encryption key protects each archive. Retain old keys until their archives expire.
+
+Run these commands from the checkout on an encrypted operator staging volume. Only the ciphertext belongs in backup storage. The tar bundle and decryption staging can contain plaintext.
+
+```sh
+node scripts/recovery-crypt.mjs encrypt bundle.tar bundle.swbackup /private/backup.key
+node scripts/recovery-crypt.mjs decrypt bundle.swbackup restored.tar /private/backup.key
+```
+
+After decryption, extract into a private staging directory and run the documented bundle verification before restore. The helper refuses to replace an existing target and publishes output only after authentication succeeds. The disposable PostgreSQL drill rejected wrong-key and modified ciphertext without publishing plaintext. It recovered 49 database rows and 46 bundle files and verified rollback, balances, artifacts and export behavior. Deployment still requires evidence for the encrypted staging volume and the operator's key recovery procedure.

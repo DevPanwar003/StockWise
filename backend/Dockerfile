@@ -18,7 +18,8 @@ RUN if [ "$STOCKWISE_XGBOOST" = "true" ]; then requirement=requirements-xgboost.
         /usr/local/lib/python3.12/lib-dynload/readline*.so
 COPY --from=runtime-base / /runtime-base/
 COPY runtime-packages.sh ./
-RUN rm -f /usr/local/lib/python3.12/lib-dynload/_tkinter*.so \
+# The application uses UUID4, which does not need the optional UUID1 accelerator.
+RUN rm -f /usr/local/lib/python3.12/lib-dynload/_tkinter*.so /usr/local/lib/python3.12/lib-dynload/_uuid*.so \
     && sh runtime-packages.sh /runtime-base /runtime-extra \
     && install -d /runtime-extra/etc /empty-storage \
     && cp /runtime-base/etc/passwd /runtime-base/etc/group /runtime-extra/etc/ \
