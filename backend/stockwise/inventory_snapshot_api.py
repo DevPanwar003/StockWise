@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field, StrictStr
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
@@ -104,7 +104,7 @@ def inventory_snapshot_router(engine: Engine, processed: Path, read_only: bool =
             raise HTTPException(422, str(error)) from error
 
     @router.post("", status_code=201)
-    def save(body: Draft):
+    def save(body: Draft, response: Response):
         dataset = get_active(engine, body.version)
         index = index_for(dataset)
         day = body.snapshot_date or index.latest
@@ -125,6 +125,18 @@ def inventory_snapshot_router(engine: Engine, processed: Path, read_only: bool =
         snapshot = InventorySnapshot(id=str(uuid4()), dataset_version=dataset.version, source=body.source,
                                      snapshot_date=day.isoformat(), payload=payload)
         with Session(engine) as session:
+            if isinstance(body, CsvDraft):
+                session.execute(update(WorkspaceDataset).where(WorkspaceDataset.id == 1)
+                                .values(active_version=WorkspaceDataset.active_version))
+                get_active(engine, body.version, reader=session)
+                prior = session.scalars(select(InventorySnapshot).where(
+                    InventorySnapshot.dataset_version == dataset.version, InventorySnapshot.source == "uploaded",
+                    InventorySnapshot.snapshot_date == day.isoformat()).order_by(InventorySnapshot.created_at))
+                evidence = {key: value for key, value in payload.items() if key != "name"}
+                for candidate in prior:
+                    if {key: value for key, value in candidate.payload.items() if key != "name"} == evidence:
+                        response.status_code = 200
+                        return {**snapshot_summary(candidate), **candidate.payload, "reused": True}
             session.add(snapshot)
             session.flush()
             result = {**snapshot_summary(snapshot), **payload}

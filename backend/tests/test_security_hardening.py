@@ -65,7 +65,7 @@ def test_storage_quota_serializes_parallel_uploads(settings):
     settings = replace(settings, limits=Limits(dataset_bytes=len(CSV), dataset_versions=10))
     with LoopbackClient(create_app(settings)) as browser:
         with ThreadPoolExecutor(max_workers=2) as pool:
-            pending = [pool.submit(browser.post, DATASETS, content=CSV, headers=HEADERS) for _ in range(2)]
+            pending = [pool.submit(browser.post, DATASETS, content=body, headers=HEADERS) for body in (CSV, CSV.replace(b",3", b",4"))]
             assert sorted(result.result().status_code for result in pending) == [201, 413]
         assert len(browser.get(DATASETS).json()["versions"]) == 1
         assert len(list((settings.storage / "raw").iterdir())) == 1

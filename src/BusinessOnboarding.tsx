@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { PilotGuide } from './PilotGuide'
 import { useSession } from './SessionGate'
 import { formatTimestamp } from './ui/format'
 
@@ -65,6 +66,7 @@ export function BusinessOnboarding() {
         <li>Inventory · {progress.inventory_configured ? 'Source configured' : 'Map an inventory column or activate an inventory snapshot.'}</li>
       </ol>
       {can('data') && <Link className="workflow-link" to="/data-center">Open sales and inventory imports</Link>}
+      <PilotGuide hasProfile={Boolean(business?.currency && business?.timezone && business?.industry)} hasSales={progress.sales_active} canImport={can('data')} canAdmin={can('admin')} />
     </>}
     {can('admin') && <>
       <h3>Invite an employee</h3>

@@ -6,9 +6,12 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import JSON, DateTime, bindparam, text
+from sqlalchemy import JSON, DateTime, bindparam, select, text
 
+from .command_center import DashboardRequest, dashboard_report
 from .db import utc_now
+from .replenishment_api import evidence_reader
+from .supplier_models import DatasetStockMapping, Supplier, SupplierItem
 
 INVITE_SECONDS = 24 * 60 * 60
 
@@ -84,7 +87,39 @@ def create_invitation(catalog, state, invite):
     return {"code": code, "expires_at": expires}
 
 
-def onboarding_router(catalog, workspace):
+def pilot_readiness(workspace, processed, artifacts, read_only, body):
+    with evidence_reader(workspace) as reader:
+        report = dashboard_report(body, reader, workspace, processed, artifacts, read_only)
+        if report.get("dataset") is None:
+            return {"status": "sales_required"}
+        if report.get("limited"):
+            return {"status": "scope_required", "limit": report["limit"], "series": report["series"]}
+        currencies = {}
+        for product, store, currency in reader.execute(
+            select(DatasetStockMapping.product, DatasetStockMapping.store_key, SupplierItem.currency)
+            .join(SupplierItem, SupplierItem.stock_item_id == DatasetStockMapping.stock_item_id)
+            .join(Supplier, Supplier.id == SupplierItem.supplier_id)
+            .where(DatasetStockMapping.dataset_version == report["dataset"]["version"], ~Supplier.archived,
+                   ~SupplierItem.archived, SupplierItem.unit_cost.is_not(None), SupplierItem.lead_days.is_not(None))
+            .distinct()
+        ):
+            currencies.setdefault((product, store or None), set()).add(currency)
+        rows = report.get("rows", [])
+        return {
+            "status": "assessed", "limit": report["limit"], "series": len(rows),
+            "stores": sorted({row["store"] for row in rows if row["store"] is not None}),
+            "storeless": sum(row["store"] is None for row in rows),
+            "forecast_ready": sum(row["forecast_ready"] for row in rows),
+            "stock_available": sum(row["stock"] is not None for row in rows),
+            "simulated_stock": sum(row["stock"] is not None and row["stock_source"] == "simulated" for row in rows),
+            "forecast_and_stock": sum(row["forecast_ready"] and row["stock"] is not None for row in rows),
+            "supplier_terms": sum(bool(currencies.get((row["product"], row["store"]))) for row in rows),
+            "supplier_currencies": sorted({currency for row in rows
+                for currency in currencies.get((row["product"], row["store"]), ())}),
+        }
+
+
+def onboarding_router(catalog, workspace, processed, artifacts, read_only):
     router = APIRouter(prefix="/api/onboarding", tags=["Business onboarding"])
 
     @router.get("")
@@ -101,6 +136,11 @@ def onboarding_router(catalog, workspace):
                 FROM active_inventory WHERE dataset_version=:version"""), {"version": sales["version"]}) is not None
         return {"business": dict(profile) if profile else None, "sales_active": sales is not None,
                 "inventory_configured": snapshot or bool(sales and "inventory" in (sales["mapping"] or {}))}
+
+    @router.get("/readiness")
+    def readiness(store: str | None = None, product: str | None = None):
+        return pilot_readiness(workspace, processed, artifacts, read_only,
+                               DashboardRequest(store=store, product=product))
 
     @router.post("/invitations", status_code=201)
     def invite(request: Request, body: InviteRequest):

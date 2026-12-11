@@ -120,3 +120,16 @@ def test_manual_demo_replace_reset_and_dataset_isolation(client):
     assert client.get(API).json()["active"] is None
     assert selection(client, replacement["version"], manual["id"]).status_code == 404
     assert client.post("/api/inventory-risk", json={}).json()["rows"][0]["stock"]["units"] is None
+
+
+def test_inventory_csv_replay_does_not_replace_active_snapshot(client):
+    version = activate_sales(client, "date,sku,store,units\n2026-01-01,A,N,5\n")["version"]
+    body = {"version": version, "source": "uploaded", "csv": "sku,store,stock\nA,N,40\n",
+            "mapping": {"product": "sku", "store": "store", "units": "stock"}, "name": "first.csv"}
+    first = client.post(API, json=body)
+    assert first.status_code == 201, first.text
+    second = client.post(API, json={**body, "name": "copy.csv"})
+    assert second.status_code == 200, second.text
+    assert second.json()["id"] == first.json()["id"]
+    assert second.json()["reused"]
+    assert client.get(API).json()["active"] is None

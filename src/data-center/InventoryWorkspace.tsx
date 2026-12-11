@@ -104,9 +104,10 @@ export function InventoryWorkspace({ version }: { version: number }) {
   function save() {
     void run(async () => {
       const body = mode === 'uploaded' ? { ...file, mapping } : mode === 'manual' ? { rows: manual } : {}
-      show(await request<Detail>('', { ...body, version, source: mode, snapshot_date: day || null }))
+      const saved = await request<Detail & { reused?: boolean }>('', { ...body, version, source: mode, snapshot_date: day || null })
+      show(saved)
       setCatalog(await request<Catalog>())
-      setMessage('Inventory review saved. Active stock has not changed.')
+      setMessage(saved.reused ? 'This file matches an existing inventory review. Active stock has not changed.' : 'Inventory review saved. Active stock has not changed.')
     })
   }
 

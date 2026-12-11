@@ -15,3 +15,13 @@ The command reserves the approved inputs, initializes the dedicated database and
 In a served workspace, Settings shows import progress and links directly to Data Center. Owners can create 24-hour codes for an exact verified gateway subject in the Manager, Analyst or Viewer role. Share the code privately. The employee enters it in the StockWise login screen after signing into the gateway. Only the digest is stored. A consumed, expired or unauthorized code cannot grant access. New Owner assignment remains a separate authorized action.
 
 The workspace selector lists only served workspaces where the verified principal has an enabled membership. Switching rotates the session cookie and reloads the application to clear local workspace views. Business locale, timezone and currency are metadata. They leave historical currencies and UTC schedule semantics intact.
+
+## Single-workspace pilot checklist
+
+1. Use Settings → Business onboarding to review the operator-approved registration profile. The guided form prepares an INR example and downloads the entered operator registration for the existing provisioning command. Store IDs come from the active sales mapping. Keep the same IDs, case and leading zeroes in inventory and product mappings. Choose a consistent quantity unit across sources.
+2. Download the sales and inventory templates. Upload, review the column mapping and quality results, and explicitly activate. An identical sales file reopens the existing version. Remapping explicitly creates a new version. An equivalent inventory CSV review with the same store mapping and snapshot date reopens the existing review without changing active stock.
+3. Use the product and supplier worksheets to prepare exact mappings and terms for manual entry in Replenishment. Enter quote currency and quantities in the agreed unit. These worksheets have no bulk importer.
+4. Use Data readiness to check current 30-day forecast, stock and priced supplier-term coverage. The check reuses the Command Center's 20-series evidence limit. Narrow larger scopes by exact product or store. The workspace currency does not declare or convert sales currency.
+5. In a new isolated synthetic preview, run the seeder with the preview URL followed by `--india` for separate INR-priced records. Existing USD demo data is left unchanged. The seeder verifies forecast coverage, inventory risk, replenishment and Command Center revenue.
+
+Forecast and inventory readiness do not approve or issue a purchase order. Keep the current production infrastructure gates in place.

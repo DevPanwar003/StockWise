@@ -84,6 +84,7 @@ export default async function startPreview() {
     }
     const target = await apiAddress(api)
     server = await preview({ configFile: false, root,
+      build: { outDir: process.env.STOCKWISE_TEST_DIST || "dist" },
       preview: { host: '127.0.0.1', port: 0, strictPort: true, proxy: { '/api': { target, changeOrigin: false } } },
     })
     const address = server.httpServer.address()

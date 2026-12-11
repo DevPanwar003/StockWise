@@ -102,7 +102,7 @@ def test_activation_confirmation_versions_and_restart(client, settings):
     assert result.status_code == 200, result.text
     assert result.json()["is_active"] is True and result.json()["status"] == "confirmed"
     assert client.post(f"/api/datasets/{first['id']}/validate", json={"mapping": MAPPING}).status_code == 409
-    second_draft = upload(client)
+    second_draft = upload(client, CSV.replace(b"Pantry", b"Dry goods"))
     second = validate(client, second_draft)
     second_revised = validate(client, second_draft)
     assert activate(client, second).status_code == 409
@@ -158,3 +158,16 @@ def test_full_csv_validation_reports_errors_after_preview(client):
     assert response.status_code == 422
     assert "record 12" in response.json()["detail"]
     assert client.get(f"/api/datasets/{draft['id']}").json()["status"] == "draft"
+
+
+def test_repeated_import_resumes_existing_version_without_activation(client, settings):
+    draft = upload(client)
+    repeated = client.post("/api/datasets", content=CSV, headers={**HEADERS, "X-Filename": "copy.csv"})
+    assert repeated.status_code == 200
+    assert repeated.json()["id"] == draft["id"] and repeated.json()["reused"]
+    assert client.get("/api/datasets").json()["active"] is None
+    assert activate(client, validate(client, draft)).status_code == 200
+    assert client.post("/api/datasets", content=CSV, headers=HEADERS).json()["is_active"]
+    assert len(list((settings.storage / "raw").iterdir())) == 1
+    remap = client.post(f"/api/datasets/{draft['id']}/remap")
+    assert remap.status_code == 201 and remap.json()["id"] != draft["id"]

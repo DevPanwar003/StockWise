@@ -90,6 +90,7 @@ def test_onboarding_provisioning_invites_and_switching(resources, monkeypatch):
         assert activate(browser, checked).status_code == 200
         progress = browser.get("/api/onboarding").json()
         assert progress["sales_active"] and progress["inventory_configured"]
+        assert browser.get("/api/onboarding/readiness").json()["series"] == 1
 
         old_cookie = browser.cookies.get("__Host-stockwise_session")
         assert browser.post("/api/auth/switch", json={"tenant_id": OTHER}).status_code == 200
@@ -99,6 +100,23 @@ def test_onboarding_provisioning_invites_and_switching(resources, monkeypatch):
         progress = browser.get("/api/onboarding").json()
         assert progress["business"]["currency"] == "INR" and not progress["sales_active"]
         assert browser.get(f"/api/datasets/{draft['id']}/original").status_code == 404
+        readiness = "/api/onboarding/readiness"
+        assert browser.get(readiness).json()["status"] == "sales_required"
+        sale = b"date,sku,store,units,price\n2026-01-01,001,BLR-01,3,149\n"
+        regional = upload(browser, sale)
+        reviewed = validate(browser, regional, regional["preview"]["suggested_mapping"])
+        assert activate(browser, reviewed).status_code == 200
+        assert browser.get(readiness, params={"store": "blr-01"}).json()["series"] == 0
+        coverage = browser.get(readiness, params={"product": "001", "store": "BLR-01"}).json()
+        assert coverage["series"] == 1 and coverage["stores"] == ["BLR-01"]
+        assert coverage["forecast_ready"] == coverage["stock_available"] == 0
+        def revenue(body):
+            response = browser.post("/api/command-center", json=body)
+            assert response.status_code == 200, response.text
+            report = response.json()
+            return report["currency"], report["metrics"]["recorded_revenue"]["value"]
+        assert revenue({}) == (None, None)
+        assert revenue({"currency": "INR", "confirmed_sales_currency": True}) == ("INR", 447)
 
         path = "/api/onboarding/invitations"
         assert browser.post(path, json={"subject": "employee", "role": "owner"}).status_code == 422
@@ -122,6 +140,7 @@ def test_onboarding_provisioning_invites_and_switching(resources, monkeypatch):
                 if accepted.status_code == 200:
                     assert accepted.json()["role"] == "analyst" and accepted.json()["tenant_id"] == OTHER
                     assert employee.post(path, json={"subject": "another", "role": "manager"}).status_code == 403
+                    assert employee.post("/api/datasets", content=sale, headers={"Content-Type": "text/csv"}).status_code == 403
                     assert employee.post("/api/auth/switch", json={"tenant_id": LEGACY_TENANT}).status_code == 403
                 return accepted.status_code
             finally:

@@ -131,7 +131,8 @@ export default function DataCenter() {
         throw new Error(`The CSV exceeds the ${formatSize(catalog.max_upload_bytes)} upload limit.`)
       }
       setProgress(0)
-      useDataset(await uploadCsv(file, setProgress), 1)
+      const uploaded = await uploadCsv(file, setProgress)
+      useDataset(uploaded, uploaded.report ? 2 : 1)
       await refresh()
     })
   }
@@ -245,6 +246,7 @@ export default function DataCenter() {
         <p className="dc-footnote">Required fields: a date, a product identifier, and units sold. The source CSV stays unchanged.</p>
       </>}
 
+      {dataset?.reused && <p role="status">This CSV matches an existing version. No new version was created or activated.</p>}
       {step === 1 && dataset && readOnly && <p>This version has no saved quality report.</p>}
       {step === 1 && dataset && !readOnly && <>
         <MappingPanel mapping={mapping} preview={dataset.preview} disabled={Boolean(busy)} onChange={setMapping} />

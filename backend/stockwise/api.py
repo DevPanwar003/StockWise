@@ -11,7 +11,7 @@ from tempfile import gettempdir
 from urllib.parse import unquote
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StrictStr
 from sqlalchemy import func, make_url, select, update
@@ -190,12 +190,18 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
             )
 
     def save_upload(stage: Path, target: Path, dataset_id: UUID, filename: str, size: int, checksum: str,
-                    original_mapping: dict | None = None) -> dict:
+                    original_mapping: dict | None = None, *, reuse_existing: bool = False) -> dict:
         first_rows = preview(stage)
         first_rows["suggested_mapping"].update(original_mapping or {})
         with Session(engine) as session:
             session.execute(update(WorkspaceDataset).where(WorkspaceDataset.id == 1).values(
                 active_version=WorkspaceDataset.active_version))
+            active_version = pointer(session).active_version
+            if reuse_existing:
+                existing = session.scalar(select(DatasetVersion).where(DatasetVersion.sha256 == checksum)
+                    .order_by((DatasetVersion.version == (active_version or 0)).desc(), DatasetVersion.version).limit(1))
+                if existing:
+                    return {**details(existing, active_version), "reused": True}
             count, total = session.execute(select(func.count(), func.coalesce(func.sum(DatasetVersion.bytes), 0))).one()
             if count >= settings.limits.dataset_versions or total + size > settings.limits.dataset_bytes:
                 raise HTTPException(413, "The workspace dataset storage quota is exhausted.")
@@ -214,7 +220,7 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
             return result
 
     @api.post("/api/datasets", status_code=201)
-    async def upload(request: Request):
+    async def upload(request: Request, response: Response):
         if request.headers.get("content-type", "").split(";")[0].strip().lower() != "text/csv":
             raise HTTPException(415, "Send the original CSV as text/csv.")
         if request.headers.get("content-encoding", "identity").strip().lower() != "identity":
@@ -244,7 +250,11 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
             decoder.decode(b"", final=True)
             if not size:
                 raise HTTPException(422, "The CSV is empty.")
-            return await run_in_threadpool(save_upload, stage, target, dataset_id, filename, size, digest.hexdigest())
+            result = await run_in_threadpool(save_upload, stage, target, dataset_id, filename, size, digest.hexdigest(),
+                                             reuse_existing=True)
+            if result.get("reused"):
+                response.status_code = 200
+            return result
         except UnicodeDecodeError:
             raise HTTPException(422, "Save the file as UTF-8 CSV and try again.") from None
         except DataError as error:
@@ -363,7 +373,7 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
         from .access_control import security_router
         from .onboarding import onboarding_router
         api.include_router(security_router(catalog, engine))
-        api.include_router(onboarding_router(catalog, engine))
+        api.include_router(onboarding_router(catalog, engine, processed, settings.storage / "models", settings.read_only))
     return api
 
 

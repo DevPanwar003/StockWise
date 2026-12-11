@@ -56,6 +56,7 @@ export interface Report {
 }
 
 export interface Dataset extends Version {
+  reused?: boolean
   preview: Preview
   mapping: Mapping | null
   report: Report | null
@@ -104,7 +105,7 @@ export function uploadCsv(file: File, onProgress: (percent: number) => void): Pr
     xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name))
     xhr.upload.onprogress = event => { if (event.lengthComputable) onProgress(Math.round(event.loaded / event.total * 100)) }
     xhr.onload = () => {
-      if (xhr.status === 201 && xhr.response) resolve(xhr.response as Dataset)
+      if ((xhr.status === 200 || xhr.status === 201) && xhr.response) resolve(xhr.response as Dataset)
       else reject(new Error(errorMessage(xhr.response)))
     }
     xhr.onerror = () => reject(new Error('The upload connection failed. Check that the API is running and try again.'))

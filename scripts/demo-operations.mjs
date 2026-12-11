@@ -3,7 +3,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 const day = 86_400_000
 
-export async function seedOperations(api, version, series, today) {
+export async function seedOperations(api, version, series, today, currency) {
+  const unitCost = currency === 'INR' ? '65.00' : '2.00'
   const expiry = offset => new Date(new Date(today + 'T00:00:00Z').valueOf() + offset * day).toISOString().slice(0, 10)
   const transition = revision => ({ request_id: randomUUID(), expected_revision: revision })
   const snapshot = await api('/api/inventory-snapshots')
@@ -27,7 +28,7 @@ export async function seedOperations(api, version, series, today) {
     const stock_code = 'DEMO-' + (index + 1)
     await api('/api/suppliers/mappings', { version, product, store, stock_code, create_stock_item: true })
     terms.push(await api(base, {
-      stock_code, supplier_sku: stock_code, unit: 'each', currency: 'USD', unit_cost: '2.00',
+      stock_code, supplier_sku: stock_code, unit: 'each', currency, unit_cost: unitCost,
       pack_size: 5, minimum_order: 5, max_order: 1000, lead_days: 4,
     }))
   }
@@ -38,7 +39,7 @@ export async function seedOperations(api, version, series, today) {
     const number = 'DEMO-PO-0' + (index + 1)
     let order = orders.find(item => item.order_number === number) ??
       await api(purchases, {
-        request_id: randomUUID(), version, supplier_id: supplier.id, currency: 'USD', order_number: number,
+        request_id: randomUUID(), version, supplier_id: supplier.id, currency, order_number: number,
         lines: [{ term_id: term.id, quantity: 20, promised_date: expiry(4) }],
       })
     const url = purchases + '/' + order.id
@@ -57,8 +58,8 @@ export async function seedOperations(api, version, series, today) {
     const invoices = url + '/invoices'
     let invoice = (await api(invoices)).rows.find(item => item.invoice_number === 'DEMO-INVOICE') ??
       await api(invoices, {
-        request_id: randomUUID(), invoice_number: 'DEMO-INVOICE', invoice_date: today, currency: 'USD',
-        lines: [{ receipt_line_id: receipt.lines[0].id, quantity: 20, unit_cost: '2.00', tax: '0', discount: '0' }],
+        request_id: randomUUID(), invoice_number: 'DEMO-INVOICE', invoice_date: today, currency,
+        lines: [{ receipt_line_id: receipt.lines[0].id, quantity: 20, unit_cost: unitCost, tax: '0', discount: '0' }],
       })
     if (invoice.matching_status !== 'matched') throw new Error('Synthetic invoice failed the application match.')
     if (invoice.status === 'draft') invoice = await api(invoices + '/' + invoice.id + '/post', transition(invoice.revision))
@@ -74,7 +75,7 @@ export async function seedOperations(api, version, series, today) {
   }
   let report = (await api('/api/reports?cadence=daily')).rows.find(row => row.result?.report_id)
   if (!report) {
-    await api('/api/reports/schedules/daily', { currency: 'USD', confirmed_sales_currency: true }, undefined, 'PUT')
+    await api('/api/reports/schedules/daily', { currency, confirmed_sales_currency: true }, undefined, 'PUT')
     const queued = await api('/api/reports/schedules/daily/run', {})
     const deadline = Date.now() + 20_000
     while (Date.now() < deadline) {
