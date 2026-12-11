@@ -5,6 +5,7 @@ import { Check, ChevronLeft, Database, FileSpreadsheet, FileUp, ListChecks, Scan
 import { useReadOnly } from '../capabilities'
 import { activateDataset, fields, listVersions, loadDataset, remapDataset, uploadCsv, validateDataset, type Catalog, type Dataset, type Mapping, type Version } from './api'
 import { MappingPanel } from './MappingPanel'
+import { IntegrationWorkspace } from './IntegrationWorkspace'
 import { InventoryWorkspace } from './InventoryWorkspace'
 import { QualityReport, number } from './QualityReport'
 import './data-center.css'
@@ -249,7 +250,8 @@ export default function DataCenter() {
       {dataset?.reused && <p role="status">This CSV matches an existing version. No new version was created or activated.</p>}
       {step === 1 && dataset && readOnly && <p>This version has no saved quality report.</p>}
       {step === 1 && dataset && !readOnly && <>
-        <MappingPanel mapping={mapping} preview={dataset.preview} disabled={Boolean(busy)} onChange={setMapping} />
+        {dataset.incremental_base && <p>Incremental sales inherit the column mapping from version {dataset.incremental_base}.</p>}
+        <MappingPanel mapping={mapping} preview={dataset.preview} disabled={Boolean(busy || dataset.incremental_base)} onChange={setMapping} />
         <div className="dc-actions"><button type="button" className="button dc-primary" disabled={Boolean(busy)} onClick={check}>
           {busy === 'validate' ? 'Profiling the full CSV…' : 'Validate and profile'}
         </button></div>
@@ -298,6 +300,8 @@ export default function DataCenter() {
     </section>
     <VersionHistory catalog={catalog} loading={catalogLoading} error={catalogError} disabled={Boolean(busy)}
       onRetry={() => void refresh()} onMore={() => { if (catalog?.next_offset != null) void refresh(catalog.next_offset) }} onOpen={open} />
+    {active && !readOnly && <IntegrationWorkspace key={active.version} version={active.version}
+      onSalesDraft={draft => { useDataset(draft, draft.report ? 2 : 1); void refresh() }} />}
     {active && <InventoryWorkspace key={active.version} version={active.version} />}
   </div>
 }

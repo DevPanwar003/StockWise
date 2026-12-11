@@ -26,7 +26,9 @@ from .release import configure_release
 from .csv_data import ALIASES, DataError, check_mapping, preview
 from .db import DatasetVersion, WorkspaceDataset, database_engine, timestamp, utc_now
 from .profiling import profile
-from .demand_api import demand_router
+from .demand_api import demand_router, get_active
+from .incremental_sales import stage_incremental
+from .worksheet_imports import integration_router
 from .statistical_api import statistical_router
 from .feature_api import feature_router
 from .model_api import model_router, recover_interrupted_runs
@@ -58,6 +60,12 @@ class MappingRequest(BaseModel):
     mapping: dict[StrictStr, StrictStr] = Field(max_length=len(ALIASES))
 
 
+class IncrementalSalesRequest(BaseModel):
+    version: int = Field(ge=1, strict=True)
+    csv: str = Field(min_length=1, max_length=400_000)
+    name: str = Field(min_length=5, max_length=200)
+
+
 class ActivateRequest(BaseModel):
     report_id: UUID
     acknowledge_issues: bool = False
@@ -82,6 +90,7 @@ def summary(dataset: DatasetVersion, active_version: int | None) -> dict:
         "is_active": active_version == dataset.version,
         "status": "confirmed" if dataset.activated_at else "reviewed" if dataset.report else "draft",
         "row_count": dataset.report["row_count"] if dataset.report else None,
+        "incremental_base": dataset.incremental_base,
     }
 
 
@@ -191,13 +200,25 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
             )
 
     def save_upload(stage: Path, target: Path, dataset_id: UUID, filename: str, size: int, checksum: str,
-                    original_mapping: dict | None = None, *, reuse_existing: bool = False) -> dict:
+                    original_mapping: dict | None = None, *, reuse_existing: bool = False,
+                    incremental: tuple[int, str] | None = None) -> dict:
         first_rows = preview(stage)
-        first_rows["suggested_mapping"].update(original_mapping or {})
+        if incremental:
+            first_rows["suggested_mapping"] = original_mapping
+        else:
+            first_rows["suggested_mapping"].update(original_mapping or {})
         with Session(engine) as session:
             session.execute(update(WorkspaceDataset).where(WorkspaceDataset.id == 1).values(
                 active_version=WorkspaceDataset.active_version))
             active_version = pointer(session).active_version
+            if incremental:
+                base_version, batch_digest = incremental
+                existing = session.scalar(select(DatasetVersion).where(
+                    DatasetVersion.incremental_base == base_version, DatasetVersion.incremental_digest == batch_digest))
+                if existing:
+                    return {**details(existing, active_version), "reused": True}
+                if active_version != base_version:
+                    raise HTTPException(409, "Active sales changed while staging the increment. Review against the current version.")
             if reuse_existing:
                 existing = session.scalar(select(DatasetVersion).where(DatasetVersion.sha256 == checksum)
                     .order_by((DatasetVersion.version == (active_version or 0)).desc(), DatasetVersion.version).limit(1))
@@ -211,6 +232,8 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
                 raise HTTPException(413, "The workspace dataset storage quota is exhausted.")
             dataset = DatasetVersion(
                 id=str(dataset_id), filename=filename, bytes=size, sha256=checksum, preview=first_rows,
+                incremental_base=incremental[0] if incremental else None,
+                incremental_digest=incremental[1] if incremental else None,
             )
             session.add(dataset)
             session.flush()
@@ -266,10 +289,46 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
         finally:
             stage.unlink(missing_ok=True)
 
+    @api.post("/api/datasets/incremental", status_code=201)
+    def increment_sales(body: IncrementalSalesRequest, response: Response):
+        name = filename_label(body.name)
+        batch_digest = hashlib.sha256(body.csv.encode()).hexdigest()
+        with Session(engine) as session:
+            active = pointer(session).active_version
+            prior = session.scalar(select(DatasetVersion).where(
+                DatasetVersion.incremental_base == body.version, DatasetVersion.incremental_digest == batch_digest))
+            if prior:
+                response.status_code = 200
+                return {**details(prior, active), "reused": True}
+            base = get_active(engine, body.version, reader=session)
+            original, mapping = raw / f"{base.id}.csv", base.mapping
+        identifier = uuid4()
+        stage = raw / f"{identifier}.part"
+        try:
+            added, replayed = stage_incremental(original, stage, body.csv, mapping, settings.max_bytes)
+            if not added:
+                with Session(engine) as session:
+                    current = get_active(engine, body.version, reader=session)
+                    response.status_code = 200
+                    return {**details(current, current.version), "reused": True, "added": 0, "replayed": replayed}
+            with stage.open("rb") as stream:
+                checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+            result = save_upload(stage, raw / f"{identifier}.csv", identifier, name, stage.stat().st_size, checksum,
+                                 mapping, incremental=(body.version, batch_digest))
+            if result.get("reused"):
+                response.status_code = 200
+            return {**result, "added": added, "replayed": replayed}
+        except DataError as error:
+            raise HTTPException(422, str(error)) from error
+        finally:
+            stage.unlink(missing_ok=True)
+
     @api.post("/api/datasets/{dataset_id}/remap", status_code=201)
     def remap(dataset_id: UUID):
         with Session(engine) as session:
             source = get_dataset(session, dataset_id)
+            if source.incremental_base is not None and source.activated_at is None:
+                raise HTTPException(409, "An incremental draft must keep the reviewed base mapping.")
             filename, size, checksum = source.filename, source.bytes, source.sha256
             original_mapping = source.mapping or {}
         new_id = uuid4()
@@ -287,6 +346,8 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
             dataset = get_dataset(session, dataset_id)
             if dataset.activated_at:
                 raise HTTPException(409, "Confirmed versions are immutable. Upload another CSV to make changes.")
+            if dataset.incremental_base is not None and body.mapping != session.get(DatasetVersion, dataset.incremental_base).mapping:
+                raise HTTPException(422, "Use the inherited mapping for an incremental sales draft.")
             previous_report_id = dataset.report_id
             columns = dataset.preview["columns"]
         report_id = str(uuid4())
@@ -329,6 +390,8 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
                 active_version=WorkspaceDataset.active_version))
             workspace = pointer(session)
             dataset = get_dataset(session, dataset_id)
+            if dataset.incremental_base is not None and dataset.activated_at is None and workspace.active_version != dataset.incremental_base:
+                raise HTTPException(409, "Active sales changed. Reconcile this increment against the current sales version.")
             if not dataset.report or dataset.report_id != str(body.report_id):
                 raise HTTPException(409, "Validate the current mapping before confirming this dataset.")
             check_dataset(session, dataset.report)
@@ -372,6 +435,8 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
     api.include_router(invoices_router(engine, settings.read_only))
     api.include_router(ledger_router(engine, settings.read_only))
     api.include_router(supplier_router(engine, processed, settings.read_only))
+    if not settings.read_only:
+        api.include_router(integration_router(engine, processed))
     api.include_router(supplier_performance_router(engine, settings.read_only))
     api.include_router(transfer_router(engine, processed, settings.storage / "models", settings.read_only))
     api.include_router(multi_supplier_router(engine, processed, settings.storage / "models", settings.read_only))

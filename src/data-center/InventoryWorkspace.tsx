@@ -42,6 +42,7 @@ export function InventoryWorkspace({ version }: { version: number }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [mode, setMode] = useState<Source>('uploaded')
   const [day, setDay] = useState('')
+  const [incremental, setIncremental] = useState(false)
   const [file, setFile] = useState<{ name: string; csv: string } | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [mapping, setMapping] = useState<Record<string, string>>({})
@@ -103,8 +104,8 @@ export function InventoryWorkspace({ version }: { version: number }) {
 
   function save() {
     void run(async () => {
-      const body = mode === 'uploaded' ? { ...file, mapping } : mode === 'manual' ? { rows: manual } : {}
-      const saved = await request<Detail & { reused?: boolean }>('', { ...body, version, source: mode, snapshot_date: day || null })
+      const body = mode === 'uploaded' ? { ...file, mapping, incremental_base: incremental ? catalog?.active?.id : undefined } : mode === 'manual' ? { rows: manual } : {}
+      const saved = await request<Detail & { reused?: boolean }>('', { ...body, version, source: mode, snapshot_date: mode === 'uploaded' && incremental ? catalog?.active?.snapshot_date : day || null })
       show(saved)
       setCatalog(await request<Catalog>())
       setMessage(saved.reused ? 'This file matches an existing inventory review. Active stock has not changed.' : 'Inventory review saved. Active stock has not changed.')
@@ -146,9 +147,13 @@ export function InventoryWorkspace({ version }: { version: number }) {
             <option value="simulated">Generate DEMO inventory</option>
           </select></label>
           {mode !== 'simulated' && <label>Inventory snapshot date<input type="date" value={day} onChange={event => setDay(event.target.value)} /></label>}
-          {mode === 'uploaded' && <label>Inventory CSV<input type="file" accept=".csv,text/csv" onChange={loadCsv} /></label>}
+          {mode === 'uploaded' && catalog?.active && catalog.active.source !== 'simulated' && <label>
+        <input type="checkbox" checked={incremental} onChange={event => setIncremental(event.target.checked)} />
+        Reconcile against the active snapshot on {catalog.active.snapshot_date}
+      </label>}
+      {mode === 'uploaded' && <label>Inventory CSV<input type="file" accept=".csv,text/csv" onChange={loadCsv} /></label>}
         </div>
-        {mode === 'uploaded' && preview && <><p>{file?.name} · Confirm mappings before validation. Include one date per stock snapshot.</p>
+      {mode === 'uploaded' && preview && <><p>{file?.name} · Confirm mappings before validation. Include one date per stock snapshot.</p>
           <div className="iw-controls">{roles.filter(([role]) => role !== 'store' || dataset.store_required).map(([role, label]) =>
             <label key={role}>Inventory {label}<select value={mapping[role] ?? ''} onChange={event => {
               const next = { ...mapping }

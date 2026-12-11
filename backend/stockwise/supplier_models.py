@@ -12,6 +12,7 @@ class StockItem(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     code: Mapped[str] = mapped_column(String(120), unique=True)
+    unit: Mapped[str | None] = mapped_column(String(20))
 
 
 class DatasetStockMapping(Base):

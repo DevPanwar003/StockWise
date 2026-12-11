@@ -26,6 +26,8 @@ class DatasetVersion(Base):
     report: Mapped[dict | None] = mapped_column(JSON)
     report_id: Mapped[str | None] = mapped_column(String(36))
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    incremental_base: Mapped[int | None] = mapped_column(Integer)
+    incremental_digest: Mapped[str | None] = mapped_column(String(64))
 
 
 class WorkspaceDataset(Base):

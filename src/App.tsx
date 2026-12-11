@@ -38,6 +38,16 @@ class PageBoundary extends Component<{ children: ReactNode; name: string }, { fa
   }
 }
 
+const nextSteps: Record<string, [string, string][]> = {
+  '/settings': [['/data-center#business-imports', 'Import business data']],
+  '/data-center': [['/settings', 'Assess data readiness'], ['/forecast-studio', 'Review forecasts']],
+  '/forecast-studio': [['/data-center', 'Check sales and inventory inputs'], ['/inventory-risk', 'Review inventory risk']],
+  '/inventory-risk': [['/data-center', 'Reconcile inventory evidence'], ['/replenishment', 'Review replenishment options']],
+  '/replenishment': [['/decisions#decision-proposal', 'Request a decision review'], ['/replenishment#rp-orders', 'Orders, receipts and invoices'], ['/reports', 'Review reports']],
+  '/decisions': [['/replenishment#rp-orders', 'Open purchase orders'], ['/operations', 'Review recorded outcomes']],
+  '/reports': [['/command-center', 'Review evidence coverage'], ['/operations', 'Review recorded outcomes']],
+}
+
 function routeVisible(path: string, can: (permission: string) => boolean) {
   if (path === '/data-center') return can('data')
   if (path === '/replenishment' || path === '/scenario-planner') return can('plan')
@@ -166,6 +176,8 @@ export function App() {
     savePreferences({ ...preferences, theme: theme === 'dark' ? 'light' : 'dark' })
   }
 
+  const handoffs = route && routeVisible(route.path, session.can)
+    ? (nextSteps[route.path] ?? []).filter(([path]) => routeVisible(path.split('#')[0], session.can)) : []
   const results = routes.filter(item => routeVisible(item.path, session.can) && item.name.toLowerCase().includes(query.trim().toLowerCase()))
   return <div className={collapsed ? 'shell collapsed' : 'shell'}>
     <a href="#main-content" className="skip-link">Skip to content</a>
@@ -193,6 +205,9 @@ export function App() {
         {session.signOutError && <p className="demo-mode" role="alert">{session.signOutError}</p>}
         {session.demo && <p className="demo-mode"><strong>Isolated synthetic demo</strong></p>}
         {readOnly && <p className="demo-mode" role="status"><strong>Read-only demo</strong> · Explore the prepared dataset, saved models, and scenario previews.</p>}
+        {handoffs.length > 0 && <nav className="demo-mode" aria-label="Workflow next steps">
+          <strong>Next steps</strong>{handoffs.map(([path, label]) => <span key={path}>{' · '}<Link to={path}>{label}</Link></span>)}
+        </nav>}
         {route && !routeVisible(route.path, session.can) ? <section className="panel cc-card"><h1>{route.name}</h1><p>Your workspace role cannot open this workflow.</p></section> : <Routes>
           <Route path="/" element={<PageBoundary key="overview" name="Overview"><Suspense fallback={<LoadingOverview />}><Overview /></Suspense></PageBoundary>} />
           <Route path="/data-center" element={<PageBoundary key="data-center" name="Data Center"><Suspense fallback={<div role="status" className="skeleton skeleton-chart" aria-label="Loading Data Center" />}><DataCenter /></Suspense></PageBoundary>} />

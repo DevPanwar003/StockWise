@@ -140,7 +140,7 @@ def check_dataset(db, report):
     if plan:
         enforce_limit("rows per dataset", report["row_count"], plan.dataset_rows)
         enforce_limit("distinct products in a dataset", report["products"], plan.products)
-        enforce_limit("distinct stores in a dataset", report["stores"], plan.stores)
+        enforce_limit("distinct stores in a dataset", (report["stores"] or 0), plan.stores)
 
 
 FEATURE_ROUTES = {
@@ -157,6 +157,8 @@ FEATURE_ROUTES = {
     ("POST", "/api/purchase-orders"): "planning",
     ("POST", "/api/reports/schedules/{cadence}/run"): "reporting",
     ("POST", "/api/datasets"): None,
+    ("POST", "/api/datasets/incremental"): None,
+    ("POST", "/api/integrations/apply"): None,
     ("POST", "/api/datasets/{dataset_id}/remap"): None,
     ("POST", "/api/datasets/{dataset_id}/validate"): None,
     ("POST", "/api/datasets/{dataset_id}/activate"): None,

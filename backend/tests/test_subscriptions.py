@@ -56,7 +56,7 @@ def workspace(request, monkeypatch):
 
         monkeypatch.setattr(api, "monitor_until_stopped", idle)
         with TestClient(create_app(app_settings, secure=True), base_url=ORIGIN, headers=ORIGIN_HEADER) as browser:
-            yield browser, gateway, owner
+            yield browser, gateway, owner, app_settings
 
 
 def change(browser, revision=0, **kwargs):
@@ -72,7 +72,7 @@ def submit(browser, csv):
 
 
 def test_subscription_policy_and_billing(workspace, monkeypatch):
-    browser, gateway, owner = workspace
+    browser, gateway, owner, _ = workspace
     assert browser.get(SUB).status_code == 401
     assert login(browser, assertion(gateway, sub="other-owner")).status_code == 200
     assert change(browser).status_code == 403
@@ -116,9 +116,13 @@ def test_subscription_policy_and_billing(workspace, monkeypatch):
         invites[subject] = issued.json()["code"]
 
     def redeem(subject):
-        with TestClient(browser.app, base_url=ORIGIN, headers=ORIGIN_HEADER) as candidate:
+        # The fixture already owns the app lifespan. Only give each worker a separate cookie jar.
+        candidate = TestClient(browser.app, base_url=ORIGIN, headers=ORIGIN_HEADER)
+        try:
             return candidate.post("/api/auth/login", json={"invitation": invites[subject]},
                 headers={"X-StockWise-Assertion": assertion(gateway, sub=subject)}).status_code
+        finally:
+            candidate.close()
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(redeem, invites)) == [200, 409]

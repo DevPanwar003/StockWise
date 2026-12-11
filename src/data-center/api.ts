@@ -21,6 +21,7 @@ export interface Version {
   uploaded_at: string
   activated_at: string | null
   is_active: boolean
+  incremental_base?: number | null
   status: 'draft' | 'reviewed' | 'confirmed'
   row_count: number | null
 }

@@ -29,6 +29,7 @@ class SnapshotInput(BaseModel):
 class CsvDraft(SnapshotInput, CsvInput):
     source: Literal["uploaded"]
     name: str | None = Field(None, max_length=160)
+    incremental_base: UUID | None = None
     mapping: dict[StrictStr, StrictStr] = Field(max_length=6)
 
 
@@ -109,6 +110,15 @@ def inventory_snapshot_router(engine: Engine, processed: Path, read_only: bool =
         index = index_for(dataset)
         day = body.snapshot_date or index.latest
         store_required = "store_id" in dataset.mapping
+        incremental = body.incremental_base if isinstance(body, CsvDraft) else None
+        if incremental:
+            with Session(engine) as session:
+                base = session.get(InventorySnapshot, str(incremental))
+            if base is None or base.dataset_version != dataset.version or base.source == "simulated":
+                raise HTTPException(409, "Choose a recorded inventory snapshot for the active sales version.")
+            if body.snapshot_date and body.snapshot_date.isoformat() != base.snapshot_date:
+                raise HTTPException(422, "Incremental rows must use the base snapshot date. For a later count, upload a full snapshot.")
+            day = date.fromisoformat(base.snapshot_date)
         try:
             if isinstance(body, CsvDraft):
                 rows = read_csv(body.csv, body.mapping, store_required)
@@ -120,6 +130,20 @@ def inventory_snapshot_router(engine: Engine, processed: Path, read_only: bool =
             payload = validate_rows(rows, index, day, store_required)
         except DataError as error:
             raise HTTPException(422, str(error)) from error
+        if incremental:
+            report = payload["report"]
+            if report["unmatched_pairs"]:
+                report["errors"] += 1
+                report["issues"].append({"record": None, "severity": "error", "code": "incremental_unmatched",
+                    "message": "Resolve every unmatched product-store pair before applying an increment."})
+            if not report["errors"]:
+                merged = {(row["product"], row["store"]): row for row in base.payload["rows"]}
+                merged.update({(row["product"], row["store"]): row for row in payload["rows"]})
+                if len(merged) > MAX_ROWS:
+                    raise HTTPException(422, "The reconciled snapshot would exceed the inventory row limit.")
+                payload = validate_rows(list(merged.values()), index, day, store_required)
+            payload["incremental_base"] = str(incremental)
+            payload["incremental_rows"] = len(rows)
         if isinstance(body, CsvDraft):
             payload.update(mapping=body.mapping, name=body.name)
         snapshot = InventorySnapshot(id=str(uuid4()), dataset_version=dataset.version, source=body.source,
@@ -137,6 +161,10 @@ def inventory_snapshot_router(engine: Engine, processed: Path, read_only: bool =
                     if {key: value for key, value in candidate.payload.items() if key != "name"} == evidence:
                         response.status_code = 200
                         return {**snapshot_summary(candidate), **candidate.payload, "reused": True}
+                if incremental:
+                    active = session.get(ActiveInventory, dataset.version)
+                    if active is None or active.snapshot_id != str(incremental):
+                        raise HTTPException(409, "Active inventory changed. Review your increment against the current snapshot.")
             session.add(snapshot)
             session.flush()
             result = {**snapshot_summary(snapshot), **payload}
@@ -169,6 +197,8 @@ def inventory_snapshot_router(engine: Engine, processed: Path, read_only: bool =
             target = session.get(InventorySnapshot, str(body.snapshot_id)) if body.snapshot_id else None
             if body.snapshot_id and (target is None or target.dataset_version != body.version):
                 raise HTTPException(404, "Inventory snapshot does not belong to this sales version.")
+            if target and target.payload.get("incremental_base") not in (None, expected):
+                raise HTTPException(409, "Active inventory changed after this increment was reviewed.")
             if target and (target.payload["report"]["errors"] or not target.payload["report"]["matched"]):
                 raise HTTPException(422, "Fix the snapshot’s errors before activation.")
             if pointer is None:

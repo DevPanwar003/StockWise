@@ -87,10 +87,11 @@ export function PilotGuide({ hasProfile, hasSales, canImport, canAdmin }: {
     </details>}
     {canImport && <>
       <h4>CSV templates</h4>
-      <p>Replace the example rows with your own records. Sales and inventory use the upload wizard. Products and suppliers use these worksheets for manual entry in the purchasing workflow.</p>
+      <p>Replace the example rows with your own records. Sales and inventory use the upload wizard. Use Business imports to review product mappings and supplier terms before applying them.</p>
       <ul>{templates.map(item => <li key={item.filename}><a className="workflow-link" download={item.filename}
         href={downloadLink(item.header + '\n' + item.example + '\n', 'text/csv')}>{item.title} CSV template</a></li>)}</ul>
     </>}
+    {canImport && <Link className="workflow-link" to="/data-center#business-imports">Open business imports</Link>}
     <h3>Data readiness</h3>
     {hasSales ? <form className="cc-filters" onSubmit={event => { event.preventDefault(); void assess(event.currentTarget) }}>
       <label>Exact product ID<input name="product" maxLength={120} /></label>

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from .artifact_paths import uuid_path
 from .db import WorkspaceDataset
 from .demand_api import get_active, load_index
+from .entitlements import lock_usage
 from .feature_api import feature_index
 from .replenishment_export import digest
 from .replenishment import MAX_UNIT_COST, ORDER_LIMIT, supplier_order_bounds
@@ -115,6 +116,7 @@ def supplier_router(engine, processed, read_only):
     @router.post("", status_code=201)
     def create(body: SupplierInput):
         with Session(engine) as session:
+            lock_usage(session)
             row = Supplier(id=str(uuid4()), **body.model_dump())
             session.add(row)
             commit(session)
@@ -168,6 +170,7 @@ def supplier_router(engine, processed, read_only):
     @router.put("/{supplier_id}")
     def replace(supplier_id: UUID, body: SupplierInput):
         with Session(engine) as session:
+            lock_usage(session)
             row = session.get(Supplier, str(supplier_id))
             if row is None:
                 raise HTTPException(404, "Supplier not found.")
@@ -188,6 +191,7 @@ def supplier_router(engine, processed, read_only):
 
     def save_terms(supplier_id, body, terms_id=None):
         with Session(engine) as session:
+            lock_usage(session)
             supplier = session.get(Supplier, str(supplier_id))
             if supplier is None:
                 raise HTTPException(404, "Supplier not found.")
@@ -196,6 +200,8 @@ def supplier_router(engine, processed, read_only):
             item = session.scalar(select(StockItem).where(StockItem.code == body.stock_code))
             if item is None:
                 raise HTTPException(404, "Stock code not found. Map an exact series first.")
+            if item.unit is not None and item.unit != body.unit:
+                raise HTTPException(409, "Supplier terms must use the unit recorded for this stock code.")
             if terms_id is None:
                 row = SupplierItem(id=str(uuid4()), supplier_id=supplier.id, stock_item_id=item.id)
                 session.add(row)

@@ -49,11 +49,11 @@ POLICY = {
     **_rules("POST", EXPORT, "/api/replenishment/export"),
     **_rules("POST", TRAIN, "/api/models/runs /api/models/runs/{run_id}/selection"),
     **_rules("POST", DATA, """
-        /api/datasets /api/datasets/{dataset_id}/remap /api/datasets/{dataset_id}/validate
+        /api/datasets /api/datasets/incremental /api/datasets/{dataset_id}/remap /api/datasets/{dataset_id}/validate
         /api/datasets/{dataset_id}/activate /api/inventory-snapshots /api/inventory-snapshots/preview
     """),
     **_rules("POST", PROCURE, """
-        /api/suppliers /api/suppliers/mappings /api/suppliers/{supplier_id}/items
+        /api/suppliers /api/suppliers/mappings /api/suppliers/{supplier_id}/items /api/integrations/preview /api/integrations/apply
         /api/purchase-orders /api/replenishment/convert
         /api/purchase-orders/{order_id}/receipts /api/purchase-orders/{order_id}/invoices
     """),
@@ -76,7 +76,7 @@ POLICY = {
     **_rules("PUT", ADMIN, "/api/security/memberships"),
     **_rules("POST", ADMIN, "/api/onboarding/invitations /api/system-operations/jobs/{job_id}/release"),
     **_rules("GET", ADMIN, "/api/system-operations"),
-    **_rules("GET", READ, "/api/onboarding /api/onboarding/readiness /api/subscription"),
+    **_rules("GET", READ, "/api/onboarding /api/onboarding/readiness /api/subscription /api/integrations/history"),
     **_rules("PUT", ADMIN, "/api/subscription /api/subscription/billing/{bill_id}/confirm"),
     **_rules("POST", ADMIN, "/api/subscription/billing"),
 }
