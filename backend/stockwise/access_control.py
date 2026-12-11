@@ -25,7 +25,11 @@ def workspace_authorization(engine):
 
 def record_access(engine, state, action):
     with engine.begin() as connection:
-        connection.execute(text("""
+        record_access_in(connection, state, action)
+
+
+def record_access_in(connection, state, action):
+    connection.execute(text("""
             INSERT INTO workspace_access_audit (id, tenant_id, actor, issuer, action, created_at, request_id)
             VALUES (:id, :tenant, :actor, :issuer, :action, :created, :request)
         """).bindparams(bindparam("created", type_=DateTime(timezone=True))), {"id": str(uuid4()), "tenant": state.tenant_id, "actor": state.subject, "issuer": state.issuer,

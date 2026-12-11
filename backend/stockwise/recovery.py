@@ -206,7 +206,8 @@ def main():
             result = {"backup": manifest["backup_id"], "snapshot_at": manifest["snapshot_at"],
                       "rows": sum(manifest["rows"].values())}
     elif args.action == "health":
-        result = health(args.store, tenant, key, args.max_age_hours)
+        result = {**health(args.store, tenant, key, args.max_age_hours),
+                  "tenant": tenant, "checked_at": timestamp(utc_now())}
     else:
         result = {"applied": args.apply, "expired": prune(args.store, tenant, key, args.retain, apply=args.apply)}
     print(json.dumps({**result, "elapsed_seconds": round(perf_counter() - started, 3)}))

@@ -66,6 +66,7 @@ services:
       STOCKWISE_GATEWAY_AUDIENCE: ${STOCKWISE_GATEWAY_AUDIENCE:?Set the trusted gateway audience}
       STOCKWISE_GATEWAY_ORIGIN: ${STOCKWISE_GATEWAY_ORIGIN:?Set the external HTTPS origin}
       STOCKWISE_GATEWAY_KEY_FILE: /run/secrets/gateway_assertion_key
+      STOCKWISE_OPERATIONS_SUBJECT: ${STOCKWISE_OPERATIONS_SUBJECT:-}
     secrets: [postgres_runtime_password, gateway_assertion_key]
     depends_on:
       db:

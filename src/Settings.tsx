@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { listVersions, type Version } from './data-center/api'
 import { useSession } from './SessionGate'
 import { BusinessOnboarding } from './BusinessOnboarding'
+import { SystemOperations } from './SystemOperations'
 import { WorkspaceAccess } from './WorkspaceAccess'
 import { useReadOnly } from './capabilities'
 import { calendarDay, formatCurrency, formatTimestamp, formatValue, units } from './ui/format'
@@ -93,7 +94,7 @@ export default function Settings() {
       </section>
     </div>
     {role && <BusinessOnboarding />}
-    {can('admin') && <WorkspaceAccess />}
+    {can('admin') && <><WorkspaceAccess /><SystemOperations /></>}
     <section className="panel settings-panel" aria-labelledby="configuration-links">
       <h2 id="configuration-links">Workflow configuration</h2>
       {readOnly || !can('schedule') ? <p>Monitoring and reporting configuration require schedule permission.</p> :

@@ -372,6 +372,8 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
     if catalog is not None:
         from .access_control import security_router
         from .onboarding import onboarding_router
+        from .system_operations import operator_router
+        api.include_router(operator_router(engine, settings))
         api.include_router(security_router(catalog, engine))
         api.include_router(onboarding_router(catalog, engine, processed, settings.storage / "models", settings.read_only))
     return api
