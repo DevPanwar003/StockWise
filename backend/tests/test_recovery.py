@@ -25,7 +25,7 @@ from stockwise.recovery_bundle import MARKER, verify
 from stockwise.tenant_models import LEGACY_TENANT
 from tests.isolation import PREFIX, create_app
 from tests.test_ingestion import activate, upload, validate
-from tests.test_inventory_ledger import API as LEDGER, certify, move, opening
+from tests.test_inventory_ledger import API as LEDGER, certify, issue, move, opening
 from tests.test_purchase_invoices import create
 from tests.test_replenishment_export import assert_stale, calculate, export
 from tests.test_sessions import ORIGIN, assertion, enroll, login
@@ -121,7 +121,8 @@ def exercise(source, target, failed, owner, target_owner, failure_owner, gateway
         for concurrent in (1, 4):
             print(f"BENCHMARK demand concurrency={concurrent} p50_p95_ms={measure(writer, '/api/analytics/demand', body={}, concurrency=concurrent)}")
         print(f"BENCHMARK datasets concurrency=8 p50_p95_ms={measure(writer, '/api/datasets', concurrency=8)} peak_mib={memory_mib():.1f}")
-        scope, today, _, _ = opening.__wrapped__(writer)
+        scope, today, supplier, term = opening.__wrapped__(writer)
+        order_url, _ = issue(writer, scope, supplier, term, "RECOVERY-SMOKE", today + timedelta(days=3))
         assert certify(writer, scope, today, 20).status_code == 200
         create(writer, LEDGER + "/movements", move(scope, today, -3))
         assert certify(writer, scope, today, 17).status_code == 200
@@ -224,6 +225,7 @@ def exercise(source, target, failed, owner, target_owner, failure_owner, gateway
         assert login(reader, assertion(gateway, sub="recovery-owner")).status_code == 200
         assert login(reader, assertion(gateway, sub="outside")).status_code == 403
         assert reader.get(LEDGER, params=scope).json()["account"]["journal_units"] == 17
+        assert reader.get(order_url).json()["status"] == "issued"
         assert reader.get(f"/api/models/runs/{run}").status_code == 200
         assert_stale(export(reader, inputs, plan), "unverifiable")
         assert export(reader, inputs, calculate(reader, inputs)).status_code == 200

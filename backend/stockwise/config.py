@@ -1,9 +1,11 @@
 import os
+from importlib.util import find_spec
 from .gateway_config import Gateway, gateway_from_environment
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from sqlalchemy import URL
+from sqlalchemy.engine import make_url
 
 from .security_limits import Limits
 
@@ -27,6 +29,8 @@ def database_url(storage: Path) -> str:
     host = os.getenv("STOCKWISE_DB_HOST")
     if url and host:
         raise ValueError("Choose STOCKWISE_DATABASE_URL or the STOCKWISE_DB_* settings.")
+    if find_spec("_sqlite3") is None and not host and (not url or make_url(url).get_backend_name() != "postgresql"):
+        raise ValueError("This runtime requires PostgreSQL. Configure STOCKWISE_DB_HOST or a PostgreSQL STOCKWISE_DATABASE_URL.")
     if url:
         return url
     if not host:

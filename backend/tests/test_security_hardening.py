@@ -20,6 +20,25 @@ CSV = b"date,sku,units\n2025-01-01,A,3\n"
 DATASETS = "/api/datasets"
 
 
+def test_postgres_only_runtime_rejects_sqlite_configuration(monkeypatch):
+    from stockwise import config
+
+    monkeypatch.delenv("STOCKWISE_DB_HOST", raising=False)
+    monkeypatch.delenv("STOCKWISE_DATABASE_URL", raising=False)
+    monkeypatch.setattr(config, "find_spec", lambda _: object())
+    assert config.database_url(Path("unused-storage")).startswith("sqlite:///")
+
+    monkeypatch.setattr(config, "find_spec", lambda _: None)
+    with pytest.raises(ValueError, match="requires PostgreSQL"):
+        config.database_url(Path("unused-storage"))
+    monkeypatch.setenv("STOCKWISE_DATABASE_URL", "sqlite+pysqlite:///:memory:")
+    with pytest.raises(ValueError, match="requires PostgreSQL"):
+        config.database_url(Path("unused-storage"))
+    pg = "postgresql+psycopg://localhost/stockwise"
+    monkeypatch.setenv("STOCKWISE_DATABASE_URL", pg)
+    assert config.database_url(Path("unused-storage")) == pg
+
+
 def test_rejects_invalid_csv_tail_encoding_and_linked_artifacts(settings):
     with LoopbackClient(create_app(settings)) as browser:
         for tail in (b"2025-01-01,A,\x00\n", b"2025-01-01,A,\xff\n", b"\xe2\x82"):

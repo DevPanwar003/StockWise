@@ -1,6 +1,5 @@
 """Transactional purchase order drafts and lifecycle, without inventory side effects."""
 from datetime import date
-from sqlite3 import SQLITE_BUSY, SQLITE_LOCKED
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -170,7 +169,7 @@ def write_order(engine, body, kind, target, operation, *, repeatable=False, rend
                      isinstance(error, HTTPException) and error.status_code == 409 or
                      isinstance(error, DBAPIError) and (
                          getattr(error.orig, "sqlstate", None) in ("40001", "40P01") or
-                         getattr(error.orig, "sqlite_errorcode", 0) & 255 in (SQLITE_BUSY, SQLITE_LOCKED)))
+                         getattr(error.orig, "sqlite_errorcode", 0) & 255 in (5, 6)))  # SQLITE_BUSY, SQLITE_LOCKED))
         if not retryable:
             raise
         with Session(engine) as session:

@@ -70,3 +70,11 @@ The three remaining findings concern FTS5 or SQLite session changesets. StockWis
 | --- | --- |
 | libsqlite3-0 | [CVE-2026-119373](https://osv.dev/vulnerability/DEBIAN-CVE-2026-119373), [CVE-2026-119374](https://osv.dev/vulnerability/DEBIAN-CVE-2026-119374), [CVE-2026-119379](https://osv.dev/vulnerability/DEBIAN-CVE-2026-119379) |
 | libuuid1, removed | [CVE-2026-76642](https://osv.dev/vulnerability/DEBIAN-CVE-2026-76642), [CVE-2026-78408](https://osv.dev/vulnerability/DEBIAN-CVE-2026-78408), [CVE-2026-78409](https://osv.dev/vulnerability/DEBIAN-CVE-2026-78409), [CVE-2026-78410](https://osv.dev/vulnerability/DEBIAN-CVE-2026-78410) |
+
+## Phase 8.1 PostgreSQL-only production runtime
+
+The shared API and migration image omits the Python SQLite native extension and its Debian shared library. PostgreSQL is required in this image. Source-based development, testing and the isolated loopback demo still use SQLite. Missing database settings and explicit SQLite URLs fail at startup with a PostgreSQL configuration error.
+
+A fresh unsuppressed Trivy 0.77.0 scan used vulnerability data updated 2026-12-11 01:20 UTC. The shared image moved from zero critical and three high findings to zero critical and zero high. The inventory reports no SQLite packages and direct runtime checks confirmed the SQLite extension and shared library are absent. Package metadata was retained. Trivy still reports 26 medium, 12 low and six unknown findings. Python, pandas, NumPy, SciPy, scikit-learn, SQLAlchemy, Alembic and psycopg imported successfully in the final image.
+
+This closes the three production image SQLite findings. Target identity and HTTPS ingress, encrypted staging and operator key recovery remain separate production gates.
