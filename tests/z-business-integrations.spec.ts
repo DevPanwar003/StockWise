@@ -32,11 +32,11 @@ test('review, correct and apply a product worksheet before staging a sales incre
   await expect(imports.getByRole('region', { name: 'Reviewed worksheet records' })).toBeVisible()
   await apply.click()
   await expect(imports.getByText('Reviewed worksheet applied.')).toBeVisible()
-  await expect(imports.getByText(/products · v1 · 1 rows/)).toBeVisible()
+  await expect(imports.getByText('products · v' + base.version + ' · 1 rows', { exact: false })).toBeVisible()
 
   await imports.getByLabel('Import type').selectOption('sales')
   await file.setInputFiles({ name: 'next.csv', mimeType: 'text/csv', buffer: Buffer.from(header + '2026-01-03,001,BLR-01,3\n') })
   await imports.getByRole('button', { name: 'Stage sales increment' }).click()
-  await expect(page.getByText('Incremental sales inherit the column mapping from version 1.')).toBeVisible()
+  await expect(page.getByText('Incremental sales inherit the column mapping from version ' + base.version + '.')).toBeVisible()
   expect((await (await request.get('/api/datasets')).json()).active.id).toBe(base.id)
 })
