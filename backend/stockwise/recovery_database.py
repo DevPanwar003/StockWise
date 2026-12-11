@@ -18,6 +18,7 @@ TABLES = frozenset("""
     purchase_invoice_lines purchase_invoices purchase_order_lines purchase_orders purchasing_events
     report_snapshots scenario_runs stock_items supplier_items suppliers workspace_dataset
     workspace_access_audit workspace_identity tenants tenant_memberships tenant_businesses
+    workspace_subscriptions manual_billing_records
 """.split())
 
 

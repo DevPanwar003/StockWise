@@ -68,7 +68,7 @@ def fail(run, now, message):
         run.status, run.ended_at = "failed", now
 
 
-def claim(engine, now, *, job_id=1, config_class=Schedule, advance=None):
+def claim(engine, now, *, job_id=1, config_class=Schedule, advance=None, admission=None):
     with Session(engine) as reader:
         schedule = reader.get(MonitoringSchedule, job_id)
         run = pending(reader, job_id)
@@ -84,6 +84,8 @@ def claim(engine, now, *, job_id=1, config_class=Schedule, advance=None):
         if run is not None and run.status == "running":
             if utc(run.leased_until) <= now:
                 fail(run, now, "Execution lease expired before completion.")
+            return None
+        if admission is not None and not admission(session, job_id, run, now):
             return None
         if run is None:
             if schedule.next_at is None or utc(schedule.next_at) > now:

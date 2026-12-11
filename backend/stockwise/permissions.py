@@ -76,5 +76,7 @@ POLICY = {
     **_rules("PUT", ADMIN, "/api/security/memberships"),
     **_rules("POST", ADMIN, "/api/onboarding/invitations /api/system-operations/jobs/{job_id}/release"),
     **_rules("GET", ADMIN, "/api/system-operations"),
-    **_rules("GET", READ, "/api/onboarding /api/onboarding/readiness"),
+    **_rules("GET", READ, "/api/onboarding /api/onboarding/readiness /api/subscription"),
+    **_rules("PUT", ADMIN, "/api/subscription /api/subscription/billing/{bill_id}/confirm"),
+    **_rules("POST", ADMIN, "/api/subscription/billing"),
 }

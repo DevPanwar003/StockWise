@@ -176,6 +176,8 @@ def configure_release(api: FastAPI, engine: Engine, storage: Path, read_only: bo
                 connection.execute(text("SELECT id FROM scenario_runs LIMIT 0"))
                 connection.execute(text("SELECT series_id FROM planning_forecasts LIMIT 0"))
                 connection.execute(text("SELECT dataset_version FROM active_inventory LIMIT 0"))
+                connection.execute(text("SELECT tenant_id FROM workspace_subscriptions LIMIT 0"))
+                connection.execute(text("SELECT tenant_id FROM manual_billing_records LIMIT 0"))
             needed = os.R_OK | os.X_OK | (0 if read_only else os.W_OK)
             if not all(path.is_dir() and os.access(path, needed) for path in
                        (storage, storage / "raw", storage / "processed")):

@@ -23,3 +23,10 @@ class Membership(Base):
     role: Mapped[str] = mapped_column(String(8))
     revision: Mapped[int] = mapped_column()
     enabled: Mapped[bool] = mapped_column(Boolean)
+
+
+class WorkspaceIdentity(Base):
+    __tablename__ = "workspace_identity"
+
+    singleton: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), unique=True)

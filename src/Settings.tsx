@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { listVersions, type Version } from './data-center/api'
 import { useSession } from './SessionGate'
 import { BusinessOnboarding } from './BusinessOnboarding'
+import { SubscriptionPanel } from './SubscriptionPanel'
 import { SystemOperations } from './SystemOperations'
 import { WorkspaceAccess } from './WorkspaceAccess'
 import { useReadOnly } from './capabilities'
@@ -93,7 +94,7 @@ export default function Settings() {
         </dl>
       </section>
     </div>
-    {role && <BusinessOnboarding />}
+    {role && <><BusinessOnboarding /><SubscriptionPanel owner={role === 'owner'} /></>}
     {can('admin') && <><WorkspaceAccess /><SystemOperations /></>}
     <section className="panel settings-panel" aria-labelledby="configuration-links">
       <h2 id="configuration-links">Workflow configuration</h2>

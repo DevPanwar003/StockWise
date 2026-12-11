@@ -87,6 +87,7 @@ def test_postgres_backup_restore_and_benchmark(monkeypatch):
 
 
 def exercise(source, target, failed, owner, target_owner, failure_owner, gateway, root, monkeypatch):
+    monkeypatch.setenv("STOCKWISE_OPERATIONS_SUBJECT", "recovery-owner")
     from stockwise import recovery
     create_app(source, secure=True)
     from stockwise import api
@@ -104,6 +105,11 @@ def exercise(source, target, failed, owner, target_owner, failure_owner, gateway
     enroll(replace(source, database_url=owner), gateway, "outside", OTHER)
     with TestClient(create_app(source, secure=True), base_url=ORIGIN, headers={"Origin": ORIGIN}) as writer:
         assert login(writer, assertion(gateway, sub="recovery-owner")).status_code == 200
+        assert writer.put("/api/subscription", json={"expected_revision": 0, "plan": "enterprise",
+                          "state": "active", "valid_until": "2099-01-01"}).status_code == 200
+        bill = writer.post("/api/subscription/billing", json={"reference": "SYNTHETIC-RECOVERY", "amount": "12.50",
+            "currency": "INR", "period_start": "2026-01-01", "period_end": "2026-01-31"})
+        assert bill.status_code == 201, bill.text
         start = date(2024, 1, 1)
         days = [start + timedelta(days=i) for i in range(250)]
         csv = ("date,sku,store,units\n" + "".join(
@@ -230,6 +236,7 @@ def exercise(source, target, failed, owner, target_owner, failure_owner, gateway
         assert_stale(export(reader, inputs, plan), "unverifiable")
         assert export(reader, inputs, calculate(reader, inputs)).status_code == 200
         assert reader.get("/api/security/audit").json()["events"]
+        assert reader.get("/api/subscription").json()["billing"][0]["reference"] == "SYNTHETIC-RECOVERY"
         assert reader.get(f"/api/models/runs/{pending}").json()["status"] == "failed"
         assert reader.get("/api/onboarding").json()["business"]["name"] == "Retail workspace"
     restored_engine = database_engine(target_owner)

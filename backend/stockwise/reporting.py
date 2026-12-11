@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from .command_center import DashboardRequest, dashboard_report
 from .db import timestamp, utc_now
+from .entitlements import can_start_report
 from .decision_models import Decision
 from .decision_service import pending_count
 from .monitoring import claim, complete, fail_claim, locked_schedule, owns, utc
@@ -148,7 +149,7 @@ def build_report(reader, engine, processed, artifacts, config, start, end, now):
 def tick_report(engine, processed, artifacts, *, cadence, clock=utc_now):
     job_id = JOBS[cadence]
     claimed = claim(engine, clock(), job_id=job_id, config_class=ReportSchedule,
-                    advance=lambda now, config: advance(now, config, cadence))
+                    advance=lambda now, config: advance(now, config, cadence), admission=can_start_report)
     if claimed is None:
         return
     identifier, token, config = claimed

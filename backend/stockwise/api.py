@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .artifact_paths import checked_directory, checked_stat, open_artifact, uuid_path
 from .config import Settings
+from .entitlements import check_dataset, enforce_limit, lock_usage, require_feature
 from .recovery_bundle import MARKER
 from .release import configure_release
 from .csv_data import ALIASES, DataError, check_mapping, preview
@@ -203,6 +204,9 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
                 if existing:
                     return {**details(existing, active_version), "reused": True}
             count, total = session.execute(select(func.count(), func.coalesce(func.sum(DatasetVersion.bytes), 0))).one()
+            plan = require_feature(session)
+            if plan:
+                enforce_limit("retained original CSV bytes", total + size, plan.storage_bytes)
             if count >= settings.limits.dataset_versions or total + size > settings.limits.dataset_bytes:
                 raise HTTPException(413, "The workspace dataset storage quota is exhausted.")
             dataset = DatasetVersion(
@@ -292,6 +296,8 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
             check_mapping(body.mapping, columns)
             report = profile(raw / f"{dataset_id}.csv", stage, body.mapping)
             with Session(engine) as session:
+                lock_usage(session)
+                check_dataset(session, report)
                 changed = session.execute(
                     update(DatasetVersion).where(
                         DatasetVersion.id == str(dataset_id),
@@ -325,6 +331,7 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
             dataset = get_dataset(session, dataset_id)
             if not dataset.report or dataset.report_id != str(body.report_id):
                 raise HTTPException(409, "Validate the current mapping before confirming this dataset.")
+            check_dataset(session, dataset.report)
             if not dataset.report["usable_rows"]:
                 raise HTTPException(422, "At least one record must have a valid date, product ID and units sold.")
             if dataset.report["issues"] and not body.acknowledge_issues:
@@ -373,6 +380,8 @@ def _workspace_app(settings: Settings, *, isolated_demo: bool = False, tenant_id
         from .access_control import security_router
         from .onboarding import onboarding_router
         from .system_operations import operator_router
+        from .subscription_api import subscription_router
+        api.include_router(subscription_router(engine, catalog, settings))
         api.include_router(operator_router(engine, settings))
         api.include_router(security_router(catalog, engine))
         api.include_router(onboarding_router(catalog, engine, processed, settings.storage / "models", settings.read_only))

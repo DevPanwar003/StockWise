@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import DateTime, bindparam, text
 
 from .db import timestamp, utc_now
+from .entitlements import FEATURE_ROUTES, check_new_user, lock_usage, require_feature
 from .permissions import AUDITED, PLAN, POLICY, ROLES
 
 
@@ -18,6 +19,10 @@ def workspace_authorization(engine):
         permission = POLICY.get((request.method, path))
         if permission not in ROLES.get(getattr(state, "role", None), ()):
             raise HTTPException(403, "Your workspace role does not allow this action.")
+        action = (request.method, path)
+        if action in FEATURE_ROUTES:
+            with engine.connect() as connection:
+                require_feature(connection, FEATURE_ROUTES[action], state.tenant_id)
         if permission in AUDITED or permission == PLAN:
             record_access(engine, state, f"{request.method} {path}")
     return authorize
@@ -47,11 +52,14 @@ def change_membership(catalog, state, change):
     values = {"issuer": state.issuer, "actor": state.subject, "tenant": state.tenant_id,
               "revision": state.membership_revision, "subject": change.subject, "role": change.role, "enabled": change.enabled}
     with catalog.begin() as connection:
+        lock_usage(connection)
+        if change.enabled and connection.scalar(text("""SELECT enabled FROM tenant_memberships
+            WHERE tenant_id=:tenant AND issuer=:issuer AND subject=:subject"""), values) is False:
+            check_new_user(connection, state.tenant_id)
         if catalog.dialect.name == "postgresql":
             return connection.scalar(text("""
                 SELECT public.stockwise_update_member(:issuer, :actor, :revision, :tenant, :subject, :role, :enabled)
             """), values)
-        connection.exec_driver_sql("BEGIN IMMEDIATE")
         owner = connection.scalar(text("""
             SELECT 1 FROM tenant_memberships m JOIN tenants t ON t.id = m.tenant_id
             WHERE m.issuer = :issuer AND m.subject = :actor AND m.tenant_id = :tenant

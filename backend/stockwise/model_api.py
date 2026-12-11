@@ -15,6 +15,7 @@ from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session, defer
 
 from .artifact_paths import open_artifact, uuid_path
+from .entitlements import enforce_limit, lock_usage, require_feature, training_jobs
 from .db import ModelRun, timestamp, utc_now
 from .demand_api import get_active, load_index
 from .feature_api import feature_index
@@ -165,6 +166,11 @@ def model_router(engine: Engine, processed: Path, artifacts: Path, calendar_path
             raise HTTPException(409, "A training run is in progress. Try again after that run finishes.")
         try:
             with Session(engine) as session:
+                lock_usage(session)
+                get_active(engine, body.version, reader=session)
+                plan = require_feature(session, "training")
+                if plan:
+                    enforce_limit("training jobs per UTC month", training_jobs(session) + 1, plan.training_jobs)
                 run = ModelRun(id=str(uuid4()), dataset_version=dataset.version, product=key[0], store=key[1],
                                seed=body.seed, pipeline_version=PIPELINE_VERSION, status="running")
                 session.add(run)

@@ -10,6 +10,7 @@ from sqlalchemy import JSON, DateTime, bindparam, select, text
 
 from .command_center import DashboardRequest, dashboard_report
 from .db import utc_now
+from .entitlements import check_new_user, lock_usage
 from .replenishment_api import evidence_reader
 from .supplier_models import DatasetStockMapping, Supplier, SupplierItem
 
@@ -37,6 +38,8 @@ def accept_invitation(connection, code, issuer, subject, allowed_tenants):
     tenant = connection.scalar(text("SELECT tenant_id FROM tenant_invitations WHERE digest=:digest"), {"digest": digest})
     if tenant not in allowed_tenants:
         return None
+    lock_usage(connection)
+    check_new_user(connection, tenant)
     args = {"tenant": tenant, "issuer": issuer, "subject": subject, "digest": digest, "now": utc_now()}
     if connection.dialect.name == "postgresql":
         return tenant if connection.scalar(text(

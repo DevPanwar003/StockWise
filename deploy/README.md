@@ -31,3 +31,5 @@ The verification host had no Docker daemon. Compose configuration was validated,
 For private certificate-based HTTPS ingress, use the [mutual TLS overlay](PRIVATE-HTTPS.md).
 
 For pilot monitoring and capacity measurements, see [pilot operations](PILOT-OPERATIONS.md).
+
+For manual plan assignment and billing, see [pilot subscriptions](SUBSCRIPTIONS.md).

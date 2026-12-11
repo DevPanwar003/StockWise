@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .db import timestamp, utc_now
+from .entitlements import check_report, lock_usage, require_feature
 from .monitoring import enqueue, locked_schedule, pending, render
 from .monitoring_models import MonitoringRun, MonitoringSchedule
 from .replenishment_export import csv_cell
@@ -69,6 +70,8 @@ def reports_router(engine, read_only):
         with Session(engine) as session, session.begin():
             schedule = locked_schedule(session, JOBS[cadence])
             prior = ReportSchedule(**schedule.configuration)
+            lock_usage(session)
+            check_report(session, body.enabled, prior.enabled)
             if not body.enabled:
                 schedule.next_at = None
             elif prior != body or schedule.next_at is None:
@@ -81,6 +84,8 @@ def reports_router(engine, read_only):
         with Session(engine) as session, session.begin():
             job = JOBS[cadence]
             schedule = locked_schedule(session, job)
+            lock_usage(session)
+            require_feature(session, "reporting")
             run = pending(session, job)
             return run_data(run if run is not None else enqueue(session, schedule, "manual", utc_now()), cadence)
 
