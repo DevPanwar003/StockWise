@@ -52,7 +52,7 @@ function Leaderboard({ result, selected, busy, onSelect }: {
         })}</tbody>
       </table>
     </div>
-    <p className="da-panel-note">{result.backtest ? 'These diagnostics update history between one-day predictions. The rolling backtest supplies the recommendation for this run.' : 'Recommendation uses validation MAE, then RMSE. Holdout scores are reported separately.'}</p>
+    <p className="da-panel-note">These diagnostics update observed history between one-day predictions. For 7-, 14-, or 30-day accuracy, use the fixed-origin rolling backtest.{result.backtest ? ' This run uses rolling validation for its recommendation.' : ' This run recommends using one-day validation MAE, then RMSE.'}</p>
     <p className="da-panel-note">Bias is forecast minus actual, averaged in units. WAPE is unavailable for zero total actual demand or an unrepresentable ratio. Fit time includes the validation, test, and deployment fits attempted.</p>
   </section>
 }
@@ -305,7 +305,7 @@ export default function ModelLab() {
           </select></label>
           <button type="submit" className="button ml-train" disabled={Boolean(isTraining)}><Play size={15} aria-hidden /> Train models</button>
         </form>
-        <p className="ml-method">Chronological split · approximately 60% training, 20% validation, 20% holdout. Rolling backtests use up to three selection windows and two final holdout windows. Each forecast starts from the history available at its origin.</p>
+        <p className="ml-method">Chronological split · approximately 60% training, 20% validation, 20% holdout. Rolling backtests use up to five selection windows at 7 days, three at 14 or 30 days, and two final holdout windows. Each forecast starts from the history available at its origin.</p>
       </section>}
       {runError && <p className="da-status da-error" role="alert">{runError}
         {opened && <button type="button" className="da-text-button" onClick={() => setPollRevision(value => value + 1)}> Reload run</button>}</p>}

@@ -163,23 +163,25 @@ def planning_calibration(ctx: SupplyContext, key: Key, run, model: dict, payload
                          gap: int, horizons: tuple[int, ...], service: float):
     kind, feature = payload["kind"], payload.get("feature")
     reason = None
+    evidence = model.get("interval_evidence")
+    baseline = kind in BASELINE_FEATURES and feature == BASELINE_FEATURES[kind]
+    supported = kind == model["model"] and (baseline or kind in ADVANCED_MODELS)
     regime_start = run.result.get("calibration_regime_start")
     if "calibration_regime_start" not in run.result and run.result.get("monitoring"):
         from .forecast_monitoring import artifact_regime
 
         regime_start = artifact_regime(run.result, ctx.index.series[key])
-    if regime_start and kind in ADVANCED_MODELS:
+    if regime_start and supported and (evidence or kind in ADVANCED_MODELS):
         from .forecast_monitoring import calibration_warning
 
-        reason = calibration_warning(regime_start, model.get("interval_evidence"))
+        reason = calibration_warning(regime_start, evidence)
         if reason:
             return {days: calibration_result(days, service, reason) for days in horizons}
 
     window = (run.result.get("windows") or {}).get("test")
-    if not gap and kind == model["model"] and kind in ADVANCED_MODELS and model.get("interval_evidence"):
-        evidence = model["interval_evidence"]
+    if not gap and supported and evidence:
         provenance = (ctx.dataset.version, ctx.dataset.report_id, ctx.dataset.sha256, key, run.id,
-                      model["artifact_version"], "advanced_fixed_origin_v1")
+                      model["artifact_version"], "stored_fixed_origin_v1" if baseline else "advanced_fixed_origin_v1")
         return {
             days: calibrate(days, service, len(evidence["paths"]),
                             tuple((origin, math.fsum(errors[:days])) for origin, errors in evidence["paths"]), provenance)

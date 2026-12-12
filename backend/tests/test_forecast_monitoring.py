@@ -79,6 +79,26 @@ def test_planning_calibration_uses_signed_path_totals_and_scope_dates():
     assert planning_calibration(ctx, KEY, run, row, {"kind": "holt"}, 1, (3,), .95)[3]["units"] is None
 
 
+def test_baseline_planning_uses_separate_fixed_origin_calibration():
+    rng = np.random.default_rng(82)
+    errors = rng.normal(5, 1, 30)
+    evidence = {"horizon": 30, "regime_start": 729999,
+                "paths": [(730000 + i * 30, [float(error)] + [1.] * 29)
+                          for i, error in enumerate(errors)]}
+    row = {"model": "naive", "artifact_version": "hash", "interval_evidence": evidence}
+    ctx = SimpleNamespace(dataset=SimpleNamespace(version=1, report_id="r", sha256="s"))
+    run = SimpleNamespace(id="run", result={"calibration_regime_start": 729999})
+    payload = {"kind": "naive", "feature": "lag_1"}
+    plan = planning_calibration(ctx, KEY, run, row, payload, 0, (7, 14, 30, 31), .95)
+    for days in (7, 14, 30):
+        assert plan[days]["units"] == pytest.approx(max(errors) + days - 1)
+    assert plan[31]["units"] is None
+    assert planning_calibration(ctx, KEY, run, row, payload, 1, (7,), .95)[7]["units"] is None
+    assert planning_calibration(ctx, KEY, run, row, {**payload, "feature": "lag_7"}, 0, (7,), .95)[7]["units"] is None
+    run.result["calibration_regime_start"] += 1
+    assert planning_calibration(ctx, KEY, run, row, payload, 0, (7,), .95)[7]["units"] is None
+
+
 @pytest.fixture
 def settings():
     with TemporaryDirectory(prefix=PREFIX) as root:
