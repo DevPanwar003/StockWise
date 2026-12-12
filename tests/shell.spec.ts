@@ -69,6 +69,7 @@ test('theme persists, sidebar collapses, and page search handles matches and emp
 })
 
 test('the sales period updates sample figures and the chart supports keyboard tooltips', async ({ page }) => {
+  await page.route('**/api/analytics/demand', route => route.fulfill({ json: { dataset: null, report: null } }))
   await page.goto('/')
   await expect(page.getByText('Demo dataset', { exact: true })).toBeVisible()
   await expect(page.getByText('$128,450', { exact: true })).toBeVisible()
