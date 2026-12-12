@@ -1,0 +1,31 @@
+# Phase 8.10 production gate record
+
+## Verdict
+
+**BLOCKED for customer access and production deployment.** Local synthetic verification passed where the required infrastructure was available. Phase 8.9E was checkpointed at `7c957a2`. The full regression evidence from that phase remains applicable. Runtime, deployment configuration, forecasting and inventory code are unchanged.
+
+| Gate | Local evidence | Target gate |
+| --- | --- | --- |
+| HTTPS ingress and authentication | Fresh loopback HTTPS fixture passed assertion/header rejection, secure cookies, CSRF, expiry and refusal of unauthorized workspace switches. Focused authentication tests also exercised logout and subject binding. Previous disposable Nginx/Compose evidence remains applicable. | **BLOCKED**. No designated customer ingress, client fleet or identity enrollment environment. Docker's Linux engine was unavailable for a fresh Compose drill. |
+| Client-certificate revocation | A disposable CA and real loopback TLS handshakes accepted a leaf before revocation, then rejected that same leaf after replacing the CRL. An active leaf still worked. A missing certificate was rejected. This exercised OpenSSL/Python TLS. | **BLOCKED**. Demonstrate the CRL update in deployed Nginx, terminate existing connections and prove prior sessions fail. |
+| PostgreSQL tenancy and RBAC | Fresh SQLite tenant and authorization tests passed. Retained PostgreSQL restricted-role, RLS, RBAC and migration-preservation evidence from earlier disposable runs. | **BLOCKED**. Rehearse the exact target migration owner and runtime identities with synthetic overlapping IDs, direct-route denial and a second disposable tenant. Keep second-workspace activation off. |
+| Encrypted staging and offline keys | The AES-256-GCM recovery helper restored byte-identical output using a local recovery copy after replacing the primary key. Wrong-key and altered ciphertext attempts produced no output. | **BLOCKED**. No target encrypted volumes or independent offline operator custody were available. |
+| Backup restoration and deployment rollback | Fresh retention/integrity tests passed. Prior disposable PostgreSQL recovery verified database/artifact restore and transaction rollback on injected failure. | **BLOCKED**. No fresh coordinated PostgreSQL restore or live deployment rollback ran. Restore and cut over a synthetic target before enabling access. |
+
+## Phase 8.9E skips
+
+The certificate-backed HTTPS case passed in Phase 8.10. Two XGBoost cases remain optional and require the uninstalled XGBoost dependency. Do not offer the XGBoost model or native TreeSHAP as part of the pilot unless separately enabled and verified.
+
+The remaining 12 PostgreSQL cases require dedicated fixtures. They cover INR business integration (one), onboarding (one), capacity (one), RBAC and concurrent owner changes (four), coordinated recovery (one), subscriptions and migration preservation (two), separate tenant databases/workers (one), and restricted runtime/RLS (one). The release evidence records prior execution of these checks on disposable PostgreSQL. This phase did not rerun them without a Docker daemon and isolated DSNs.
+
+The focused Phase 8.10 run returned **18 passed and 5 PostgreSQL skips**. The loopback CRL handshake and archive-key drills ran separately. Production build, TypeScript and Git diff checks passed.
+
+## Controlled pilot sequence
+
+1. Name the pilot operator and backup custodian. Choose one approved workspace and a managed client fleet. Keep ingress private and registration disabled. Pin every deployment image by digest and retain the prior known-good image set, manifest and configuration. Scan those exact digests with fresh data, triage findings and record approval. See [v0.9.0-rc.1 release notes](RELEASE-v0.9.0-rc.1.md).
+2. Provision a disposable staging replica with the planned storage layout and separate database migration-owner and restricted runtime identities. Record the encryption status of database, artifacts, backup and plaintext staging volumes. Keep assertion, manifest and archive keys separate. Use a legitimate offline recovery procedure and record a successful second-operator recovery with primary key access denied.
+3. Configure the private CA, current CRL, stable issuer/audience and exact HTTPS origin as documented in [Private HTTPS](../deploy/PRIVATE-HTTPS.md). Run `docker compose -f compose.yaml -f compose.mtls.yaml config --quiet` on staged settings. Start only the uniquely named staging project from the pinned artifacts and require successful migrations and restricted `/api/health/ready`. Confirm ingress is the sole published endpoint. Probe sign-in, forged headers, direct API isolation, CSRF, logout, expiry and concurrent cross-tenant denial.
+4. Offboard a synthetic test identity. Disable membership, revoke its leaf, replace the CRL and recreate ingress. Verify rejection of the old certificate and session cookie. Verify a separate valid identity can still sign in and an unregistered identity cannot.
+5. With source writers and workers stopped, take and verify a signed and encrypted pre-change backup. Restore into a fresh offline PostgreSQL database at the archived Alembic revision and a new artifact directory using [Recovery](../deploy/RECOVERY.md). Reconcile counts, ledger balances, forecast artifacts, reports and audit records. Confirm old export receipts fail and a fresh export verifies. Record snapshot time, elapsed recovery time and the rollback operator.
+6. Rehearse a failed release while ingress is offline. If the schema is compatible, restore the pinned prior images and configuration. If it is incompatible, switch to the verified pre-change database and artifact restore as one unit. Rotate the gateway assertion key and require health, valid sign-in, revoked-cert rejection and a synthetic transaction before reopening private ingress. Record downtime and data loss since the verified snapshot.
+7. Obtain written sign-off on target results and approve the one-workspace pilot explicitly. Start with named users and existing least-privilege roles. Require manual approval for consequential actions and designate who stops the pilot if identity, database isolation, reconciliation or backup health fails.
