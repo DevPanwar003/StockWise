@@ -3,6 +3,7 @@ from fastapi import HTTPException
 
 from stockwise.replenishment import apply_budget, finalize, product_policy
 from stockwise.replenishment_api import matching_plan_keys
+from tests.test_replenishment_export import trained  # noqa: F401
 from tests.test_ingestion import activate, client, settings, upload, validate  # noqa: F401
 
 API = "/api/replenishment"
@@ -199,3 +200,28 @@ def test_api_serializes_corrupt_evidence_as_unavailable(client, monkeypatch):
     row = response.json()["rows"][0]
     assert row["stock"]["units"] is None and row["stock"]["source_units"] is None
     assert row["stock"]["inbound_units"] is None and row["suggested_units"] is None
+
+
+def test_whole_plan_status_and_export_gate(client, trained):
+    from tests.test_replenishment_export import calculate, export
+
+    inputs, _, _ = trained
+    item = {**inputs["items"][0], "pack_size": 5, "minimum_order": 5, "max_order": 100, "unit_cost": "2.00"}
+    base = {**inputs, "budget": "100.00", "items": [item]}
+    def plan(**updates):
+        body = {**base, "items": [{**item, **updates}]}
+        return body, calculate(client, body)
+
+    valid = calculate(client, base)
+    assert valid["summary"]["optimization"] == "optimal"
+    assert valid["summary"]["export_ready"]
+    body, invalid = plan(order_units=1)
+    assert invalid["summary"]["optimization"] == "invalid_input"
+    assert not invalid["summary"]["export_ready"] and export(client, body, invalid).status_code >= 400
+    _, blocked = plan(order_units=100)
+    assert blocked["summary"]["optimization"] == "commitment_blocked" and not blocked["summary"]["export_ready"]
+    _, missing = plan(unit_cost=None)
+    assert missing["summary"]["optimization"] == "incomplete_evidence" and not missing["summary"]["export_ready"]
+    _, unpriced = plan(unit_cost=None, order_units=5)
+    assert unpriced["summary"]["optimization"] == "incomplete_evidence" and not unpriced["summary"]["export_ready"]
+    assert client.post(API, json={**base, "items": [{**item, "order_units": -1}]}).status_code == 422

@@ -121,7 +121,7 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change, 
         <p className="kpi-note">Supplier quotes {money(summary.quoted_cost_cents)} · Selling-price estimates {money(summary.proxy_cost_cents)} · {summary.unpriced_orders} unpriced order lines</p></article>
       <article className="panel kpi"><h2>Planning budget</h2><strong className="kpi-value">{money(summary.budget_cents)}</strong>
         <p className="kpi-note">{summary.budget_cents === null ? 'No budget applied' : summary.over_budget ? 'Edits exceed budget' : summary.budget_basis === 'unverified' ? 'Remaining budget unknown' : `${money(summary.budget_remaining_cents)} remaining · ${money(summary.manual_reserved_cents)} reserved for manual orders`}</p></article>
-      <article className="panel kpi"><h2>Budget optimization</h2><strong className="kpi-value">{{ optimal: 'Optimal', feasible: 'Feasible', not_solved: 'Unavailable', commitment_blocked: 'Commitments blocked', not_set: 'Not run' }[summary.optimization]}</strong>
+      <article className="panel kpi"><h2>Budget optimization</h2><strong className="kpi-value">{dirty ? 'Recalculate' : { invalid_input: 'Invalid input', incomplete_evidence: 'Incomplete evidence', optimal: 'Optimal', feasible: 'Feasible', not_solved: 'Unavailable', commitment_blocked: 'Commitments blocked', not_set: 'Not run' }[summary.optimization]}</strong>
         <p className="kpi-note">Automatic allocation after manual commitments</p></article>
     </div>
     <section className="panel" aria-labelledby="rp-table">
@@ -141,6 +141,7 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change, 
       {summary.over_budget && <p className="rp-alert" role="alert">Manual quantities exceed the budget. Reduce the quantities or revise the budget.</p>}
       {summary.budget_cents !== null && summary.unpriced_orders > 0 && <p className="rp-alert" role="alert">Enter quotes for unpriced orders before exporting a budgeted plan.</p>}
       {summary.edit_errors > 0 && <p className="rp-alert" role="alert">Correct invalid quantities before exporting.</p>}
+      {summary.optimization === 'incomplete_evidence' && <p className="rp-alert" role="alert">Complete the missing planning evidence before exporting this plan.</p>}
       {summary.optimization === 'not_solved' && <p className="rp-alert" role="alert">The solver could not verify an automatic allocation. Narrow the scope and try again.</p>}
       {plan.rows.length ? <div className="table-scroll da-table rp-table" role="region" aria-label="Purchase plan data" tabIndex={0}>
         <table><thead><tr><th scope="col">Product / store</th><th scope="col">Stock</th><th scope="col">Inventory urgency</th><th scope="col">Priority</th>

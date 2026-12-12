@@ -64,7 +64,7 @@ export interface Plan {
     budget_cents: number | null; known_cost_cents: number; unpriced_orders: number;
     quoted_cost_cents: number; proxy_cost_cents: number; manual_reserved_cents: number; budget_remaining_cents: number | null;
     budget_basis: 'not_set' | 'unverified' | 'estimated' | 'quoted';
-    edit_errors: number; optimization: 'not_set' | 'optimal' | 'feasible' | 'not_solved' | 'commitment_blocked';
+    edit_errors: number; optimization: 'not_set' | 'optimal' | 'feasible' | 'not_solved' | 'commitment_blocked' | 'invalid_input' | 'incomplete_evidence';
     over_budget: boolean; export_ready: boolean;
   } | null
 }

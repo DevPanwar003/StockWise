@@ -268,6 +268,17 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path, *, re
                          **({"quote_sources": item.model_dump(mode="json")["quote_sources"]} if quote_sources else {})})
         rows.sort(key=lambda row: (not bool(row["suggested_units"]), -(row["priority"] or 0), row["product"], row["store"] or ""))
         summary = finalize(rows, money_cents(body.budget) if body.budget is not None else None)
+        incomplete = (body.budget is not None and summary["unpriced_orders"] > 0) or any(
+            row["purchase_feasibility"] == "needs_input"
+            or (body.budget is not None and row["suggested_units"] and row["cost"]["cents"] is None)
+            for row in rows
+        )
+        if summary["edit_errors"]:
+            summary.update(optimization="invalid_input", export_ready=False)
+        elif summary["over_budget"]:
+            summary.update(optimization="commitment_blocked", export_ready=False)
+        elif incomplete:
+            summary.update(optimization="incomplete_evidence", export_ready=False)
         result = {**overview, "limited": False, "rows": rows, "summary": summary}
         if lead_supplier is not None:
             result["lead_supplier_id"] = lead_supplier

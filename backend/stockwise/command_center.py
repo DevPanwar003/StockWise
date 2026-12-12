@@ -15,13 +15,14 @@ from .financial_intelligence import financial_metrics
 from .forecasting import day_string
 from .forecast_monitoring import demand_drift
 from .inventory_risk import MAX_FORECAST_AGE
+from .inventory_timeline import receipt_schedule, simulate_inventory, snapshot_receipt, stock_events, valid_units
 from .insights_api import forecast_alerts, forecast_signals, observed_stock_demand
 from .ledger import outstanding_orders
 from .purchase_invoices import CURRENCY_SCALES
 from .purchase_models import PurchaseOrder, PurchaseOrderLine
 from .replenishment_api import evidence_reader
 from .replenishment_export import digest
-from .replenishment import total_if_complete
+from .replenishment import ORDER_LIMIT, total_if_complete
 from .stock_review import StockThresholds, assess_stock
 from .supplier_models import DatasetStockMapping
 from .supply import forecast_evidence, models_for, supply_context
@@ -62,6 +63,39 @@ def purchase_status(reader, version, keys, today):
     details.sort(key=lambda row: (row["promised_date"], row["order"], row["product"], row["store"] or ""))
     return {"orders": len(order_ids) if ids else None, "mapped": len(ids), "overdue": len(details),
             "delays": details[:20]}, schedules, {key: stock_id for stock_id, key in ids.items()}
+
+
+def exposure_receipts(stock, orders, as_of, today):
+    if stock["source_kind"] == "ledger":
+        receipts, note = receipt_schedule(stock, as_of, HORIZON)
+        return receipts, note, False
+
+    quantity = stock.get("inbound_units")
+    arrival = stock.get("arrival_date")
+    if quantity is not None and not valid_units(quantity, ORDER_LIMIT):
+        return None, "Snapshot inbound quantity is outside the supported range.", False
+    if quantity is None and arrival:
+        return None, "Snapshot inbound has a date but its quantity is unknown.", False
+    day, note = snapshot_receipt(stock, as_of, date.max.toordinal() - as_of)
+    if note:
+        return None, note, False
+    if day is not None and orders:
+        # The snapshot carries no order line identifier. A match in date and units
+        # cannot establish whether these are the same shipment.
+        return None, "Snapshot inbound cannot be reconciled with open orders for this item.", True
+    if day is not None:
+        return ({day: quantity} if day <= HORIZON else {}), None, False
+
+    receipts = {}
+    for line in orders:
+        units = line["units"]
+        arrival_day = date.fromisoformat(line["date"]).toordinal()
+        if not valid_units(units) or arrival_day <= max(as_of, today):
+            return None, "An open purchase order needs a verified quantity and future delivery date.", False
+        offset = arrival_day - as_of
+        if offset <= HORIZON:
+            receipts[offset] = receipts.get(offset, 0) + units
+    return receipts, None, False
 
 
 def command_router(engine, processed, artifacts, read_only):
@@ -123,12 +157,16 @@ def dashboard_report(body, reader, engine, processed, artifacts, read_only, live
         invalid = ctx.inventory.invalid_demand_days.get(key, set())
         _, unit_cost = (acquisition_cost(reader, dataset.version, key, body.currency, max(1, as_of - 179), as_of)
                         if body.currency and not read_only and stock["source_kind"] != "simulated" else (None, None))
-        overlap = stock["source_kind"] != "ledger" and bool(schedules.get(mapping.get(key)))
+        orders = schedules.get(mapping.get(key), ())
+        receipts, inbound_note, overlap = exposure_receipts(stock, orders, as_of, today.toordinal())
         finance = financial_metrics(observations[key], stock, {},
             {day for day in invalid if start.toordinal() <= day <= end.toordinal()},
             start.toordinal(), end.toordinal(), unit_cost, None, None, False, [], HORIZON)
-        exposure = financial_metrics([], stock, {}, set(), as_of, as_of, None, None, None, False,
-                                     [] if overlap else usable, HORIZON)
+        timeline = (simulate_inventory(stock["units"], usable[:HORIZON], receipts=receipts)
+                    if stock["provenance"] == "observed" and receipts is not None else [])
+        unmet = fsum(day.unmet for day in timeline) if len(timeline) == HORIZON else None
+        first_unmet = stock_events(timeline)[1] if unmet is not None else None
+
         observed = observed_stock_demand(ctx, key, max(1, as_of - 89))
         review = assess_stock(stock, observed, as_of, 90, StockThresholds(), usable, model, unit_cost)
         signals = forecast_alerts(models.get(key))
@@ -140,22 +178,22 @@ def dashboard_report(body, reader, engine, processed, artifacts, read_only, live
         for name, value in {
             "recorded_revenue": finance["recorded_revenue"] if body.confirmed_sales_currency else None,
             "inventory_value": finance["current_inventory_value"],
-            "stockout_exposure": exposure["forecast_unmet_units"], "excess_stock": review["excess_units"],
+            "stockout_exposure": unmet, "excess_stock": review["excess_units"],
             "blocked_capital": review["blocked_capital"], "forecast_units": projected,
         }.items():
             metrics[name].append(value)
         if today.toordinal() - as_of > MAX_FORECAST_AGE:
             review["notes"].append("Historical assessment is stale for live decisions.")
-        if overlap:
-            review["notes"].append("Snapshot inbound cannot be reconciled with open orders for this item.")
+        if inbound_note:
+            review["notes"].append(inbound_note)
         rows.append({"product": key[0], "store": key[1], "stock": stock["units"], "stock_source": stock["source_kind"],
                      "stock_date": stock["source_date"], "assessment_date": day_string(as_of),
                      "forecast_origin": model["origin"] if model else None, "forecast_note": note,
-                     "unmet": exposure["forecast_unmet_units"], "excess": review["excess_units"],
+                     "unmet": unmet, "excess": review["excess_units"],
                      "signals": signals, "warnings": review["notes"], "monitoring": monitoring,
                      **({"demand_observed_through": day_string(demand_as_of)} if demand_as_of else {}),
                      "flags": review["flags"], "dead_evidence": stock["units"] == 0 or all(day in observed for day in range(as_of - 59, as_of + 1)),
-                     "first_unmet_day": exposure["first_unmet_day"], "stock_observed": stock["provenance"] == "observed",
+                     "first_unmet_day": first_unmet, "stock_observed": stock["provenance"] == "observed",
                      "forecast_ready": projected is not None, "purchasing_overlap": overlap if key in mapping else None,
                      "overdue_days": max(((today - date.fromisoformat(line["date"])).days
                          for line in schedules.get(mapping.get(key), [])), default=0) if key in mapping else None})
@@ -173,6 +211,7 @@ def dashboard_report(body, reader, engine, processed, artifacts, read_only, live
                 "commitments": [[item["line_id"], item["order_revision"], item["date"], str(item["units"])]
                                 for item in schedules.get(mapping.get(key), [])],
             })
+        exposure = {"forecast_unmet_units": unmet, "first_unmet_day": first_unmet, "estimated_stockout_cost": None}
         finding = recommend(key, {"abc": None, "xyz": None}, review, exposure,
             {"monitoring_priority": None, "review_days": None, "warnings": []}, signals, None, body.currency, None)
         if finding and finding["impact"] and finding["topic"] == "excess":
