@@ -1,3 +1,5 @@
+import { formatCurrency } from './ui/format'
+import { CurrencySelect } from './ui/CurrencySelect'
 import { useEffect, useState, type FormEvent } from 'react'
 import { formatValue } from './ui/format'
 
@@ -111,7 +113,7 @@ export function SubscriptionPanel({ owner }: { owner: boolean }) {
         <form className="cc-filters" onSubmit={bill}>
           <label>Reference<input name="reference" maxLength={120} required /></label>
           <label>Amount<input name="amount" inputMode="decimal" type="number" min="0" step="0.001" required /></label>
-          <label>Currency code<input name="currency" pattern="[A-Z]{3}" maxLength={3} required /></label>
+          <label>Currency code<CurrencySelect name="currency" required /></label>
           <label>Period start<input name="period_start" type="date" required /></label>
           <label>Period end<input name="period_end" type="date" required /></label>
           <button type="submit" className="button" disabled={busy}>Record billing reference</button>
@@ -121,7 +123,7 @@ export function SubscriptionPanel({ owner }: { owner: boolean }) {
         <h3>Recent billing records</h3>
         <p>Payment status is entered by an operator. StockWise does not verify or collect payment.</p>
         {view.billing.length ? <ul className="workflow-timeline">{view.billing.map(row => <li key={row.id}>
-          <strong>{row.reference}</strong> · {row.currency} {row.amount} · {row.period_start} to {row.period_end}
+          <strong>{row.reference}</strong> · {formatCurrency(Number(row.amount), row.currency)} · {row.period_start} to {row.period_end}
           {' · '}{row.payment_status === 'operator_confirmed' ? 'Operator confirmed' : 'Unconfirmed'}
           {view.can_manage && row.payment_status === 'unconfirmed' && (toConfirm === row.id
             ? <p><button type="button" className="button" disabled={busy} onClick={() => void mutate('/billing/' + row.id + '/confirm', 'PUT')}>Confirm recorded payment</button>

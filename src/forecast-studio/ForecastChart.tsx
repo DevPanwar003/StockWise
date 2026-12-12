@@ -1,7 +1,8 @@
+import { summaryUnits as units } from '../ui/format'
 import { useRef, useState } from 'react'
 import { Download } from 'lucide-react'
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { compact, dayLabel, units } from '../demand-analytics/api'
+import { compact, dayLabel } from '../demand-analytics/api'
 import { saveFile, type Forecast } from './api'
 
 export function ForecastChart({ data }: { data: Forecast }) {

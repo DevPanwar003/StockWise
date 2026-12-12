@@ -1,3 +1,5 @@
+import { formatCurrency, formatValue } from '../ui/format'
+import { CurrencySelect, supportedCurrencies } from '../ui/CurrencySelect'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { percent, units } from '../demand-analytics/api'
 import { supplierRequest, type SupplierTerm } from '../insights/supplierApi'
@@ -25,6 +27,7 @@ const statuses: Record<string, string> = {
 export function MultiSupplierAdvice({ version }: { version: number }) {
   const [scope, setScope] = useState<Selection | null>(null)
   const [terms, setTerms] = useState<SupplierTerm[]>([])
+  const [allocationCurrency, setAllocationCurrency] = useState('')
   const [chosen, setChosen] = useState<string[]>([])
   const [result, setResult] = useState<Result | null>(null)
   const [busy, setBusy] = useState(false)
@@ -40,7 +43,7 @@ export function MultiSupplierAdvice({ version }: { version: number }) {
 
   async function load(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    reset(); setScope(null); setTerms([]); setChosen([]); setLookupNotice('')
+    reset(); setScope(null); setTerms([]); setChosen([]); setAllocationCurrency(''); setLookupNotice('')
     const data = new FormData(event.currentTarget)
     const next = { product: String(data.get('product')), store: String(data.get('store')) || null }
     const query = new URLSearchParams({ version: String(version), product: next.product })
@@ -93,6 +96,10 @@ export function MultiSupplierAdvice({ version }: { version: number }) {
     }
   }
 
+  const quoteCurrencies = [...new Set(terms.map(term => term.currency).filter(code => supportedCurrencies.includes(code)))]
+  const selectedCurrency = allocationCurrency || (quoteCurrencies.length === 1 ? quoteCurrencies[0] : '')
+  const mixedQuotes = chosen.some(id => terms.find(term => term.id === id)?.currency !== selectedCurrency)
+
   return <details className="panel rp-rules">
     <summary>Multi-supplier allocation</summary>
     <p className="da-panel-note">Compare saved quotes for one exact stock series. This advice leaves inventory, purchase orders,
@@ -107,7 +114,8 @@ export function MultiSupplierAdvice({ version }: { version: number }) {
     {lookupNotice && <p role="status">{lookupNotice}</p>}
     {scope && terms.length > 0 && <form onSubmit={calculate} onChange={reset}>
       <div className="ins-class-controls">
-        <label>Allocation currency<input name="currency" pattern="[A-Z]{3}" maxLength={3} required placeholder="USD" /></label>
+        <label>Allocation currency<CurrencySelect name="currency" required allowed={quoteCurrencies} value={selectedCurrency}
+          onChange={event => setAllocationCurrency(event.target.value)} /></label>
         <label>Allocation budget<input name="budget" type="number" required min={0} max={1000000000} step=".001" /></label>
         <label>Allocation horizon<select name="horizon" defaultValue="14"><option value="7">7 days</option>
           <option value="14">14 days</option><option value="30">30 days</option></select></label>
@@ -121,7 +129,7 @@ export function MultiSupplierAdvice({ version }: { version: number }) {
           <label><span><input type="checkbox" checked={included} disabled={!included && chosen.length >= 20}
             onChange={() => setChosen(ids => included ? ids.filter(id => id !== term.id) : [...ids, term.id])} />
             Include quote</span></label>
-          <p>{term.unit_cost ?? 'Price unavailable'} {term.currency} per {term.unit} · Pack {term.pack_size} ·
+          <p>Supplier quote {term.unit_cost == null ? 'Unavailable' : formatCurrency(Number(term.unit_cost), term.currency)} per {term.unit} · Pack {term.pack_size} ·
             MOQ {term.minimum_order ?? 'none'} · Maximum {term.max_order ?? 'unconfigured'} · Lead {term.lead_days ?? 'unavailable'} days.</p>
           {included && <>
             <label>Quote confirmed on<input name={'verified' + term.id} type="date" max={today} required /></label>
@@ -131,7 +139,8 @@ export function MultiSupplierAdvice({ version }: { version: number }) {
           </>}
         </fieldset>
       })}
-      <button className="button" type="submit" disabled={busy || !chosen.length}>Calculate supplier allocation</button>
+      <p className="da-panel-note">Allocation requires observed inventory. {mixedQuotes ? 'Choose quotes in the selected allocation currency.' : !chosen.length ? 'Select at least one saved quote to continue.' : ''}</p>
+      <button className="button" type="submit" disabled={busy || !chosen.length || mixedQuotes}>Calculate supplier allocation</button>
     </form>}
     {busy && <p role="status">Loading supplier allocation evidence…</p>}
     {error && <p role="alert">{error}</p>}
@@ -139,15 +148,15 @@ export function MultiSupplierAdvice({ version }: { version: number }) {
       <h3>{statuses[result.status] ?? result.status}</h3>
       {result.reason && <p>{result.reason}</p>}
       {result.history_note && <p>{result.history_note}</p>}
-      {result.quoted_total !== undefined && <p>Quoted spend {result.quoted_total} {result.currency} ·
-        Budget remaining {result.remaining_budget} {result.currency} · Projected shortage {units(result.projected_shortage ?? 0)}
-        {' '}units (before allocation {units(result.baseline_shortage ?? 0)}) · Confirmed inbound {units(result.confirmed_inbound ?? 0)} units.</p>}
+      {result.quoted_total !== undefined && <p>Quoted spend {formatCurrency(Number(result.quoted_total), result.currency)} ·
+        Budget remaining {formatCurrency(result.remaining_budget == null ? null : Number(result.remaining_budget), result.currency)} · Projected shortage {formatValue(result.projected_shortage, units)}
+        {' '}units (before allocation {formatValue(result.baseline_shortage, units)}) · Confirmed inbound {formatValue(result.confirmed_inbound, units)} units.</p>}
       {result.rows.map(row => <p key={row.term_id}><strong>{row.supplier}</strong> · {units(row.quantity)} units ·
         {row.manual ? ' Manual commitment' : ' Optimized'} · Arrival {row.arrival_date} ({row.arrival_source}) ·
-        Quoted total {row.quoted_total} {result.currency}.</p>)}
+        Quoted total {formatCurrency(Number(row.quoted_total), result.currency)}.</p>)}
       {result.offers.map(row => <p key={row.term_id}>{row.supplier ?? 'Saved quote'} · {row.reason ??
         `Historical OTIF ${row.otif == null ? 'unavailable' : percent(row.otif)} (${row.due_lines ?? 0} due lines).`}
-        {row.actual_invoiced_unit_price != null && ` Historical invoiced unit price net of credits, before tax and discounts: ${row.actual_invoiced_unit_price} ${result.currency}.`}</p>)}
+        {row.actual_invoiced_unit_price != null && ` Historical invoiced unit price net of credits, before tax and discounts: ${formatCurrency(Number(row.actual_invoiced_unit_price), result.currency)}.`}</p>)}
     </section>}
   </details>
 }

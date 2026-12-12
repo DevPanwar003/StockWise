@@ -1,3 +1,4 @@
+import { CurrencySelect } from '../ui/CurrencySelect'
 import { useEffect, useState } from 'react'
 import { supplierRequest, type Page, type Supplier } from '../insights/supplierApi'
 import { useReadOnly } from '../capabilities'
@@ -44,7 +45,7 @@ export function JointSafetyStock({ value, onChange }: { value: JointOptions | nu
         <option value="">Select supplier</option>
         {suppliers.map(row => <option key={row.id} value={row.id}>{row.code} · {row.name}</option>)}
       </select></label>
-      <label><span>Supplier history currency</span><input required pattern="[A-Z]{3}" maxLength={3} value={value.currency}
+      <label><span>Supplier history currency</span><CurrencySelect required value={value.currency}
         onChange={event => onChange({ ...value, currency: event.target.value.toUpperCase() })} /></label>
       <label><span>Maximum modeled lead days</span><input required type="number" min={1} max={30}
         value={Number.isNaN(value.max_lead_days) ? '' : value.max_lead_days}

@@ -1,3 +1,4 @@
+import { CurrencySelect } from '../ui/CurrencySelect'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { amount } from '../demand-analytics/api'
 
@@ -72,7 +73,7 @@ export function SupplierComparison({ version, product, store, category, onCompar
     <p className="da-panel-note">Compare entered quotes for the same product, store, quantity and currency. Totals exclude freight, taxes and fees. Quotes remain in this panel and leave purchase plans intact.</p>
     <form onSubmit={compare}>
       <div className="ins-class-controls">
-        <label>Currency code<input required value={currency} placeholder="USD" maxLength={3} pattern="[A-Za-z]{3}"
+        <label>Currency code<CurrencySelect required value={currency}
           onChange={event => { reset(); setCurrency(event.target.value.toUpperCase()) }} /></label>
         <label>Requested units<input required type="number" min={1} max={1000000} step="1" value={quantity}
           onChange={event => { reset(); setQuantity(event.target.value) }} /></label>

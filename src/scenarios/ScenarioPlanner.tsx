@@ -1,3 +1,4 @@
+import { CurrencySelect } from '../ui/CurrencySelect'
 import { formatTimestamp } from '../ui/format'
 import { WorkflowNav } from '../ui/Workflow'
 import { Fragment, useEffect, useState, type FormEvent } from 'react'
@@ -293,7 +294,7 @@ export default function ScenarioPlanner() {
             placeholder="No supplier quote" onChange={event => setQuote(event.target.value)} /></label>
         </div>
         <div className="sc-shared">
-          <label>Scenario currency<input pattern="[A-Z]{3}" maxLength={3} value={currency} placeholder="USD" onChange={e => setCurrency(e.target.value.toUpperCase())} /></label>
+          <label>Scenario currency<CurrencySelect value={currency} onChange={e => setCurrency(e.target.value.toUpperCase())} /></label>
           <label>Holding cost per unit per day<input type="number" min={0} max={100000} step=".001" value={holding} onChange={e => setHolding(e.target.value)} /></label>
           <label>Shortage cost per unmet unit<input type="number" min={0} max={100000} step=".001" value={shortage} onChange={e => setShortage(e.target.value)} /></label>
           <label>Shared manual order units<input type="number" min={0} max={1000000} value={manualUnits} disabled={!exactProduct} onChange={e => setManualUnits(e.target.value)} /></label>

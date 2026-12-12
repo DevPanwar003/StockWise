@@ -1,3 +1,5 @@
+import { formatCurrency } from '../ui/format'
+import { CurrencySelect } from '../ui/CurrencySelect'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { units } from '../demand-analytics/api'
 import type { Inputs } from './api'
@@ -89,7 +91,7 @@ export function TransferAdvice({ version, product = '', plannerInputs }: {
         <label>Transfer product ID<input name="product" required maxLength={4096} defaultValue={product} /></label>
         <label>Transfer analysis horizon<select name="horizon" defaultValue="14"><option value="7">7 days</option>
           <option value="14">14 days</option><option value="30">30 days</option></select></label>
-        <label>Transfer comparison currency<input name="currency" pattern="[A-Z]{3}" maxLength={3} placeholder="USD" /></label>
+        <label>Transfer comparison currency<CurrencySelect name="currency" /></label>
         <label><span><input name="each" required type="checkbox" /> These exact store mappings share the same product and each unit</span></label>
       </div>
       {routes.map((id, index) => <fieldset key={id} className="ins-class-controls">
@@ -109,7 +111,7 @@ export function TransferAdvice({ version, product = '', plannerInputs }: {
         }}>Remove route {index + 1}</button>}
       </fieldset>)}
       <p className="da-panel-note">Arrival days start the day after assessment. Compare purchase quotes applicable to the same units and currency.
-        Cost estimates exclude donor inventory value and unentered charges.</p>
+        Recommendations require observed inventory. Cost estimates exclude donor inventory value and unentered charges.</p>
       <button className="da-text-button" type="button" disabled={routes.length >= 20} onClick={() => {
         reset(); const id = next.current++; setRoutes(rows => [...rows, id])
       }}>Add transfer route</button>
@@ -122,7 +124,7 @@ export function TransferAdvice({ version, product = '', plannerInputs }: {
 }
 
 function TransferResults({ report }: { report: Report }) {
-  const cost = (value: string | null) => value === null ? 'Unavailable' : value + ' ' + (report.currency ?? '')
+  const cost = (value: string | null) => formatCurrency(value === null ? null : Number(value), report.currency)
   return <section aria-label="Transfer recommendations">
     <p className="da-panel-note">{report.product} · {report.as_of} · {report.horizon}-day projection</p>
     {report.sites.map(site => <p className="da-panel-note" key={site.store}><strong>{site.store}</strong> · {site.reason ??

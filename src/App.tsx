@@ -41,6 +41,7 @@ class PageBoundary extends Component<{ children: ReactNode; name: string }, { fa
 const nextSteps: Record<string, [string, string][]> = {
   '/settings': [['/data-center#business-imports', 'Import business data']],
   '/data-center': [['/settings', 'Assess data readiness'], ['/forecast-studio', 'Review forecasts']],
+  '/promotion-lab': [['/scenario-planner', 'Simulate promotion assumptions']],
   '/forecast-studio': [['/data-center', 'Check sales and inventory inputs'], ['/inventory-risk', 'Review inventory risk']],
   '/inventory-risk': [['/data-center', 'Reconcile inventory evidence'], ['/replenishment', 'Review replenishment options']],
   '/replenishment': [['/decisions#decision-proposal', 'Request a decision review'], ['/replenishment#rp-orders', 'Orders, receipts and invoices'], ['/reports', 'Review reports']],

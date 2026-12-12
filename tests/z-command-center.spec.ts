@@ -15,7 +15,7 @@ test('command center applies exact scope and shows evidence coverage', async ({ 
   await page.goto('/command-center')
   await expect(page.getByRole('heading', { name: 'Business Command Center' })).toBeVisible()
   await page.getByLabel('Exact store ID').fill('North')
-  await page.getByLabel('Reporting currency').fill('USD')
+  await page.getByLabel('Reporting currency').selectOption('USD')
   await page.getByLabel('Source sales use this currency').check()
   await page.getByRole('button', { name: 'Apply filters' }).click()
   await expect(page.getByRole('navigation', { name: 'Workflow sections' }).getByRole('link', { name: 'Series evidence' })).toBeVisible()

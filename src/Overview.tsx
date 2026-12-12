@@ -1,5 +1,8 @@
+import { loadReport, type DemandResponse } from './demand-analytics/api'
+import { calendarDay, summaryUnits } from './ui/format'
+import { useSession } from './SessionGate'
 import { TableRegion } from './ui/TableRegion'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Activity, ArrowUpRight, Boxes, CalendarDays, ChevronDown, ChevronRight, Database, DollarSign, FlaskConical, Package, PackagePlus, ShieldAlert, ShoppingBag, type LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -53,9 +56,49 @@ export default function Overview() {
   const [period, setPeriod] = useState<Period>('30 days')
   const sample = sales[period]
   const reduceMotion = useReducedMotion()
+  const { can, tenant } = useSession()
+  const [revision, setRevision] = useState(0)
+  const [workspace, setWorkspace] = useState<{ data?: DemandResponse; error?: string }>({})
+  useEffect(() => {
+    const controller = new AbortController()
+    setWorkspace({})
+    void loadReport({}, 'month', 0, controller.signal)
+      .then(data => { if (!controller.signal.aborted) setWorkspace({ data }) })
+      .catch(error => { if (!controller.signal.aborted) setWorkspace({ error: error.message }) })
+    return () => controller.abort()
+  }, [revision, tenant])
+
+  const { data, error } = workspace
+  if (!data || data.dataset) {
+    const report = data?.report
+    return <div className="overview">
+      <header className="overview-head"><div><h1>Overview</h1><p>Active workspace sales and planning.</p></div></header>
+      {!data && (error
+        ? <div className="panel cc-card"><p role="alert">{error}</p><button className="button" onClick={() => setRevision(value => value + 1)}>Retry workspace summary</button></div>
+        : <p role="status">Loading workspace sales…</p>)}
+      {data?.dataset && <div className="dataset-status"><Database size={17} aria-hidden /><strong>Active dataset v{data.dataset.version}</strong>
+        <span>{data.dataset.filename}</span><Link to="/command-center">Open Command Center <ChevronRight size={15} aria-hidden /></Link></div>}
+      {data?.dataset && !report && <p role="status">The active dataset has no sales summary available.</p>}
+      {report && <>
+        <p>{calendarDay(report.start)} – {calendarDay(report.end)} · Validated sales records</p>
+        <div className="kpi-grid">
+          <Kpi title="Units sold" value={summaryUnits(report.summary.units)} detail="Recorded sales volume" icon={ShoppingBag} tone="blue" />
+          <Kpi title="Products sold" value={summaryUnits(report.summary.distinct_products)} detail="Distinct product IDs" icon={Boxes} tone="violet" />
+          <Kpi title="Sales records" value={summaryUnits(report.summary.records)} detail="Included in this summary" icon={Database} tone="good" />
+        </div>
+        <Panel id="workspace-actions" title="Continue planning">
+          <p className="da-panel-note">Confirm the source sales currency in Command Center to view recorded revenue.</p>
+          <div className="quick-links">{quickActions.filter(({ to }) =>
+            to === '/data-center' ? can('data') : to === '/replenishment' ? can('plan') : true
+          ).map(({ title, to, icon: Icon }) =>
+            <Link key={to} to={to}><span className="row-icon good"><Icon size={16} aria-hidden /></span><strong>{title}</strong><ChevronRight size={16} aria-hidden /></Link>)}</div>
+        </Panel>
+      </>}
+    </div>
+  }
   return <LazyMotion features={domAnimation}><m.div className="overview" initial={reduceMotion ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }}>
     <div className="overview-head">
-      <div><h1>Overview</h1><p>Sales and inventory at a glance.</p></div>
+      <div><h1>Overview</h1><p>Illustrative sales and inventory dashboard.</p></div>
       <div className="overview-controls"><CalendarDays size={16} aria-hidden /><div className="period-control">
         <select aria-label="Sales period" value={period} onChange={event => {
           const next = periods.find(option => option === event.target.value)
@@ -65,7 +108,7 @@ export default function Overview() {
       </div><span className="period-date">{sample.range}</span></div>
     </div>
 
-    <div className="dataset-status"><FlaskConical size={17} aria-hidden /><strong>Demo dataset</strong><span>Illustrative retail figures from June 2025. Command Center shows active workspace evidence.</span><Link to="/command-center">Open Command Center <ChevronRight size={15} aria-hidden /></Link></div>
+    <div className="dataset-status"><FlaskConical size={17} aria-hidden /><strong>Demo dataset</strong><span>No active dataset. The figures below are illustrative USD sample data from June 2025.</span><Link to="/command-center">Open Command Center <ChevronRight size={15} aria-hidden /></Link></div>
 
     <div className="kpi-grid">
       <Kpi title="Sales revenue" value={sample.revenue} change={sample.changes[0]} detail="vs. previous period" icon={DollarSign} tone="good" />

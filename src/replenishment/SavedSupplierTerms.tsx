@@ -1,3 +1,4 @@
+import { formatCurrency } from '../ui/format'
 import { useEffect, useRef, useState } from 'react'
 import { useReadOnly } from '../capabilities'
 import { supplierRequest, type SupplierTerm } from '../insights/supplierApi'
@@ -92,7 +93,7 @@ export function SavedSupplierTerms({ version, product, store, values, leadDays, 
       }}><option value="">Select a supplier quote</option>
         {result.rows.map(row => <option key={row.id} value={row.id}>{row.supplier_name} · {row.supplier_sku} · {row.currency}</option>)}</select></label>}
       {term && <>
-        <p>{term.unit_cost ?? 'Cost unavailable'} {term.currency} per {term.unit} · Pack {term.pack_size} ·
+        <p>Supplier quote {formatCurrency(term.unit_cost == null ? null : Number(term.unit_cost), term.currency)} per {term.unit} · Pack {term.pack_size} ·
           {' '}Minimum {term.minimum_order ?? 'unconfigured'} · Maximum {term.max_order ?? 'unconfigured'} ·
           {' '}Quoted lead {term.lead_days ?? 'unavailable'} days.</p>
         {term.unit !== 'each' ? <p>Replenishment copies only terms quoted per each. Verify a unit conversion before entering other terms manually.</p> : <>

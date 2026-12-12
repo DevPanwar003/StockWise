@@ -1,3 +1,4 @@
+import { CurrencySelect } from '../ui/CurrencySelect'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { amount, units } from '../demand-analytics/api'
@@ -65,7 +66,7 @@ export function ExecutiveRecommendations({ scope }: { scope: object }) {
     <form className="ins-class-controls" onSubmit={evaluate}>
       <label>Recommendation lead days<input type="number" min="1" max="30" step="1" value={lead}
         onChange={event => { reset(); setLead(event.target.value) }} /></label>
-      <label>Impact currency<input maxLength={3} pattern="[A-Za-z]{3}" required={penalty !== ''} placeholder="If all estimates share one currency"
+      <label>Impact currency<CurrencySelect required={penalty !== ''}
         value={currency} onChange={event => { reset(); setCurrency(event.target.value.toUpperCase()) }} /></label>
       <label>Assumed stockout cost per unit<input type="number" min="0" max="100000" step=".01" value={penalty}
         onChange={event => { reset(); setPenalty(event.target.value) }} /></label>

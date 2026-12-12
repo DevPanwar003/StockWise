@@ -2,7 +2,7 @@
 .cc-filters, .cc-kpis, .cc-grid { display: grid; gap: 12px; }
 .cc-filters { grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); align-items: end; }
 .cc-filters label { display: grid; gap: 6px; }
-.cc-filters input:not([type="checkbox"]) { width: 100%; }
+.cc-filters :is(input:not([type="checkbox"]), select) { width: 100%; min-width: 0; }
 .cc-filters .cc-check { display: flex; align-items: center; gap: 8px; }
 .cc-kpis { grid-template-columns: repeat(auto-fit,minmax(165px,1fr)); }
 .cc-grid { grid-template-columns: minmax(0,2fr) minmax(0,1fr); }

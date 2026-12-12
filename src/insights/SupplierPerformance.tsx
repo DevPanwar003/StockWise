@@ -1,3 +1,4 @@
+import { CurrencySelect } from '../ui/CurrencySelect'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { HistoricalLeadTimeEvidence, leadDate, type HistoricalLeadTime } from './HistoricalLeadTime'
 import { percent, units } from '../demand-analytics/api'
@@ -75,7 +76,7 @@ export function SupplierPerformance({ version }: { version?: number }) {
           onChange={e => { clear(); setStart(e.target.value) }} /></label>
         <label>Performance end<input type="date" required min={start} max={dateAt(0)} value={end}
           onChange={e => { clear(); setEnd(e.target.value) }} /></label>
-        <label>Performance currency<input pattern="[A-Z]{3}" maxLength={3} required value={currency} placeholder="USD"
+        <label>Performance currency<CurrencySelect required value={currency}
           onChange={e => { clear(); setCurrency(e.target.value.toUpperCase()) }} /></label>
         <label>Performance product ID<input maxLength={4096} value={product} placeholder="All products"
           onChange={e => { clear(); setProduct(e.target.value) }} /></label>

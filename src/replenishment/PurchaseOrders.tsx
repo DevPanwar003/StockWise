@@ -1,3 +1,5 @@
+import { formatCurrency } from '../ui/format'
+import { CurrencySelect } from '../ui/CurrencySelect'
 import { useSession } from '../SessionGate'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useReadOnly } from '../capabilities'
@@ -201,7 +203,7 @@ export function PurchaseOrders({ version, verified }: { version?: number; verifi
             <button type="button" className="da-text-button" disabled={!supplierOffset} onClick={() => setSupplierOffset(supplierOffset - 100)}>Previous suppliers</button>
             <button type="button" className="da-text-button" disabled={suppliers.next_offset === null}
               onClick={() => setSupplierOffset(suppliers.next_offset ?? 0)}>Next suppliers</button>
-            <label>Order currency<input required pattern="[A-Z]{3}" maxLength={3} value={currency} onChange={event => {
+            <label>Order currency<CurrencySelect required value={currency} onChange={event => {
               setCurrency(event.target.value.toUpperCase()); setLines(previous => previous.map(line => ({ ...line, term_id: '', terms: [] })))
             }} /></label>
           </div>}
@@ -249,7 +251,7 @@ export function PurchaseOrders({ version, verified }: { version?: number; verifi
       </div>
       {order && <section aria-label="Purchase order details" className="ins-class-evidence">
         <h3>{order.order_number} · {order.status.replaceAll('_', ' ')}</h3>
-        <p>{order.supplier.name} · Revision {order.revision} · {order.total} {order.currency}</p>
+        <p>{order.supplier.name} · Revision {order.revision} · {formatCurrency(Number(order.total), order.currency)}</p>
         {order.source_plan_id && <p>Created from verified plan {order.source_plan_id.slice(0, 12)}.</p>}
         <ul>{order.lines.map(line => <li key={line.term_id}>
           {line.product}{line.store !== null && ' · ' + line.store} · Supplier SKU {line.supplier_sku} · {line.quantity} × {line.unit_cost}

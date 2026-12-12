@@ -14,7 +14,7 @@ test('Report Center schedules, generates, prints and downloads a snapshot', asyn
   } })).ok()).toBeTruthy()
   await page.goto('/reports')
   await page.getByLabel('Report product ID').fill('0055')
-  await page.getByLabel('Report currency').fill('USD')
+  await page.getByLabel('Report currency').selectOption('USD')
   await page.getByLabel('Recorded sales use this currency').check()
   await page.getByLabel('Enable report schedule').check()
   await page.getByRole('button', { name: 'Save report schedule' }).click()

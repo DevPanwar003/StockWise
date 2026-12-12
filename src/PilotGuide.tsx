@@ -1,3 +1,4 @@
+import { CurrencySelect } from './ui/CurrencySelect'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
@@ -74,7 +75,7 @@ export function PilotGuide({ hasProfile, hasSales, canImport, canAdmin }: {
       }}>
         <label>Business name<input name="name" required maxLength={120} defaultValue={registrationExample.name} /></label>
         <label>Industry<input name="industry" required maxLength={100} defaultValue={registrationExample.industry} /></label>
-        <label>Business currency code<input name="currency" required maxLength={3} pattern="[A-Z]{3}" defaultValue={registrationExample.currency} /></label>
+        <label>Business currency code<CurrencySelect name="currency" required defaultValue={registrationExample.currency} /></label>
         <label>IANA business timezone<input name="timezone" required maxLength={80} defaultValue={registrationExample.timezone} /></label>
         <label>Business locale<input name="locale" required maxLength={35} defaultValue={registrationExample.locale} /></label>
         <label>Country or region code<input name="region" required maxLength={2} pattern="[A-Z]{2}" defaultValue={registrationExample.region} /></label>

@@ -1,3 +1,4 @@
+import { CurrencySelect } from './ui/CurrencySelect'
 import { formatTimestamp } from './ui/format'
 import { EvidenceState } from './ui/PageState'
 import { StatusTag, WorkflowNav } from './ui/Workflow'
@@ -105,7 +106,10 @@ export default function ReportCenter() {
           <label>Run time (UTC)<input type="time" name="time" defaultValue={time} required /></label>
           <label>Report product ID<input name="product" maxLength={4096} defaultValue={schedule.product ?? ''} /></label>
           <label>Report store ID<input name="store" maxLength={4096} defaultValue={schedule.store ?? ''} /></label>
-          <label>Report currency<input name="currency" maxLength={3} pattern="[A-Za-z]{3}" defaultValue={schedule.currency ?? ''} /></label>
+          <label>Report currency<CurrencySelect name="currency" defaultValue={schedule.currency ?? ''} onChange={event => {
+            const confirmed = event.currentTarget.form?.elements.namedItem('confirmed')
+            if (confirmed instanceof HTMLInputElement) confirmed.checked = false
+          }} /></label>
           <label className="cc-check"><input type="checkbox" name="confirmed" defaultChecked={schedule.confirmed_sales_currency} /> Recorded sales use this currency</label>
           <button className="button" disabled={busy || !can('schedule')}>Save report schedule</button>
         </form>

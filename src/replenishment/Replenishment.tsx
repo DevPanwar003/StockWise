@@ -1,10 +1,11 @@
+import { summaryUnits as units } from '../ui/format'
 import { formatTimestamp } from '../ui/format'
 import { StatusTag, WorkflowNav } from '../ui/Workflow'
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Database, Download, PackagePlus } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { InventorySourceNotice, inventorySourceLabel } from '../InventorySourceNotice'
-import { units, percent, amount } from '../demand-analytics/api'
+import { percent, amount } from '../demand-analytics/api'
 import { saveFile } from '../forecast-studio/api'
 import { ReplenishmentError, request, verifiedCsv, type Dataset, type ExactScope, type Inputs, type LeadQuote, type QuoteReference, type QuoteSources, type QuotedField, type Plan, type Row } from './api'
 import '../demand-analytics/demand.css'
@@ -394,7 +395,7 @@ export default function Replenishment() {
             <label><input type="checkbox" checked={proxy} onChange={event => { setProxy(event.target.checked); setDirty(true) }} /> Use observed selling price as a cost proxy</label>
             <button type="submit" className="button rp-submit">{(exportState === 'stale' || exportState === 'unverifiable') ? 'Recalculate plan' : 'Calculate purchase plan'}</button>
           </div>
-          <p className="rp-note">Orders use whole units and respect configured pack sizes. Leave missing supplier constraints blank. Costs and budget share one unspecified currency.</p>
+          <p className="rp-note">Orders use whole units and respect configured pack sizes. Leave missing supplier constraints blank. Enter manual costs and budget in the same currency. Saved supplier terms retain the recorded quote currency. The selling-price proxy is an estimate.</p>
           <InventorySourceNotice dataset={dataset} className="rp-note" />
         </section>
         {loading && <p className="da-status" role="status">Calculating order quantities and checking constraints…</p>}

@@ -1,8 +1,9 @@
+import { CurrencySelect } from './ui/CurrencySelect'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { StatusTag, WorkflowNav } from './ui/Workflow'
 import { Link } from 'react-router-dom'
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { formatCurrency, formatValue as fmt, units } from './ui/format'
+import { formatCurrency, formatValue as fmt, summaryUnits as units } from './ui/format'
 import { inventorySourceLabel } from './InventorySourceNotice'
 import './demand-analytics/demand.css'
 import './command-center.css'
@@ -82,7 +83,10 @@ export default function CommandCenter() {
         <label>Exact product ID<input name="product" maxLength={4096} placeholder="All products" /></label>
         <label>Exact store ID<input name="store" maxLength={4096} placeholder="All stores" /></label>
         <label>Sales start<input type="date" name="start" /></label><label>Sales end<input type="date" name="end" /></label>
-        <label>Reporting currency<input name="currency" pattern="[A-Za-z]{3}" maxLength={3} placeholder="USD" /></label>
+        <label>Reporting currency<CurrencySelect name="currency" onChange={event => {
+          const confirmed = event.currentTarget.form?.elements.namedItem('confirmed')
+          if (confirmed instanceof HTMLInputElement) confirmed.checked = false
+        }} /></label>
         <label className="cc-check"><input type="checkbox" name="confirmed" /> Source sales use this currency</label>
         <button type="submit" className="button" disabled={loading}>Apply filters</button>
       </div>

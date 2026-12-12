@@ -37,6 +37,7 @@ function dateFormat(options: Intl.DateTimeFormatOptions, language = locale()) {
 
 export const number = (value: number, maximumFractionDigits = 6) => numberFormat({ maximumFractionDigits }).format(value)
 export const units = (value: number) => number(value)
+export const summaryUnits = (value: number) => number(value, 2)
 export const amount = (value: number) => numberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)
 export const percent = (value: number) => numberFormat({ style: 'percent', maximumFractionDigits: 1 }).format(value)
 export const compact = (value: number) => numberFormat({ notation: 'compact', maximumFractionDigits: 1 }).format(value)
@@ -45,8 +46,8 @@ export const formatValue = (value: number | null | undefined, formatter = units)
 
 export function formatCurrency(value: number | null | undefined, currency: string | null | undefined) {
   if (value == null || !Number.isFinite(value) || !currency || !/^[A-Z]{3}$/.test(currency)) return unavailable
-  const format = numberFormat({ style: 'currency', currency, currencyDisplay: 'code' })
-  const digits = format.formatToParts(value).filter(part => part.type !== 'currency').map(part => part.value).join('').trim()
+  const { minimumFractionDigits, maximumFractionDigits } = numberFormat({ style: 'currency', currency }).resolvedOptions()
+  const digits = numberFormat({ minimumFractionDigits, maximumFractionDigits }).format(value === 0 ? 0 : value)
   return digits + ' ' + currency
 }
 

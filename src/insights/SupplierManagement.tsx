@@ -1,3 +1,4 @@
+import { CurrencySelect } from '../ui/CurrencySelect'
 import { useEffect, useState, type FormEvent } from 'react'
 import { LedgerReconciliation } from './LedgerReconciliation'
 import { SupplierPerformance } from './SupplierPerformance'
@@ -149,7 +150,7 @@ export function SupplierManagement({ version }: { version?: number }) {
           onChange={event => setTerms({ ...terms, supplier_sku: event.target.value })} /></label>
         <label>Order unit<input required maxLength={20} pattern="[a-z][a-z0-9_\-]*" value={terms.unit}
           onChange={event => setTerms({ ...terms, unit: event.target.value })} /></label>
-        <label>Terms currency<input required maxLength={3} pattern="[A-Za-z]{3}" value={terms.currency}
+        <label>Terms currency<CurrencySelect required value={terms.currency}
           onChange={event => setTerms({ ...terms, currency: event.target.value.toUpperCase() })} /></label>
         <label>Saved quoted unit cost<input type="number" min="0" max="100000" step=".01" value={terms.unit_cost}
           onChange={event => setTerms({ ...terms, unit_cost: event.target.value })} /></label>

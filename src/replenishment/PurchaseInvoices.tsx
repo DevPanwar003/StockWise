@@ -1,3 +1,4 @@
+import { formatCurrency } from '../ui/format'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 type Match = {
@@ -95,6 +96,7 @@ export function PurchaseInvoices({ orderId, currency, orderRevision, onChanged }
   const description = (line?: Billable) => line
     ? line.delivery_reference + ' · ' + line.product + (line.store === null ? '' : ' · ' + line.store) : 'Receipt line'
   const byId = new Map(page.billable.map(line => [line.id, line]))
+  const money = (value?: string | null) => formatCurrency(value == null ? null : Number(value), currency)
   return <details className="da-table-details" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Purchase Invoices</summary>
     {open && <>
@@ -123,7 +125,7 @@ export function PurchaseInvoices({ orderId, currency, orderRevision, onChanged }
           }}>Add invoice line</button>
         </fieldset>
         {lines.map((line, i) => <fieldset className="ins-class-controls" disabled={busy} key={line.receipt_line_id}>
-          <legend>{description(byId.get(line.receipt_line_id))} · Agreed unit cost {byId.get(line.receipt_line_id)?.agreed_unit_cost ?? 'unavailable'}</legend>
+          <legend>{description(byId.get(line.receipt_line_id))} · Agreed unit cost {money(byId.get(line.receipt_line_id)?.agreed_unit_cost)}</legend>
           {(['quantity', 'unit_cost', 'tax', 'discount'] as const).map((field, index) => <label key={field}>
             {['Invoiced quantity', 'Invoiced unit cost', 'Tax amount', 'Discount amount'][index]}<input
               type="number" required={index < 2} min={index === 0 ? 1 : 0} max={index === 0 ? 1000000 : index === 1 ? 100000 : 1000000000}
@@ -138,10 +140,10 @@ export function PurchaseInvoices({ orderId, currency, orderRevision, onChanged }
       {!page.rows.length && !loading && <p className="da-panel-note">No invoices recorded for this order.</p>}
       {page.rows.map(invoice => <section key={invoice.id} aria-label={'Invoice ' + invoice.invoice_number}>
         <h4>{invoice.invoice_number} · {invoice.credit_of_id ? 'credit note' : invoice.status} · {invoice.matching_status}</h4>
-        <p>{invoice.invoice_date} · Subtotal {invoice.totals.subtotal} · Tax {invoice.totals.tax} · Discount {invoice.totals.discount}
-          {' '}· Total {invoice.totals.total} {currency}</p>
-        <ul>{invoice.lines.map(line => <li key={line.id}>{line.delivery_reference} · {line.quantity} units · Quoted {line.quoted_unit_cost ?? 'unavailable'}
-          {' '}· Agreed {line.agreed_unit_cost} · Invoiced {line.unit_cost}
+        <p>{invoice.invoice_date} · Subtotal {money(invoice.totals.subtotal)} · Tax {money(invoice.totals.tax)} · Discount {money(invoice.totals.discount)}
+          {' '}· Total {money(invoice.totals.total)}</p>
+        <ul>{invoice.lines.map(line => <li key={line.id}>{line.delivery_reference} · {line.quantity} units · Quoted {money(line.quoted_unit_cost)}
+          {' '}· Agreed {money(line.agreed_unit_cost)} · Invoiced {money(line.unit_cost)}
           {line.discrepancies.map(text => <p key={text}>{text}</p>)}</li>)}</ul>
         {invoice.status === 'draft' && <>
           <button type="button" className="da-text-button" disabled={busy} onClick={() => start(invoice)}>Edit invoice draft</button>

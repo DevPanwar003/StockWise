@@ -1,3 +1,5 @@
+import { formatCurrency } from '../ui/format'
+import { CurrencySelect } from '../ui/CurrencySelect'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { amount, percent, units } from '../demand-analytics/api'
 
@@ -72,7 +74,7 @@ export function FinancialReview({ scope }: { scope: Scope }) {
     <p className="da-panel-note">Recorded revenue reflects sales records. Posted invoice amounts are purchasing records. Stock valuation, margins, holding costs and stockout costs are estimates.
       {' '}{scope.quote ? 'Using the quote entered in ABC–XYZ.' : 'Using matching historical invoice costs when available.'}</p>
     <form className="ins-class-controls" onSubmit={calculate}>
-      <label>Estimate currency<input required maxLength={3} pattern="[A-Za-z]{3}" placeholder="USD" value={currency}
+      <label>Estimate currency<CurrencySelect required value={currency}
         onChange={event => { reset(); setMatched(false); setCurrency(event.target.value.toUpperCase()) }} /></label>
       <label>Annual carrying fraction<input type="number" min="0" max="1" step=".001" placeholder="e.g. 0.20" value={rate}
         onChange={event => { reset(); setRate(event.target.value) }} /></label>
@@ -89,7 +91,7 @@ export function FinancialReview({ scope }: { scope: Scope }) {
     {report && <>
       <p className="da-panel-note">{report.start} to {report.end} · {report.observed_sales_days}/{report.period_days} observed sales days ·
         {' '}{report.inventory_days}/{report.period_days} consistent stock counts.</p>
-      <p className="da-panel-note">{report.acquisition ? <>{report.acquisition.start} to {report.acquisition.end} · Posted purchase cost net of credits: {report.acquisition.net_purchase_cost} {report.currency} before tax, across {report.acquisition.documents} documents and {report.acquisition.net_units} net units. Credited units: {report.acquisition.credited_units}. Net tax: {report.acquisition.net_tax}. Net discount: {report.acquisition.net_discount}.</> : 'No recent posted acquisition costs for this scope and currency.'}</p>
+      <p className="da-panel-note">{report.acquisition ? <>{report.acquisition.start} to {report.acquisition.end} · Posted purchase cost net of credits: {formatCurrency(Number(report.acquisition.net_purchase_cost), report.currency)} before tax, across {report.acquisition.documents} documents and {report.acquisition.net_units} net units. Credited units: {report.acquisition.credited_units}. Net tax: {report.acquisition.net_tax}. Net discount: {report.acquisition.net_discount}.</> : 'No recent posted acquisition costs for this scope and currency.'}</p>
       {report.valuation_period && <p className="da-panel-note">Valuation estimate uses net invoice costs posted from {report.valuation_period.start} to {report.valuation_period.end}.</p>}
       <div className="table-scroll da-table ins-table" tabIndex={0} role="region" aria-label="Financial metrics">
         <table><thead><tr><th scope="col">Metric</th><th scope="col">Value</th><th scope="col">Evidence</th></tr></thead>
@@ -97,7 +99,7 @@ export function FinancialReview({ scope }: { scope: Scope }) {
             const value = report[key]
             const formatted = value === null ? 'Unavailable' : key === 'gross_margin_rate' ? percent(value) :
               key === 'turnover' || key === 'gmroi' ? units(value) + '×' :
-                amount(value) + (key === 'recorded_revenue' && !report.currency_matched ? ' · dataset currency unverified' : ' ' + report.currency)
+                key === 'recorded_revenue' && !report.currency_matched ? amount(value) + ' · dataset currency unverified' : formatCurrency(value, report.currency)
             return <tr key={key}><th scope="row">{label}</th><td>{formatted}</td><td>{source.replace('entered purchase quote', report.valuation_source === 'net_historical_invoice_average' ? 'historical net invoice average' : 'entered purchase quote').replace('quote-based cost of goods sold', 'estimated cost of goods sold')}</td></tr>
           })}</tbody></table>
       </div>
