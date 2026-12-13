@@ -1,0 +1,21 @@
+# Apply after compose.yaml and compose.mtls.yaml. Use registry references pinned by digest.
+services:
+  db:
+    image: ${STOCKWISE_DB_IMAGE:?Set the pinned PostgreSQL image}
+  migrate:
+    image: ${STOCKWISE_API_IMAGE:?Set the pinned API image}
+  api:
+    image: ${STOCKWISE_API_IMAGE:?Set the pinned API image}
+  certificate-signer:
+    image: ${STOCKWISE_API_IMAGE:?Set the pinned API image}
+  frontend:
+    image: ${STOCKWISE_WEB_IMAGE:?Set the pinned frontend image}
+  ingress:
+    image: ${STOCKWISE_WEB_IMAGE:?Set the pinned frontend image}
+volumes:
+  postgres_data:
+    external: true
+    name: ${STOCKWISE_PILOT_DB_VOLUME:?Set the pre-provisioned encrypted database volume}
+  artifact_data:
+    external: true
+    name: ${STOCKWISE_PILOT_ARTIFACT_VOLUME:?Set the pre-provisioned encrypted artifact volume}
