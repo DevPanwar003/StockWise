@@ -1,9 +1,11 @@
+import { planningLink, usePlanningContext } from '../ui/planningContext'
+import { PlanningContextNote } from '../ui/PlanningContextNote'
 import { summaryUnits as units } from '../ui/format'
 import { useSession } from '../SessionGate'
 import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { Database, Download, ShieldAlert } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { InventorySourceNotice, inventorySourceLabel, type InventorySource } from '../InventorySourceNotice'
+import { InventorySourceNotice, inventorySourceLabel, stockEvidenceLabel, type InventorySource } from '../InventorySourceNotice'
 import { percent } from '../demand-analytics/api'
 import { JointEvidence, JointSafetyStock, type JointOptions } from '../replenishment/JointSafetyStock'
 import { csvCell } from '../csv'
@@ -30,7 +32,7 @@ interface Row {
   forecast_note: string
 }
 
-interface Assumptions { joint?: JointOptions | null; lead_days: number; service_level: number; estimate_stock: boolean; scope: string; horizon: 7 | 14 | 30 }
+interface Assumptions { version?: number; selection?: { kind: 'pair'; product: string; store: string | null }; joint?: JointOptions | null; lead_days: number; service_level: number; estimate_stock: boolean; scope: string; horizon: 7 | 14 | 30 }
 interface Report {
   dataset: ({ version: number; filename: string; as_of: string } & InventorySource) | null
   rows: Row[]; matching_series: number; limited: boolean; max_series: number; assumptions: Assumptions
@@ -39,7 +41,7 @@ interface Report {
 const defaults: Assumptions = { lead_days: 7, service_level: .95, estimate_stock: false, scope: '', horizon: 30 }
 const fmt = (value: number | null) => value === null ? '—' : units(value)
 const key = (row: Row) => JSON.stringify([row.product, row.store])
-const sourceLabels = { observed: 'Observed', estimated: 'Estimated', unavailable: 'Unavailable' }
+const sourceLabels = { observed: 'Observed', estimated: 'Estimated', simulated: 'Simulated', stale: 'Older count', unavailable: 'Unavailable' }
 const urgencyOrder = ['stockout', 'below_reorder', 'near_reorder', 'overstock', 'balanced', 'no_demand',
   'buffer_unavailable', 'forecast_unavailable', 'stock_unavailable']
 const sortLabels = [
@@ -75,7 +77,10 @@ function exportRows(rows: Row[], report: Report) {
     `stockwise-inventory-risk-${report.dataset!.as_of}.csv`)
 }
 
-function Details({ row, horizon }: { row: Row; horizon: number }) {
+function Details({ row, horizon, version }: { row: Row; horizon: number; version: number }) {
+  const { demo, tenant, can } = useSession()
+  const workspace = demo ? 'demo' : tenant
+  const scope = { version, product: row.product, store: row.store, origin: row.forecast_model?.origin }
   return <div className="ir-details">
     <div><h3>Stock evidence</h3><p>{row.stock.reason}</p>
       {row.stock.source_date && <p>{row.stock.source_kind === 'ledger' ? 'Reconciled through' : 'Snapshot'} {row.stock.source_date} · {row.stock.source_age_days} days old · {fmt(row.stock.source_units)} units</p>}
@@ -91,7 +96,7 @@ function Details({ row, horizon }: { row: Row; horizon: number }) {
       {row.temporary_shortage && <p>Confirmed inbound restores coverage after a temporary shortage.</p>}
       {row.inbound_note && <p>{row.inbound_note}</p>}
       <h3>Forecast evidence</h3><p>{row.forecast_note} · {row.forecast_days} of {horizon} days predicted.</p>
-      {(!row.forecast_model || row.forecast_model.status === 'stale') && <Link className="da-text-button" to="/forecast-studio">Open Forecast Studio</Link>}
+      {(!row.forecast_model || row.forecast_model.status === 'stale') && <Link className="da-text-button" to={planningLink('/forecast-studio', workspace, scope)}>Open Forecast Studio</Link>}
       {row.forecast_model && <p>{row.forecast_model.name} · Origin {row.forecast_model.origin} ·
         Version <code title={row.forecast_model.version}>{row.forecast_model.version.slice(0, 12)}</code>
         {row.forecast_model.holdout ? ` · One-day holdout MAE ${units(row.forecast_model.holdout.mae)}` : ' · Holdout score unavailable'}</p>}
@@ -102,7 +107,8 @@ function Details({ row, horizon }: { row: Row; horizon: number }) {
     ].map(([label, value]) => <div key={String(label)}><dt>{label}</dt><dd>{fmt(value as number | null)}</dd></div>)}</dl>
     <div><JointEvidence calibration={row.safety_calibration} /><h3>Why this classification</h3><p>{row.risk_reason}</p><p><strong>{row.safety_calibration?.method === 'empirical' ? 'Empirical safety stock' : row.safety_calibration?.method === 'joint_empirical' ? 'Joint safety stock' : 'Automatic safety stock unavailable'}</strong>
       {row.safety_calibration?.source === 'fixed_origin_model_holdout' && ` · ${row.safety_calibration.horizon} days · ${row.safety_calibration.usable_blocks} non-overlapping holdout windows of ${row.safety_calibration.candidate_windows} candidate windows`}.
-      {' '}{row.buffer_note}</p><p>{row.action}</p></div>
+      {' '}{row.buffer_note}</p><p>{row.action}</p>
+      {can('plan') && <Link to={planningLink('/replenishment', workspace, scope)}>Review a purchase plan for this series</Link>}</div>
   </div>
 }
 
@@ -120,7 +126,13 @@ function RiskTable({ report }: { report: Report }) {
   const needle = search.trim().toLowerCase()
   const products = [...new Set(report.rows.map(row => row.product))].sort()
   const stores = [...new Set(report.rows.flatMap(row => row.store === null ? [] : [row.store]))].sort()
-  const matches = report.rows.filter(row => (!risk || row.risk_label === risk) && (!source || row.stock.provenance === source)
+  function matchesSource(row: Row) {
+    if (!source) return true
+    if (row.stock.source_kind === 'simulated') return source === 'simulated'
+    if (source === 'stale') return row.stock.units == null && (row.stock.source_age_days ?? 0) > 0
+    return row.stock.provenance === source
+  }
+  const matches = report.rows.filter(row => (!risk || row.risk_label === risk) && matchesSource(row)
     && (!product || row.product === product) && (!store || row.store === store)
     && [row.product, row.store, row.category].some(value => value?.toLowerCase().includes(needle)))
     .sort((a, b) => {
@@ -155,14 +167,13 @@ function RiskTable({ report }: { report: Report }) {
           <tr><th scope="row"><button type="button" className="da-text-button" aria-expanded={opened === key(row)}
             onClick={() => setOpened(opened === key(row) ? null : key(row))}>{row.product}</button></th>
             <td><span className={`ir-pill ir-${row.risk}`}>{row.risk_label}</span></td>
-            <td>{row.store ?? '—'}</td><td><strong>{fmt(row.stock.units)}</strong><small>{row.stock.source_kind === 'simulated'
-              ? 'DEMO/SIMULATED' : sourceLabels[row.stock.provenance]}</small></td>
+            <td>{row.store ?? '—'}</td><td><strong>{fmt(row.stock.units)}</strong><small>{stockEvidenceLabel(row.stock.units, row.stock.source_kind, row.stock.provenance, row.stock.source_age_days)}</small></td>
             <td>{row.forecast_demand === null ? 'Unavailable' : fmt(row.forecast_demand)}<small>{report.assumptions.horizon} days</small></td>
             <td>{row.average_daily_demand === 0 && row.stock.units !== null ? 'No demand' : fmt(row.days_of_supply)}</td>
             <td>{row.first_depletion_date ??
               (row.current_out_of_stock ? 'Already out of stock' : row.stockout_window_complete ? 'No depletion in window' : 'Unknown')}</td>
             <td>{row.health === null ? '—' : String(Math.round(row.health)) + '/100'}</td><td>{row.action}</td></tr>
-          {opened === key(row) && <tr><td colSpan={9}><Details row={row} horizon={report.assumptions.horizon} /></td></tr>}
+          {opened === key(row) && <tr><td colSpan={9}><Details row={row} horizon={report.assumptions.horizon} version={report.dataset!.version} /></td></tr>}
         </Fragment>)}</tbody>
       </table>
     </div> : <p className="da-panel-note">No rows match your current filters.</p>}
@@ -171,6 +182,7 @@ function RiskTable({ report }: { report: Report }) {
 }
 
 export default function InventoryRisk() {
+  const linked = usePlanningContext()
   const [draft, setDraft] = useState(defaults)
   const [request, setRequest] = useState(defaults)
   const [report, setReport] = useState<Report | null>(null)
@@ -197,6 +209,16 @@ export default function InventoryRisk() {
     return () => controller.abort()
   }, [request, revision])
 
+  useEffect(() => {
+    if (!linked.scope) return
+    const { version, product, store } = linked.scope
+    const exact = { version, selection: { kind: 'pair' as const, product, store } }
+    setDraft(current => ({ ...current, ...exact, scope: '' }))
+    setLoading(true)
+    setError('')
+    setRequest(current => ({ ...current, ...exact, scope: '' }))
+  }, [linked.scope])
+
   function assess(event: FormEvent) {
     event.preventDefault()
     setError('')
@@ -206,16 +228,20 @@ export default function InventoryRisk() {
   }
 
   return <div className="demand-analytics inventory-risk">
-    <div className="overview-head da-heading"><div><h1>Inventory Risk</h1><p>Assess stockout and overstock exposure using observed inventory and saved forecasts.</p></div>
+    <div className="overview-head da-heading"><div><h1>Inventory Risk</h1><p>Assess stockout and overstock exposure using inventory evidence and saved forecasts.</p></div>
       {dataset && <div className="da-version"><Database size={17} aria-hidden /><div>
         <strong>Dataset v{dataset.version} · As of {dataset.as_of}</strong><span title={dataset.filename}>{dataset.filename}</span>
       </div></div>}
     </div>
+    <PlanningContextNote scope={draft.selection ? linked.scope : undefined} warning={linked.warning} />
+    {draft.selection && dataset && <p><Link to={planningLink('/replenishment', linked.workspace,
+      { version: dataset.version, product: draft.selection.product, store: draft.selection.store, origin: report?.rows[0]?.forecast_model?.origin })}>
+      Plan purchases for this product and store</Link></p>}
     {dataset && <section className="panel da-filters" aria-labelledby="ir-assumptions">
       <div className="da-filter-heading"><h2 id="ir-assumptions" className="workflow-target">Assessment assumptions</h2></div>
       <form className="ir-form" onSubmit={assess}>
         <label><span>Series scope</span><input maxLength={4096} value={draft.scope} placeholder="All products and stores"
-          onChange={event => setDraft({ ...draft, scope: event.target.value })} /></label>
+          onChange={event => setDraft({ ...draft, scope: event.target.value, selection: undefined, version: undefined })} /></label>
         <label><span>Supplier lead time (days)</span><input type="number" required min={1} max={30}
           value={Number.isNaN(draft.lead_days) ? '' : draft.lead_days} onChange={event => setDraft({ ...draft, lead_days: event.target.valueAsNumber })} /></label>
         <label><span>Target service level (%)</span><input type="number" required min={50} max={99.9} step={.1}

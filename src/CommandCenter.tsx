@@ -4,7 +4,7 @@ import { StatusTag, WorkflowNav } from './ui/Workflow'
 import { Link } from 'react-router-dom'
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { formatCurrency, formatValue as fmt, summaryUnits as units } from './ui/format'
-import { inventorySourceLabel } from './InventorySourceNotice'
+import { stockEvidenceLabel } from './InventorySourceNotice'
 import './demand-analytics/demand.css'
 import './command-center.css'
 import MonitoringPanel from './MonitoringPanel'
@@ -23,6 +23,7 @@ type Report = {
   pending_decisions?: number
   alerts?: { counts: Record<string, number>; priority: {id: string; category: string; severity: string; product: string; store: string | null}[] }
   start: string; end: string; currency: string | null
+  sales_coverage?: { start: string; end: string; observed_days: number }
   metrics: Record<typeof kpis[number][0], Metric>
   outlook: { date: string; units: number }[]
   purchasing: { orders: number | null; mapped: number; overdue: number;
@@ -41,6 +42,7 @@ const recommendationKinds: Record<string, string> = { shortage: 'purchase', exce
 
 export default function CommandCenter() {
   const [query, setQuery] = useState<object>({})
+  const [dates, setDates] = useState({ start: '', end: '' })
   const [monitoringRevision, setMonitoringRevision] = useState(0)
   const refreshAfterMonitoring = useCallback(() => setMonitoringRevision(value => value + 1), [])
   const [report, setReport] = useState<Report | null>(null)
@@ -73,16 +75,25 @@ export default function CommandCenter() {
       currency: String(fields.get('currency') ?? '').toUpperCase() || null,
       confirmed_sales_currency: fields.has('confirmed') })
   }
+  const coverage = report?.sales_coverage
+  const fullPeriodFits = coverage && Date.parse(coverage.end) - Date.parse(coverage.start) < 366 * 86400000
   return <div className="demand-analytics command-center">
     <div className="overview-head da-heading"><div><h1>Business Command Center</h1>
       <p>Review demand, inventory exposure and purchasing exceptions.</p></div>
       {report?.dataset && <div className="da-version"><strong>Dataset v{report.dataset.version}</strong> · {report.dataset.filename}</div>}
     </div>
     <form className="panel da-filters" onSubmit={apply}>
+      {coverage && <p>Sales file covers {coverage.start} to {coverage.end} · {coverage.observed_days} days with records.
+        {fullPeriodFits ? <> <button type="button" className="da-text-button" onClick={() => setDates({ start: coverage.start, end: coverage.end })}>Use full sales period</button></> :
+          ' Choose a period of up to 366 calendar days.'} Apply filters to refresh the summary.</p>}
+      <p className="da-panel-note">Choose the currency recorded in your sales file, then confirm it. This labels the source amounts without converting them.</p>
       <div className="cc-filters">
         <label>Exact product ID<input name="product" maxLength={4096} placeholder="All products" /></label>
         <label>Exact store ID<input name="store" maxLength={4096} placeholder="All stores" /></label>
-        <label>Sales start<input type="date" name="start" /></label><label>Sales end<input type="date" name="end" /></label>
+        <label>Sales start<input type="date" name="start" value={dates.start}
+          onChange={event => setDates({ ...dates, start: event.target.value })} /></label>
+        <label>Sales end<input type="date" name="end" value={dates.end}
+          onChange={event => setDates({ ...dates, end: event.target.value })} /></label>
         <label>Reporting currency<CurrencySelect name="currency" onChange={event => {
           const confirmed = event.currentTarget.form?.elements.namedItem('confirmed')
           if (confirmed instanceof HTMLInputElement) confirmed.checked = false
@@ -107,6 +118,11 @@ export default function CommandCenter() {
       {report.limited && <p>{report.series} series matched. Select up to {report.limit}.</p>}</section>}
     {report?.dataset && !!report.series && !report.limited && <>
       <p className="da-panel-note">{report.start} to {report.end} recorded sales · {report.series} exact series. Blocked capital is included in inventory value.</p>
+      {report.rows.some(row => row.stock_source === 'simulated') && <p className="da-panel-note">Stock exposure is illustrative where counts are simulated. Published reports may withhold stock totals until all selected series have eligible evidence.</p>}
+      {(report.metrics.inventory_value?.value == null || report.metrics.blocked_capital?.value == null) && <p className="da-panel-note">
+        For an inventory valuation, reconcile a current stock count and match posted purchase invoice costs in the selected currency.
+        {' '}<Link to="/data-center#inventory-snapshots">Review stock counts</Link> · <Link to="/replenishment#rp-orders">Review purchase invoices</Link>
+      </p>}
       <section className="cc-kpis workflow-target" id="cc-metrics" aria-label="Executive metrics">
         {kpis.map(([id, label, description, monetary]) => {
           const item = report.metrics[id]
@@ -153,7 +169,7 @@ export default function CommandCenter() {
           <table><thead><tr>{['Product', 'Store', 'On hand', 'Stock date', 'Forecast origin', 'Unmet', 'Excess', 'Drift and evidence'].map(x => <th key={x} scope="col">{x}</th>)}</tr></thead>
             <tbody>{report.rows.map(row => <tr key={JSON.stringify([row.product, row.store])}>
               <th scope="row">{row.product}</th><td>{row.store ?? 'Storeless'}</td>
-              <td>{fmt(row.stock)}<small>{inventorySourceLabel(row.stock_source)}</small></td>
+              <td>{fmt(row.stock)}<small>{stockEvidenceLabel(row.stock, row.stock_source)} · {row.stock_date ?? 'Date unavailable'}</small></td>
               <td>{row.stock_date ?? 'Unknown'}<small>Assessed {row.assessment_date}</small></td>
               <td>{row.forecast_origin ?? 'Unknown'}</td><td>{fmt(row.unmet)}</td><td>{fmt(row.excess)}</td>
               <td><details><summary>{row.signals.length ? row.signals.join(', ').replaceAll('_', ' ') : 'Review evidence'}</summary>

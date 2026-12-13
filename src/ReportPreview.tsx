@@ -1,9 +1,11 @@
+import { Link } from 'react-router-dom'
+import { stockEvidenceLabel } from './InventorySourceNotice'
 import { useSession } from './SessionGate'
 import { useEffect, useRef } from 'react'
 import { StatusTag } from './ui/Workflow'
 import { EvidenceState } from './ui/PageState'
 import { TableRegion } from './ui/TableRegion'
-import { formatTimestamp, formatCurrency, formatValue, number, percent as formatPercent } from './ui/format'
+import { formatTimestamp, formatCurrency, formatValue, number, summaryUnits, percent as formatPercent } from './ui/format'
 
 type Scope = { product: string | null; store: string | null }
 type Quality = { name: string; status: string; holdout: Record<string, number | null> | null }
@@ -20,7 +22,7 @@ export type Snapshot = {
   priority_decisions: { pending: number; rows: { id: string; action: string; scope: Scope }[] } | null
 }
 
-const unavailable = formatValue
+const unavailable = (value: number | null | undefined) => formatValue(value, summaryUnits)
 const percent = (value: number | null) => formatValue(value, formatPercent)
 const money = new Set(['recorded_revenue', 'inventory_value', 'blocked_capital'])
 const local = (at: string) => formatTimestamp(at)
@@ -32,9 +34,10 @@ export default function ReportPreview({ report }: { report: Snapshot }) {
   return <article ref={preview} tabIndex={-1} id="report-preview" className="panel cc-card report-print workflow-target" aria-label="Report preview">
     <header>
       <h2>{report.cadence} business report · #{report.id}</h2>
-      <p>{report.period_start} to {report.period_end} (inclusive UTC) · <StatusTag value={report.status} /></p>
+      <p>Sales included: {report.period_start} to {report.period_end} (both dates included, UTC) · <StatusTag value={report.status} /></p>
       <p>{report.scope.product ?? 'All products'} · {report.scope.store ?? 'All stores'} · {report.series_count} series</p>
       <p>{report.dataset ? 'Dataset v' + report.dataset.version + ' · ' + report.dataset.filename + ' · data through ' + report.dataset.as_of : 'Dataset unavailable'}</p>
+      <p>{report.currency ? 'Report currency: ' + report.currency + '. Sales revenue requires a separate source-currency confirmation.' : 'No report currency selected. Confirm the currency in your sales file before reporting revenue.'}</p>
       <p>Evidence captured {local(report.captured_at)} · Published {local(report.generated_at)}</p>
       <div className="report-toolbar">
         {can('export') && <a className="button" href={'/api/reports/' + report.id + '/csv'} download>Download report CSV</a>} {' '}
@@ -43,6 +46,12 @@ export default function ReportPreview({ report }: { report: Snapshot }) {
     </header>
     {report.status === 'partial' && <EvidenceState kind="unavailable">Partial snapshot. Recorded values remain available. Metrics without sufficient coverage are withheld, and the table shows the supported series count.</EvidenceState>}
     {report.warnings.length > 0 && <section><h3>Coverage and limitations</h3><ul>{report.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul></section>}
+    {report.metrics.some(item => money.has(item.metric) && item.value === null) && <section><h3>How to complete the financial evidence</h3>
+      {report.metrics.some(item => item.metric === 'recorded_revenue' && item.value === null) && <p>Check the source selling prices and confirm their recorded currency in the report schedule.</p>}
+      {report.metrics.some(item => item.metric !== 'recorded_revenue' && money.has(item.metric) && item.value === null) &&
+        <p>Provide eligible stock counts and posted purchase invoice costs in the report currency. <Link to="/data-center#inventory-snapshots">Review stock counts</Link> · <Link to="/replenishment#rp-orders">Review purchase invoices</Link></p>}
+      <p>Generate a new report after updating evidence. This saved report stays unchanged.</p>
+    </section>}
     <section><h3>Business metrics</h3>
       <p>Revenue uses recorded sales in the period. Stock, forecasts and purchasing reflect evidence at capture. Blocked capital is included in inventory value.</p>
       <TableRegion className="da-table" label="Business metrics table"><table>
@@ -57,7 +66,7 @@ export default function ReportPreview({ report }: { report: Snapshot }) {
         <thead><tr><th>Exact series</th><th>On hand</th><th>Projected shortages</th><th>Estimated excess</th><th>Forecast evidence</th></tr></thead>
         <tbody>{report.series.map(row => <tr key={JSON.stringify([row.product, row.store])}>
           <th scope="row">{row.product} / {row.store ?? 'Storeless'}</th>
-          <td>{unavailable(row.stock)}<small>{row.stock_source} · {row.stock_date ?? 'Date unavailable'}</small>
+          <td>{unavailable(row.stock)}<small>{stockEvidenceLabel(row.stock, row.stock_source)} · {row.stock_date ?? 'Date unavailable'}</small>
             <small>{row.flags.map(flag => flag.replaceAll('_', ' ')).join(', ')}</small></td>
           <td>{unavailable(row.unmet)}</td><td>{unavailable(row.excess)}</td>
           <td>{row.forecast_quality?.name ?? 'Unavailable'}{row.forecast_origin && ' · origin ' + row.forecast_origin}

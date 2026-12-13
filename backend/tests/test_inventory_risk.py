@@ -109,6 +109,11 @@ def test_api_assesses_saved_forecast_and_stock_even_if_sales_invalid(client):
     scoped = client.post(API, json={"scope": "a", "lead_days": 2, "service_level": .9}).json()
     assert len(scoped["rows"]) == 1 and scoped["rows"][0]["lead_time_demand"] == 21
     assert scoped["rows"][0]["risk"] == "buffer_unavailable"
+    pair = {"kind": "pair", "product": "A", "store": "N"}
+    exact = client.post(API, json={"version": 1, "selection": pair}).json()
+    assert [(row["product"], row["store"]) for row in exact["rows"]] == [("A", "N")]
+    assert client.post(API, json={"version": 2, "selection": pair}).status_code == 409
+    assert not client.post(API, json={"selection": {**pair, "product": "a"}}).json()["rows"]
     assert client.post(API, json={"lead_days": 40}).status_code == 422
 
 

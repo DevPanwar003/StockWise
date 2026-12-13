@@ -1,3 +1,5 @@
+import { usePlanningContext } from './ui/planningContext'
+import { PlanningContextNote } from './ui/PlanningContextNote'
 import { formatTimestamp, units } from './ui/format'
 import { StatusTag, WorkflowNav } from './ui/Workflow'
 import { TableRegion } from './ui/TableRegion'
@@ -55,6 +57,7 @@ function EvidenceDetails({ data, revision, monitoring }: { data: Evidence; revis
 
 
 export default function DecisionCenter() {
+  const linked = usePlanningContext()
   const readOnly = useReadOnly()
   const { can } = useSession()
   const [params] = useSearchParams()
@@ -92,7 +95,7 @@ export default function DecisionCenter() {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     setProposal(null)
-    void perform(async () => setProposal(await request<Preview>('/preview', {
+    void perform(async () => setProposal(await request<Preview>(linked.scope ? '/preview?version=' + linked.scope.version : '/preview', {
       kind, product: data.get('product'), store: data.get('store') || null,
       destination_store: kind === 'transfer' ? data.get('destination') || null : null,
     })))
@@ -131,12 +134,13 @@ export default function DecisionCenter() {
     ]} />
     {can('plan') && <section className="panel cc-card workflow-target" id="decision-proposal" aria-label="New proposal">
       <h2>New proposal</h2>
-      <form className="cc-filters" onSubmit={preview} onChange={() => setProposal(null)}>
+      <PlanningContextNote scope={linked.scope} warning={linked.warning} />
+      <form key={linked.scope ? JSON.stringify(linked.scope) : 'manual'} className="cc-filters" onSubmit={preview} onChange={() => setProposal(null)}>
         <label>Proposal type<select value={kind} onChange={event => setKind(event.target.value as Kind)}>{kindOptions}</select></label>
-        <label>Proposal product ID<input name="product" required maxLength={4096} defaultValue={params.get('product') ?? ''} /></label>
-        <label>Proposal store ID<input name="store" required={kind === 'transfer'} maxLength={4096} defaultValue={params.get('store') ?? ''} /></label>
+        <label>Proposal product ID<input name="product" required maxLength={4096} defaultValue={linked.scope?.product ?? (params.has('dataset') ? '' : params.get('product') ?? '')} /></label>
+        <label>Proposal store ID<input name="store" required={kind === 'transfer'} maxLength={4096} defaultValue={linked.scope?.store ?? (params.has('dataset') ? '' : params.get('store') ?? '')} /></label>
         {kind === 'transfer' && <label>Destination store ID<input name="destination" required maxLength={4096} /></label>}
-        <button className="button" disabled={waiting}>Preview evidence</button>
+        <button className="button" disabled={waiting || linked.checking}>Preview evidence</button>
       </form>
       <p>Enter exact identifiers. Leave store blank for a storeless series.</p>
       {proposal && <>

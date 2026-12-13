@@ -1,3 +1,5 @@
+import { planningLink, usePlanningContext } from '../ui/planningContext'
+import { PlanningContextNote } from '../ui/PlanningContextNote'
 import { summaryUnits as units } from '../ui/format'
 import { useSession } from '../SessionGate'
 import { formatTimestamp } from '../ui/format'
@@ -66,6 +68,18 @@ function Reliability({ report }: { report: Forecast }) {
   return <section className="panel fc-reliability" aria-labelledby="fc-reliability">
     <header className="panel-head"><div><h2 id="fc-reliability">Model performance and uncertainty</h2>
       <p>{model.name} · last trained {formatTimestamp(model.trained_at)}</p></div></header>
+    <div className="fc-explanation">
+      <h3>What this means for buying</h3>
+      {performance.test ? <p>On later sales, the model missed by {units(performance.test.mae)} units per day on average.
+        {performance.test.bias !== 0 && ` It predicted ${units(Math.abs(performance.test.bias))} units per day ${performance.test.bias < 0 ? 'too few. This can leave you short.' : 'too many. This can leave excess stock.'}`}
+        {performance.test.wape != null && ` Total absolute misses were ${percent(performance.test.wape)} of recorded units.`}</p>
+        : <p>There is too little later evidence to judge accuracy.</p>}
+      {report.monitoring?.demand?.status === 'detected' && <p>Recent sales have changed. Check promotions, trading changes and stock counts before relying on this forecast.</p>}
+      <p>These are one-day checks. Errors can differ when planning several days ahead.</p>
+      {!Object.keys(empirical?.cumulative ?? {}).length && <p>A verified range for total demand is unavailable. Compare the forecast with recent sales and check confirmed deliveries. Use an explicitly approved stock buffer if planning must proceed.</p>}
+    </div>
+    <details><summary>Advanced model evidence and accuracy measures</summary>
+    <p className="da-panel-note">MAE is the average size of a miss in units. RMSE gives larger misses more weight. WAPE compares total absolute misses with recorded units. Bias shows whether forecasts generally run high or low. Drift means recent sales differ from earlier sales.</p>
     <div className="fc-version-info">Model version <code title={model.artifact_version}>{model.artifact_version}</code>
       <span>Pipeline {model.pipeline_version} · Dataset v{report.dataset_version}</span></div>
     <div className="table-scroll da-table fc-table" role="region" aria-label="One-day model performance" tabIndex={0}>
@@ -96,10 +110,11 @@ function Reliability({ report }: { report: Forecast }) {
       <p>{uncertainty.reason ?? `The exponential-smoothing interval uses ${uncertainty.calibration_days} one-day holdout errors. It widens with lead time under an assumption of independent, stable, approximately normal errors. The lower bound is floored at zero. Coverage is nominal and future errors can differ from the holdout.`}</p>
       <ul>{report.warnings.map(item => <li key={item}>{item}</li>)}</ul>
     </div>
+    </details>
   </section>
 }
 
-function Results({ report }: { report: Forecast }) {
+function Results({ report, workspace }: { report: Forecast; workspace: string }) {
   const { summary } = report
   const cards = [
     ['Total predicted demand', value(summary.total), `${summary.available_days} of ${report.horizon} forecast dates available`],
@@ -115,6 +130,8 @@ function Results({ report }: { report: Forecast }) {
       <div className="kpi-head"><h2>{label}</h2><span className="metric-icon good"><Activity size={17} aria-hidden /></span></div>
       <strong className="kpi-value">{metric}</strong><p className="kpi-note">{detail}</p>
     </article>)}</div>
+    <p><Link to={planningLink('/inventory-risk', workspace, { ...report, version: report.dataset_version, origin: report.cutoff })}>
+      Check stock risk for this product and store</Link> · Inventory Risk uses the forecast currently available to planning.</p>
     <ForecastChart data={report} />
     <ForecastTable report={report} />
     <Reliability report={report} />
@@ -122,6 +139,7 @@ function Results({ report }: { report: Forecast }) {
 }
 
 export default function ForecastStudio() {
+  const linked = usePlanningContext()
   const readOnly = useReadOnly()
   const canPlan = useSession().can('plan')
   const [saving, setSaving] = useState(false)
@@ -177,6 +195,11 @@ export default function ForecastStudio() {
     return () => controller.abort()
   }, [version, storeMapped, filters, revision])
 
+  useEffect(() => {
+    if (linked.scope && linked.scope.version === version) {
+      setFilters({ product: linked.scope.product, store: linked.scope.store ?? undefined })
+    }
+  }, [linked.scope, version])
   useEffect(() => () => running.current?.abort(), [])
 
   function selectSeries(next: Filters) {
@@ -294,6 +317,7 @@ export default function ForecastStudio() {
         onClick={() => void saveForPlanning()}>{saving ? 'Saving…' : 'Save forecast for planning'}</button>
       {saved && <p role="status">Saved for Inventory Risk and Replenishment for this product and store.</p>}
     </div>}
-    {report && <Results report={report} />}
+    <PlanningContextNote scope={linked.scope} warning={linked.warning} />
+    {report && <Results report={report} workspace={linked.workspace} />}
   </div>
 }

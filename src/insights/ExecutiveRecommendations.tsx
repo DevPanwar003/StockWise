@@ -1,10 +1,11 @@
+import { stockEvidenceLabel } from '../InventorySourceNotice'
 import { CurrencySelect } from '../ui/CurrencySelect'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { amount, units } from '../demand-analytics/api'
 
 type Evidence = {
-  on_hand_units: number | null; snapshot_date: string | null; stock_source: string
+  on_hand_units: number | null; snapshot_date: string | null; stock_source: string; stock_provenance?: string; age_days?: number | null
   forecast_units: number | null; forecast_status: string; abc: string | null; xyz: string | null
   observed_sales_days: number; first_unmet_day: number | null; forecast_unmet_units: number | null
   excess_units: number | null; confirmed_zero_days: number; review_days: number; monitoring_priority: string
@@ -94,7 +95,7 @@ export function ExecutiveRecommendations({ scope }: { scope: object }) {
           {' '}{amount(row.impact.value)} {row.impact.currency}</p>}
         <Link className="da-text-button" to={row.module === 'insights' ? '#ins-abc-xyz' : '/' + row.module}>Open {routes[row.module]}</Link>
         <details><summary>Supporting metrics and warnings</summary>
-          <p>{count(row.evidence.on_hand_units)} observed on hand as of {row.evidence.snapshot_date ?? 'unknown'} · {count(row.evidence.forecast_units)} forecast units ·
+          <p>{stockEvidenceLabel(row.evidence.on_hand_units, row.evidence.stock_source, row.evidence.stock_provenance, row.evidence.age_days)}{row.evidence.on_hand_units !== null && ' · ' + count(row.evidence.on_hand_units) + ' units'} as of {row.evidence.snapshot_date ?? 'unknown'} · {count(row.evidence.forecast_units)} forecast units ·
             {' '}{count(row.evidence.forecast_unmet_units)} projected unmet units · {count(row.evidence.excess_units)} excess units.</p>
           <p>First forecast unmet day {count(row.evidence.first_unmet_day)} · {row.evidence.observed_sales_days} observed sales days ·
             {' '}{row.evidence.confirmed_zero_days} confirmed trailing zero days · ABC {row.evidence.abc ?? 'unclassified'} · XYZ {row.evidence.xyz ?? 'unclassified'}.</p>

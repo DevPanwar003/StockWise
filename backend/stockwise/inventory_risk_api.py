@@ -9,6 +9,7 @@ from .demand_api import get_active
 from .inventory_risk import HORIZON, evaluate
 from .replenishment_api import evidence_reader, numeric_input
 from .joint_safety_stock import JointOptions
+from .replenishment_scope import ExactScope
 from .safety_calibration import result as calibration_result
 from .supply import MAX_SERIES, forecast_evidence, models_for, supply_context
 
@@ -21,6 +22,7 @@ class Assessment(BaseModel):
     horizon: Literal[7, 14, 30] = HORIZON
     joint: JointOptions | None = None
     scope: str = Field("", max_length=4096)
+    selection: ExactScope | None = None
 
     validate_numbers = field_validator("lead_days", "service_level", "horizon", mode="before")(numeric_input)
 
@@ -37,7 +39,9 @@ def assess_router(engine: Engine, processed: Path, artifacts: Path, *, read_only
         if dataset is None:
             return {"dataset": None, "rows": [], "matching_series": 0, "limited": False}
         ctx = supply_context(dataset, processed, inventory_engine=engine)
-        keys = ctx.keys(body.scope)
+        keys = ctx.keys(body.scope if body.selection is None else "")
+        if body.selection is not None:
+            keys = [key for key in keys if body.selection.matches(key)]
         context = {"dataset": ctx.metadata(), "matching_series": len(keys), "limited": len(keys) > MAX_SERIES,
                    "max_series": MAX_SERIES, "assumptions": body.model_dump(exclude={"version"})}
         if len(keys) > MAX_SERIES:

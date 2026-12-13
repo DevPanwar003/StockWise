@@ -9,6 +9,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from .db import timestamp, utc_now
+from .demand_api import get_active
 from .decision_evidence import candidate
 from .decision_models import Decision, DecisionEvent
 from .decision_service import TTL, expired, record, render, replay, write
@@ -62,8 +63,10 @@ def decision_router(engine, processed, artifacts, read_only):
         return candidate(session, engine, processed, artifacts, scope, now)
 
     @router.post("/preview")
-    def preview(body: Scope):
+    def preview(body: Scope, version: int | None = Query(None, ge=1)):
         with evidence_reader(engine) as session:
+            if version is not None:
+                get_active(engine, version, reader=session)
             found = evidence(session, body, utc_now())
         if found is None:
             raise HTTPException(422, "No current qualifying evidence matches the exact proposal scope.")

@@ -1,3 +1,4 @@
+import { planningLink } from './ui/planningContext'
 import { useSession } from './SessionGate'
 import { formatTimestamp } from './ui/format'
 import { StatusTag, WorkflowNav } from './ui/Workflow'
@@ -32,7 +33,9 @@ const decisionKinds: Record<string, string> = { stockout: 'purchase', excess: 'e
 
 export default function AlertCenter() {
   const readOnly = useReadOnly()
-  const canOperate = useSession().can('operate')
+  const { can, demo, tenant } = useSession()
+  const canOperate = can('operate')
+  const workspace = demo ? 'demo' : tenant
   const [filters, setFilters] = useState({ severity: '', status: '', category: '', product: '', store: '' })
   const [query, setQuery] = useState(new URLSearchParams())
   const [page, setPage] = useState<Page | null>(null)
@@ -144,9 +147,10 @@ export default function AlertCenter() {
         <p>{detail.severity} · {detail.status} · Dataset v{detail.dataset_version} · Occurrence {detail.occurrence} · Opened {formatTimestamp(detail.opened_at)}</p>
         <p>Stock date {detail.evidence.stock_date ?? 'Unavailable'} · Forecast origin {detail.evidence.forecast_origin ?? 'Unavailable'} · Assessed {detail.evidence.assessment_date}</p>
         <p>{detail.evidence.impact ? `${detail.evidence.impact.estimated ? 'Estimated' : 'Observed'} impact: ${units(detail.evidence.impact.value)} ${detail.evidence.impact.unit}.` : 'Numerical impact unavailable.'}</p>
-        <p>{detail.action} <Link to={'/' + detail.module}>Open module</Link></p>
+        <p>{detail.action} <Link to={planningLink('/' + (decisionKinds[detail.category] === 'model_review' ? 'forecast-studio' : detail.module), workspace,
+            { version: detail.dataset_version, product: detail.product, store: detail.store, origin: detail.evidence.forecast_origin })}>Open module</Link></p>
         {decisionKinds[detail.category] && (detail.status === 'open' || detail.status === 'acknowledged') &&
-          <p><Link to={'/decisions?' + new URLSearchParams({ kind: decisionKinds[detail.category], product: detail.product, store: detail.store ?? '' })}>Review decision evidence</Link></p>}
+          <p><Link to={planningLink('/decisions', workspace, { version: detail.dataset_version, product: detail.product, store: detail.store, origin: detail.evidence.forecast_origin }, decisionKinds[detail.category])}>Review decision evidence</Link></p>}
         {canOperate && (detail.status === 'open' || detail.status === 'acknowledged') && <form className="cc-filters" key={detail.status} onSubmit={transition}>
           <label>Alert transition<select name="status">{detail.status === 'open' && <option value="acknowledged">Acknowledge</option>}
             <option value="resolved">Resolve</option><option value="dismissed">Dismiss</option></select></label>

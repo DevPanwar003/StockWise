@@ -89,12 +89,17 @@ export default function ReportCenter() {
   const time = schedule && [schedule.hour_utc, schedule.minute_utc].map(value => String(value).padStart(2, '0')).join(':')
   return <div className="demand-analytics command-center report-center">
     <header className="overview-head da-heading"><div><h1>Report Center</h1>
-      <p>Generate a snapshot of the previous complete UTC day, Monday–Sunday week, or calendar month.</p></div></header>
+      <p>Generate a snapshot for the last completed day, Monday–Sunday week, or calendar month. Dates use UTC. Stock and forecasts are checked when the report is generated.</p></div></header>
     {error && <EvidenceState kind="error">{error}</EvidenceState>}
     {notice && <p role="status">{notice}</p>}
     <WorkflowNav sections={[
       ...(preview ? [['report-preview', 'Current preview']] as const : []), ['report-schedule', 'Schedule'], ['report-history', 'History'],
     ]} />
+    {!preview && !filters && offset === 0 && history?.rows.some(run => run.result) &&
+      <button className="button" type="button" disabled={busy} onClick={() => void perform(async () => {
+        const latest = history.rows.find(run => run.result)
+        if (latest) setPreview(await api<Snapshot>('/' + latest.id))
+      })}>View latest completed report</button>}
     {preview && <ReportPreview report={preview} />}
     <section className="panel cc-card workflow-target" id="report-schedule" aria-label="Report schedule">
       <h2>Report schedule</h2>
@@ -111,6 +116,7 @@ export default function ReportCenter() {
             if (confirmed instanceof HTMLInputElement) confirmed.checked = false
           }} /></label>
           <label className="cc-check"><input type="checkbox" name="confirmed" defaultChecked={schedule.confirmed_sales_currency} /> Recorded sales use this currency</label>
+          <p className="da-panel-note">Confirm only the currency already used in your sales file. Changing the report currency does not convert prices.</p>
           <button className="button" disabled={busy || !can('schedule')}>Save report schedule</button>
         </form>
         <p className="da-panel-note">Weekly schedules run on Monday. Monthly schedules run on the first. Next run (display time): {local(chosen.next_at)}</p>

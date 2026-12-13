@@ -131,7 +131,9 @@ def dashboard_report(body, reader, engine, processed, artifacts, read_only, live
     ctx = supply_context(dataset, processed, inventory_engine=engine, reader=reader)
     keys = [key for key in ctx.keys("") if (body.product is None or key[0] == body.product)
             and ((body.store is None and not decision_evidence) or key[1] == body.store)]
-    overview = {"dataset": ctx.metadata(), "series": len(keys), "limit": LIMIT}
+    overview = {"dataset": ctx.metadata(), "series": len(keys), "limit": LIMIT,
+                "sales_coverage": {"start": sales.dates[0], "end": sales.dates[-1],
+                                   "observed_days": len(sales.dates)}}
     if len(keys) > LIMIT or not keys:
         return {**overview, "limited": len(keys) > LIMIT}
     end = body.end or sales.dates[-1]

@@ -19,6 +19,14 @@ export function inventorySourceLabel(source: string) {
   }
 }
 
+export function stockEvidenceLabel(units: number | null, source?: string, provenance?: string, age?: number | null) {
+  if (source === 'simulated') return units === null ? 'Simulated stock unavailable' : 'DEMO/SIMULATED'
+  if (units === null) return age != null && age > 0 ? 'Unavailable · older count on file' : 'Stock unavailable'
+  if (provenance === 'estimated') return 'Estimated stock'
+  if (age != null && age > 0) return 'Older observation'
+  return source && source !== 'embedded' ? inventorySourceLabel(source) : 'Observed'
+}
+
 export function InventorySourceNotice({ dataset, className }: { dataset: InventorySource; className: string }) {
   const snapshot = dataset.inventory_snapshot
   if (dataset.inventory_ledger_series) return <p className={className}>

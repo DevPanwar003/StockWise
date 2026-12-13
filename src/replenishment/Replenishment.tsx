@@ -1,10 +1,12 @@
+import { planningLink, usePlanningContext } from '../ui/planningContext'
+import { PlanningContextNote } from '../ui/PlanningContextNote'
 import { summaryUnits as units } from '../ui/format'
 import { formatTimestamp } from '../ui/format'
 import { StatusTag, WorkflowNav } from '../ui/Workflow'
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Database, Download, PackagePlus } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { InventorySourceNotice, inventorySourceLabel } from '../InventorySourceNotice'
+import { InventorySourceNotice, inventorySourceLabel, stockEvidenceLabel } from '../InventorySourceNotice'
 import { percent, amount } from '../demand-analytics/api'
 import { saveFile } from '../forecast-studio/api'
 import { ReplenishmentError, request, verifiedCsv, type Dataset, type ExactScope, type Inputs, type LeadQuote, type QuoteReference, type QuoteSources, type QuotedField, type Plan, type Row } from './api'
@@ -111,6 +113,15 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change, 
     <p>Check the exact IDs or try a broader search. A blank search includes all series.</p></section>
   if (!summary) return null
   const anyOrders = plan.rows.some(row => row.planned_units > 0)
+  const total = (values: (number | null | undefined)[]) =>
+    values.every((item): item is number => item != null) ? values.reduce((sum, item) => sum + item, 0) : null
+  const missedBefore = total(plan.rows.map(row => row.prearrival_shortfall))
+  const missedAfter = total(plan.rows.map(row => row.planned_projection?.review_unmet_units))
+  const bufferDeficit = total(plan.rows.map(row => row.planned_projection?.safety_stock_deficit))
+  const budgetLimit = plan.rows.some(row => (row.budget_shortfall_units ?? 0) > 0)
+  const firstMissedDay = plan.rows.reduce<number | null>((first, row) => row.first_unmet_day == null
+    ? first : first == null ? row.first_unmet_day : Math.min(first, row.first_unmet_day), null)
+  const simulated = plan.rows.some(row => row.stock.source_kind === 'simulated')
   return <div className="rp-results workflow-target" id="rp-results">
     <section className="panel rp-plan-summary" aria-label="Purchase plan summary">
       <strong>{plan.rows.filter(row => row.planned_units > 0).length} order lines in this plan</strong>
@@ -125,6 +136,22 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change, 
       <article className="panel kpi"><h2>Budget optimization</h2><strong className="kpi-value">{dirty ? 'Recalculate' : { invalid_input: 'Invalid input', incomplete_evidence: 'Incomplete evidence', optimal: 'Optimal', feasible: 'Feasible', not_solved: 'Unavailable', commitment_blocked: 'Commitments blocked', not_set: 'Not run' }[summary.optimization]}</strong>
         <p className="kpi-note">Automatic allocation after manual commitments</p></article>
     </div>
+    <section className="panel cc-card" aria-label="Estimated buying outcomes">
+      <h2>What this plan covers</h2>
+      {dirty ? <p>Recalculate to see the effect of your changes.</p> : <>
+        <p>Projected missed units before delivery: <strong>{quantity(missedBefore)}</strong> ·
+          {' '}Unmet units during review: <strong>{quantity(missedAfter)}</strong> ·
+          {' '}Units below the ending safety buffer: <strong>{quantity(bufferDeficit)}</strong></p>
+        {firstMissedDay != null && <p>Without a new order, the earliest projected shortage starts on day {firstMissedDay} after assessment.</p>}
+        {summary.optimization === 'optimal' && ((missedBefore ?? 0) > 0 || (missedAfter ?? 0) > 0 || (bufferDeficit ?? 0) > 0) &&
+          <p>Optimal means the allocation is best under the entered constraints. This plan still leaves demand or stock buffer uncovered.</p>}
+        {(missedBefore ?? 0) > 0 && <p>Check receipts and ask whether the supplier can deliver sooner. This order cannot cover demand before it arrives.</p>}
+        {budgetLimit && <p>The budget limited quantities. Review confirmed quotes and available budget before increasing the order.</p>}
+        {missedAfter === null && <p>Some items lack a usable plan. Check forecast coverage, stock and the approved safety buffer.</p>}
+        {(missedAfter ?? 0) > 0 && !simulated && <p>Consider a transfer if the donor has verified spare stock and can deliver in time.</p>}
+        {simulated && <p>Illustrative outcomes from DEMO/SIMULATED stock. Verify actual stock before buying.</p>}
+      </>}
+    </section>
     <section className="panel" aria-labelledby="rp-table">
       <header className="panel-head"><div><h2 id="rp-table">Prioritized purchase plan</h2>
         <p>{plan.assumptions.lead_days}-day lead · {plan.assumptions.review_days}-day review · {percent(plan.assumptions.service_level)} nominal service target</p></div>
@@ -150,7 +177,7 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change, 
           <tbody>{plan.rows.map(row => <Fragment key={id(row)}>
             <tr><th scope="row"><button type="button" className="da-text-button" aria-expanded={id(row) === opened}
               onClick={() => setOpened(id(row) === opened ? null : id(row))}>{row.product}</button><small>{row.store ?? '—'}</small></th>
-              <td>{quantity(row.stock.units)}<small>{row.stock.source_kind === 'simulated' ? 'DEMO/SIMULATED' : row.stock.provenance}</small></td>
+              <td>{quantity(row.stock.units)}<small>{row.stock.source_kind === 'embedded' && row.stock.provenance === 'observed' ? 'observed' : stockEvidenceLabel(row.stock.units, row.stock.source_kind, row.stock.provenance, row.stock.source_age_days)}</small></td>
               <td><span className={`rp-urgency ${row.urgency === 'Expedite review' ? 'rp-urgent' : ''}`}>{row.urgency}</span></td>
               <td>{quantity(row.priority)}</td><td>{quantity(row.suggested_units)}<small>Cost {money(row.estimated_suggested_cost_cents)}</small></td>
               <td><input type="number" min={0} max={1_000_000} step={1} disabled={row.suggested_units === null && !inputs[id(row)]?.order_units}
@@ -176,6 +203,7 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change, 
 }
 
 export default function Replenishment() {
+  const linked = usePlanningContext()
   const readOnly = useReadOnly()
   const [dataset, setDataset] = useState<Dataset | null>(null)
   const [catalogReady, setCatalogReady] = useState(false)
@@ -233,6 +261,12 @@ export default function Replenishment() {
     setError('')
     setDirty(true)
   }
+
+  useEffect(() => {
+    if (linked.scope && dataset?.version === linked.scope.version) {
+      setSelection({ kind: 'pair', product: linked.scope.product, store: linked.scope.store })
+    }
+  }, [linked.scope, dataset?.version])
 
   async function calculate(event: FormEvent) {
     event.preventDefault()
@@ -339,8 +373,12 @@ export default function Replenishment() {
       ...(plan && plan.summary ? [['rp-results', 'Plan and supplier terms']] as const : []),
       ...(!readOnly ? [['rp-orders', 'Purchase orders and receipts']] as const : []),
     ]} />}
+    <PlanningContextNote scope={selection?.product === linked.scope?.product && selection?.store === linked.scope?.store ? linked.scope : undefined} warning={linked.warning} />
+    {plan?.rows.length === 1 && <p><Link to={planningLink('/decisions', linked.workspace, {
+      version: plan.dataset.version, product: plan.rows[0].product, store: plan.rows[0].store, origin: plan.rows[0].forecast_model?.origin,
+    }, 'purchase')}>Review a purchase decision for this series</Link></p>}
     {dataset && <form className="rp-form" onSubmit={calculate}>
-      <fieldset disabled={!catalogReady || exportState === 'checking'}>
+      <fieldset disabled={linked.checking || !catalogReady || exportState === 'checking'}>
         <section className="panel da-filters" aria-labelledby="rp-scope">
           <div className="da-filter-heading"><h2 className="workflow-target" id="rp-scope">Purchase scope</h2></div>
           <div className="rp-fields">

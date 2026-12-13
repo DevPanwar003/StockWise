@@ -11,7 +11,8 @@ def recommend(key, classification, review, finance, policy, signals, supplier, c
     simulated = stock.get("source_kind") == "simulated"
     warnings = list(review["notes"])
     evidence = {"on_hand_units": stock["units"], "snapshot_date": stock["source_date"],
-                "stock_source": stock["source_kind"], "forecast_units": review["forecast_units"],
+                "stock_source": stock["source_kind"], "stock_provenance": stock.get("provenance"),
+                "age_days": stock.get("source_age_days"), "forecast_units": review["forecast_units"],
                 "forecast_status": review["forecast_status"], "abc": classification["abc"], "xyz": classification["xyz"],
                 "observed_sales_days": review["observed_days"], "lead_days": lead_days,
                 "first_unmet_day": first, "forecast_unmet_units": unmet, "excess_units": review["excess_units"],
