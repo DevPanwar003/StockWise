@@ -9,6 +9,7 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { domAnimation, LazyMotion, m, useReducedMotion } from 'motion/react'
 import { activity, inventory, periods, products, risks, sales, type Period } from './demo'
 import type { WorkspacePath } from './routes'
+import { planningLink } from './ui/planningContext'
 
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 
@@ -33,6 +34,54 @@ const quickActions = [
   { title: 'View Replenishment', detail: 'Stock planning workspace', to: '/replenishment', icon: PackagePlus },
 ] as const satisfies readonly { title: string; detail: string; to: WorkspacePath; icon: LucideIcon }[]
 
+type DailyAdvice = {
+  dataset: { version: number } | null
+  recommendations: { product: string; store: string | null; urgency: string; quality: string; title: string; action: string; module: string }[]
+  rows: { product: string; store: string | null; stock_source: string }[]
+  pending_decisions?: number
+}
+
+function TodayActions({ version, workspace }: { version: number; workspace: string }) {
+  const { can } = useSession()
+  const [report, setReport] = useState<DailyAdvice>()
+  const [error, setError] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    async function load() {
+      const response = await fetch('/api/command-center', { method: 'POST', signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      if (!response.ok) throw Error('Planning evidence unavailable')
+      const data: DailyAdvice = await response.json()
+      if (data.dataset?.version !== version) throw Error('Active dataset changed')
+      if (!controller.signal.aborted) setReport(data)
+    }
+    void load().catch(() => { if (!controller.signal.aborted) setError(true) })
+    return () => controller.abort()
+  }, [version])
+
+  const advice = report?.recommendations.slice(0, 3) ?? []
+  return <Panel id="today-actions" title="What should I do today?" subtitle="Highest-priority recommendations from your active workspace.">
+    {error ? <p role="alert">Planning evidence could not be loaded. Refresh the overview or check Command Center.</p>
+      : !report ? <p role="status">Checking current planning evidence…</p>
+      : !advice.length ? <p>No recommendations are available. Check sales, stock and saved forecasts in Command Center.</p>
+      : <ol className="workflow-timeline">{advice.map(item => {
+        const target = item.module === 'replenishment' && !can('plan') ? 'inventory-risk'
+          : item.module === 'model-lab' ? 'forecast-studio' : item.module
+        const scoped = ['replenishment', 'inventory-risk', 'forecast-studio'].includes(target)
+        const destination = scoped ? planningLink('/' + target, workspace, { version, product: item.product, store: item.store }) : '/' + target
+        const simulated = report.rows.some(row => row.product === item.product && row.store === item.store && row.stock_source === 'simulated')
+        return <li key={JSON.stringify([item.product, item.store])}>
+          <strong>{item.title}</strong> · {item.product} / {item.store ?? 'No store'} · {item.urgency} priority
+          <p>{item.action}</p><p>Evidence: {item.quality}{simulated ? ' · Simulated stock; confirm actual quantities before buying.' : ''}</p>
+          <Link className="da-text-button" to={destination}>Review {target.replaceAll('-', ' ')}</Link>
+        </li>
+      })}</ol>}
+    {!!report?.pending_decisions && <p><Link to="/decisions">Review {summaryUnits(report.pending_decisions)} pending decisions</Link></p>}
+    <Link to="/command-center">Review all planning evidence</Link>
+  </Panel>
+}
+
 function SalesTrend({ period }: { period: Period }) {
   const sample = sales[period]
   const shortPeriod = period === '7 days'
@@ -56,7 +105,7 @@ export default function Overview() {
   const [period, setPeriod] = useState<Period>('30 days')
   const sample = sales[period]
   const reduceMotion = useReducedMotion()
-  const { can, tenant } = useSession()
+  const { can, tenant, demo } = useSession()
   const [revision, setRevision] = useState(0)
   const [workspace, setWorkspace] = useState<{ data?: DemandResponse; error?: string }>({})
   useEffect(() => {
@@ -86,6 +135,7 @@ export default function Overview() {
           <Kpi title="Products sold" value={summaryUnits(report.summary.distinct_products)} detail="Distinct product IDs" icon={Boxes} tone="violet" />
           <Kpi title="Sales records" value={summaryUnits(report.summary.records)} detail="Included in this summary" icon={Database} tone="good" />
         </div>
+        {data?.dataset && <TodayActions key={JSON.stringify([tenant, data.dataset.version])} version={data.dataset.version} workspace={demo ? 'demo' : tenant} />}
         <Panel id="workspace-actions" title="Continue planning">
           <p className="da-panel-note">Confirm the source sales currency in Command Center to view recorded revenue.</p>
           <div className="quick-links">{quickActions.filter(({ to }) =>

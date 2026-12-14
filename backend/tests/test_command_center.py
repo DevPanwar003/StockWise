@@ -21,6 +21,9 @@ def test_exact_filters_dates_currency_and_unavailable_costs(client):
     body = {"product": "0001", "store": "N", "start": latest.isoformat(), "end": latest.isoformat(),
             "currency": "USD", "confirmed_sales_currency": True}
     data = client.post(path, json=body).json()
+    assert data["sales_coverage"] == {
+        "start": earlier.isoformat(), "end": latest.isoformat(), "records": 3, "observed_days": 2,
+    }
     assert data["series"] == 1 and data["rows"][0]["stock"] == 8
     assert data["metrics"]["recorded_revenue"]["value"] == 12
     assert data["metrics"]["inventory_value"]["value"] is None

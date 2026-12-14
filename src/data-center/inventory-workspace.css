@@ -7,4 +7,5 @@
 .iw-work .button { justify-self: start; }
 .iw-work p, .iw-work li { overflow-wrap: anywhere; }
 .iw-history { display: grid; gap: 5px; }
+.iw-history .dc-inline { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
 .iw-work summary { cursor: pointer; color: var(--accent); }

@@ -23,7 +23,7 @@ type Report = {
   pending_decisions?: number
   alerts?: { counts: Record<string, number>; priority: {id: string; category: string; severity: string; product: string; store: string | null}[] }
   start: string; end: string; currency: string | null
-  sales_coverage?: { start: string; end: string; observed_days: number }
+  sales_coverage?: { start: string; end: string; records: number; observed_days: number }
   metrics: Record<typeof kpis[number][0], Metric>
   outlook: { date: string; units: number }[]
   purchasing: { orders: number | null; mapped: number; overdue: number;
@@ -83,7 +83,7 @@ export default function CommandCenter() {
       {report?.dataset && <div className="da-version"><strong>Dataset v{report.dataset.version}</strong> · {report.dataset.filename}</div>}
     </div>
     <form className="panel da-filters" onSubmit={apply}>
-      {coverage && <p>Sales file covers {coverage.start} to {coverage.end} · {coverage.observed_days} days with records.
+      {coverage && <p>Active sales file: {coverage.start} to {coverage.end} · {units(coverage.records)} sales records · {units(coverage.observed_days)} observed {coverage.observed_days === 1 ? 'day' : 'days'}.
         {fullPeriodFits ? <> <button type="button" className="da-text-button" onClick={() => setDates({ start: coverage.start, end: coverage.end })}>Use full sales period</button></> :
           ' Choose a period of up to 366 calendar days.'} Apply filters to refresh the summary.</p>}
       <p className="da-panel-note">Choose the currency recorded in your sales file, then confirm it. This labels the source amounts without converting them.</p>

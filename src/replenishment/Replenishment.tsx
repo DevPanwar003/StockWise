@@ -35,6 +35,13 @@ const fields = [
   ['inbound_day', 'Inbound arrival day', 1, 60, '1'],
 ] as const satisfies readonly [keyof Inputs, string, number, number, string][]
 
+const fieldHelp: Partial<Record<keyof Inputs, string>> = {
+  unit_cost: 'Enter the supplier quote per unit for budgeting. Confirm its currency matches the budget.',
+  minimum_order: 'Enter the supplier minimum if one applies. Smaller orders may be rejected.',
+  pack_size: 'Enter units per pack if required. Orders must use whole packs.',
+  safety_stock: 'Use a documented buffer if automatic evidence is unavailable. Enter zero only if you choose no buffer.',
+}
+
 type ExportState = 'idle' | 'checking' | 'stale' | 'unverifiable' | 'failed' | 'exported'
 
 function Explanation({ row, edits, change, version, leadDays, applyTerms, applyLead }: { row: Row; edits: Inputs; version: number; leadDays: number; applyTerms: (values: Inputs, source: QuoteReference) => void; applyLead: (days: number, source: LeadQuote) => void; change: (field: keyof Inputs, value: string) => void }) {
@@ -85,10 +92,13 @@ function Explanation({ row, edits, change, version, leadDays, applyTerms, applyL
         `${units(row.priority_parts.lead_shortage)} lead-time shortage + ${units(row.priority_parts.time_to_depletion)} depletion timing + ${row.priority_parts.importance} business importance points.`}
         {edits.importance === undefined || edits.importance === '' ? ' Business importance uses the neutral planning value of 3 out of 5.' : ''}
       </p>
-      <h3>Product constraints and overrides</h3>
+      <h3>Supplier terms and safety stock</h3>
+      <p>Apply saved terms for this product and store, or enter confirmed values below. Recalculate after making changes.</p>
       <div className="rp-item-fields">{fields.map(([field, label, min, max, step]) => <label key={field}>
         <span>{label}</span><input type="number" min={min} max={max} step={step} value={edits[field] ?? ''}
-          placeholder="Not configured" onChange={event => change(field, event.target.value)} />
+          placeholder="Not configured" aria-label={label} aria-describedby={fieldHelp[field] ? `purchase-help-${field}` : undefined}
+          onChange={event => change(field, event.target.value)} />
+        {fieldHelp[field] && <small id={`purchase-help-${field}`}>{fieldHelp[field]}</small>}
       </label>)}</div>
       <SavedSupplierTerms version={version} product={row.product} store={row.store} values={edits} leadDays={leadDays}
         apply={applyTerms} applyLead={applyLead} />
@@ -416,9 +426,13 @@ export default function Replenishment() {
       <fieldset disabled={!catalogReady || loading || exportState === 'checking'}>
         <section className="panel da-filters" aria-labelledby="rp-settings">
           <div className="da-filter-heading"><h2 className="workflow-target" id="rp-settings">Planning assumptions</h2></div>
+          <h3>Purchasing setup</h3>
+          <p className="rp-note">Start with delivery time and how often you review stock. Calculate a draft, then open a product row to apply saved supplier terms or enter confirmed costs, order limits and safety stock.</p>
           <div className="rp-fields">
             <label><span>Supplier lead days</span><input required type="number" min={1} max={30} value={lead}
-              onChange={event => { setLead(event.target.value); leadQuote.current = null; setDirty(true) }} /></label>
+              aria-label="Supplier lead days" aria-describedby="supplier-lead-help"
+              onChange={event => { setLead(event.target.value); leadQuote.current = null; setDirty(true) }} />
+              <small id="supplier-lead-help">Delivery time determines how much demand could go unmet before the order arrives.</small></label>
             <label><span>Review period (days)</span><input required type="number" min={1} max={30} value={review}
               onChange={event => { setReview(event.target.value); setDirty(true) }} /></label>
             <label><span>Service target (%)</span><input type="number" required min={50} max={99.9} step=".1" value={service}

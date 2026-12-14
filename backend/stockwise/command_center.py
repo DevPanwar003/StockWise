@@ -133,7 +133,7 @@ def dashboard_report(body, reader, engine, processed, artifacts, read_only, live
             and ((body.store is None and not decision_evidence) or key[1] == body.store)]
     overview = {"dataset": ctx.metadata(), "series": len(keys), "limit": LIMIT,
                 "sales_coverage": {"start": sales.dates[0], "end": sales.dates[-1],
-                                   "observed_days": len(sales.dates)}}
+                                   "records": len(sales.dates), "observed_days": len(set(sales.dates))}}
     if len(keys) > LIMIT or not keys:
         return {**overview, "limited": len(keys) > LIMIT}
     end = body.end or sales.dates[-1]

@@ -15,6 +15,7 @@
 .dc-steps .dc-step-on > span { color: var(--accent); background: var(--accent-bg); }
 .dc-steps [aria-current="step"] { color: var(--text); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
 .dc-work, .dc-history { padding: clamp(12px, 2vw, 20px); }
+#business-imports input[type='file'] { display: block; width: 100%; min-width: 0; }
 .dc-work:focus { outline: none; }
 .dc-current { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 13px; margin-bottom: 15px; border-bottom: 1px solid var(--border); font-size: .875rem; }
 .dc-current strong { overflow-wrap: anywhere; }

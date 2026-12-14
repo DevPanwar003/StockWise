@@ -31,6 +31,20 @@ async function request<T>(path: string, body?: object, signal?: AbortSignal): Pr
 const decisionKinds: Record<string, string> = { stockout: 'purchase', excess: 'excess_stock', dead_stock: 'excess_stock',
   supplier_delay: 'supplier', demand_drift: 'model_review', forecast_deterioration: 'model_review' }
 
+const ownerImpact: Record<string, string> = {
+  stockout: 'Available stock may run out before customers finish buying.',
+  excess: 'Stock may last longer than expected and tie up cash.',
+  dead_stock: 'This item has shown little or no recorded demand. Check stock and sales coverage before deciding what to do.',
+  supplier_delay: 'An expected delivery is late and may leave less stock available to sell.',
+  demand_drift: 'Recent sales differ from the earlier pattern. Orders based on the old pattern may be too large or too small.',
+  forecast_deterioration: 'Recent forecasts have been less accurate. Review them before using them to order.',
+  stale_evidence: 'Sales, stock or forecast information may be too old for a confident decision.',
+  purchasing_risk: 'An open purchase or a gap in its evidence may affect how much stock arrives.',
+}
+const ownerUrgency: Record<string, string> = {
+  critical: 'Check now', high: 'Review promptly', medium: 'Review soon', low: 'Keep an eye on it',
+}
+
 export default function AlertCenter() {
   const readOnly = useReadOnly()
   const { can, demo, tenant } = useSession()
@@ -144,11 +158,12 @@ export default function AlertCenter() {
       </section>}
       {detail && <section className="panel cc-card workflow-target" id="alert-evidence" aria-label="Alert evidence">
         <h2>{human(detail.category)} · {detail.product} / {detail.store ?? 'Storeless'}</h2>
+        <p><strong>{ownerUrgency[detail.severity] ?? 'Review this alert'}</strong> · {ownerImpact[detail.category] ?? 'Review the evidence before acting.'}</p>
         <p>{detail.severity} · {detail.status} · Dataset v{detail.dataset_version} · Occurrence {detail.occurrence} · Opened {formatTimestamp(detail.opened_at)}</p>
         <p>Stock date {detail.evidence.stock_date ?? 'Unavailable'} · Forecast origin {detail.evidence.forecast_origin ?? 'Unavailable'} · Assessed {detail.evidence.assessment_date}</p>
-        <p>{detail.evidence.impact ? `${detail.evidence.impact.estimated ? 'Estimated' : 'Observed'} impact: ${units(detail.evidence.impact.value)} ${detail.evidence.impact.unit}.` : 'Numerical impact unavailable.'}</p>
-        <p>{detail.action} <Link to={planningLink('/' + (decisionKinds[detail.category] === 'model_review' ? 'forecast-studio' : detail.module), workspace,
-            { version: detail.dataset_version, product: detail.product, store: detail.store, origin: detail.evidence.forecast_origin })}>Open module</Link></p>
+        <p>{detail.evidence.impact ? `${detail.evidence.impact.estimated ? 'Estimated' : 'Observed'} impact: ${units(detail.evidence.impact.value)} ${detail.evidence.impact.unit}.` : 'Impact has no reliable quantity yet. Check the underlying evidence before acting.'}</p>
+        <p><strong>Recommended action</strong> · {detail.action} <Link to={planningLink('/' + (decisionKinds[detail.category] === 'model_review' ? 'forecast-studio' : detail.module), workspace,
+            { version: detail.dataset_version, product: detail.product, store: detail.store, origin: detail.evidence.forecast_origin })}>Open {decisionKinds[detail.category] === 'model_review' ? 'Forecast Studio' : human(detail.module.replaceAll('-', '_'))}</Link></p>
         {decisionKinds[detail.category] && (detail.status === 'open' || detail.status === 'acknowledged') &&
           <p><Link to={planningLink('/decisions', workspace, { version: detail.dataset_version, product: detail.product, store: detail.store, origin: detail.evidence.forecast_origin }, decisionKinds[detail.category])}>Review decision evidence</Link></p>}
         {canOperate && (detail.status === 'open' || detail.status === 'acknowledged') && <form className="cc-filters" key={detail.status} onSubmit={transition}>

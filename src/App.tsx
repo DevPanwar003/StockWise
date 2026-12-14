@@ -40,13 +40,13 @@ class PageBoundary extends Component<{ children: ReactNode; name: string }, { fa
 
 const nextSteps: Record<string, [string, string][]> = {
   '/settings': [['/data-center#business-imports', 'Import business data']],
-  '/data-center': [['/settings', 'Assess data readiness'], ['/forecast-studio', 'Review forecasts']],
+  '/data-center': [['/settings', 'Check readiness after activating sales and stock'], ['/forecast-studio', 'Forecast demand from active sales']],
   '/promotion-lab': [['/scenario-planner', 'Simulate promotion assumptions']],
-  '/forecast-studio': [['/data-center', 'Check sales and inventory inputs'], ['/inventory-risk', 'Review inventory risk']],
-  '/inventory-risk': [['/data-center', 'Reconcile inventory evidence'], ['/replenishment', 'Review replenishment options']],
+  '/forecast-studio': [['/data-center', 'Check sales coverage if a forecast is unavailable'], ['/inventory-risk', 'Use a saved forecast to review stock risk']],
+  '/inventory-risk': [['/data-center', 'Reconcile missing, stale or conflicting stock'], ['/replenishment', 'Check supplier terms before planning purchases']],
   '/replenishment': [['/decisions#decision-proposal', 'Request a decision review'], ['/replenishment#rp-orders', 'Orders, receipts and invoices'], ['/reports', 'Review reports']],
   '/decisions': [['/replenishment#rp-orders', 'Open purchase orders'], ['/operations', 'Review recorded outcomes']],
-  '/reports': [['/command-center', 'Review evidence coverage'], ['/operations', 'Review recorded outcomes']],
+  '/reports': [['/command-center', 'Check sales coverage and missing evidence before reporting'], ['/operations', 'Review recorded outcomes']],
 }
 
 function routeVisible(path: string, can: (permission: string) => boolean) {
