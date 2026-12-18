@@ -31,6 +31,7 @@ test('owner sees setup progress, creates a private invitation and switches verif
   await expect(page.getByRole('heading', { name: 'Business onboarding' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Open sales and inventory imports' })).toBeVisible()
   await expect(page.getByText('Sales dataset · Active')).toBeVisible()
+  await page.getByText('Download CSV templates and validation guide').click()
   for (const [title, file] of [['Sales', 'sales'], ['Products', 'products'], ['Inventory', 'inventory'], ['Suppliers', 'suppliers']]) {
     const pending = page.waitForEvent('download')
     await page.getByRole('link', { name: title + ' CSV template' }).click()

@@ -25,6 +25,23 @@ function downloadLink(content: string, type: string) {
   return 'data:' + type + ';charset=utf-8,' + encodeURIComponent(content)
 }
 
+const validation = [
+  'Use YYYY-MM-DD dates and nonnegative units. Check duplicate rows and confirm the recorded currency before reporting revenue.',
+  'Use exact product and store IDs from active sales. Give each stock item a stable code and use the same quantity unit throughout.',
+  'Enter nonnegative quantities. Set the count date in the upload form. When including inbound units, provide the expected arrival date.',
+  'Map the stock code first. Enter a currency code such as INR and a quote per unit. Review minimums, pack sizes and lead days before applying.',
+]
+
+export function ImportTemplates() {
+  return <details>
+    <summary>Download CSV templates and validation guide</summary>
+    <p>Replace the example rows and keep the headers. Validate each file and review findings before activating or applying the import.</p>
+    <ul>{templates.map((item, index) => <li key={item.filename}><a className="workflow-link" download={item.filename}
+      href={downloadLink(item.header + '\n' + item.example + '\n', 'text/csv')}>{item.title} CSV template</a>
+      <p>{validation[index]}</p></li>)}</ul>
+  </details>
+}
+
 export function PilotGuide({ hasProfile, hasSales, canImport, canAdmin }: {
   hasProfile: boolean; hasSales: boolean; canImport: boolean; canAdmin: boolean
 }) {
@@ -86,12 +103,7 @@ export function PilotGuide({ hasProfile, hasSales, canImport, canAdmin }: {
       {registration && <a className="workflow-link" download="business-registration.json"
         href={downloadLink(JSON.stringify(registration, null, 2) + '\n', 'application/json')}>Download operator registration</a>}
     </details>}
-    {canImport && <>
-      <h4>CSV templates</h4>
-      <p>Replace the example rows with your own records. Sales and inventory use the upload wizard. Use Business imports to review product mappings and supplier terms before applying them.</p>
-      <ul>{templates.map(item => <li key={item.filename}><a className="workflow-link" download={item.filename}
-        href={downloadLink(item.header + '\n' + item.example + '\n', 'text/csv')}>{item.title} CSV template</a></li>)}</ul>
-    </>}
+    {canImport && <ImportTemplates />}
     {canImport && <Link className="workflow-link" to="/data-center#business-imports">Open business imports</Link>}
     <h3>Data readiness</h3>
     {hasSales ? <form className="cc-filters" onSubmit={event => { event.preventDefault(); void assess(event.currentTarget) }}>
@@ -102,7 +114,7 @@ export function PilotGuide({ hasProfile, hasSales, canImport, canAdmin }: {
     {state === 'loading' && <p role="status">Checking current planning evidence…</p>}
     {state === 'error' && <p role="alert">Readiness is unavailable. Check the active dataset and try again.</p>}
     {coverage?.status === 'sales_required' && <p role="status">Activate sales before running the assessment.</p>}
-    {coverage?.status === 'scope_required' && <p role="status">This scope contains {coverage.series} series. Narrow by product or store to {coverage.limit} series or fewer.</p>}
+    {coverage?.status === 'scope_required' && <p role="status">This scope contains {coverage.series} series. Start with one exact product and store. A store alone may still exceed {coverage.limit} series.</p>}
     {coverage?.status === 'assessed' && (coverage.series ? <>
       <dl className="settings-details">
         <div><dt>Stores in scope</dt><dd>{coverage.stores.join(', ') || 'None recorded'}{coverage.storeless ? ' · ' + coverage.storeless + ' storeless series' : ''}</dd></div>
@@ -112,9 +124,10 @@ export function PilotGuide({ hasProfile, hasSales, canImport, canAdmin }: {
         <div><dt>Mapped quotes with cost and lead time</dt><dd>{coverage.supplier_terms} of {coverage.series}{coverage.supplier_currencies.length > 0 && ' · ' + coverage.supplier_currencies.join(', ')}</dd></div>
       </dl>
       <p>Coverage is a starting point. Check freshness, supplier compatibility and approvals before acting.</p>
-      <Link className="workflow-link" to="/forecast-studio">Check forecasts</Link>{' · '}
+      <Link className="workflow-link" to={coverage.forecast_ready ? "/forecast-studio" : "/model-lab"}>{coverage.forecast_ready ? "Review and save a forecast" : "Train the first model"}</Link>{' · '}
       <Link className="workflow-link" to="/inventory-risk">Review stock evidence</Link>{' · '}
-      <Link className="workflow-link" to="/replenishment">Configure suppliers and review a plan</Link>
+      <Link className="workflow-link" to="/replenishment">Configure suppliers and review a plan</Link>{' · '}
+      <Link className="workflow-link" to="/reports#report-schedule">Set up the weekly report</Link>
     </> : <p role="status">No series match those exact identifiers.</p>)}
   </>
 }

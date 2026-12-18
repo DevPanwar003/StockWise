@@ -280,18 +280,24 @@ async function run(name, spec) {
       assert.equal(posted.totals.total, '200.00')
     })
     await stage('report', async () => {
-      await request('/api/reports/schedules/daily', { product, store, currency, confirmed_sales_currency: true }, { method: 'PUT' })
-      const job = await request('/api/reports/schedules/daily/run', {})
-      const row = await poll(async () => (await request('/api/reports?cadence=daily')).rows
+      await request('/api/reports/schedules/weekly', { product, store, currency, confirmed_sales_currency: true }, { method: 'PUT' })
+      const job = await request('/api/reports/schedules/weekly/run', {})
+      const row = await poll(async () => (await request('/api/reports?cadence=weekly')).rows
         .find(item => item.id === job.id && (item.result?.report_id || item.status === 'failed')))
       assert.ok(row.result?.report_id)
       const path = '/api/reports/' + row.result.report_id
       const report = await request(path)
-      assert.equal(report.period_start, end)
-      assert.equal(report.period_end, end)
-      assert.equal(Math.round(report.metrics.find(metric => metric.metric === 'recorded_revenue').value * 100), reference.lastPaise)
-      const csv = await request(path + '/csv', undefined, { text: true })
-      assert.ok(csv.includes(`"Metrics","Recorded revenue",${reference.lastPaise / 100},"recorded"`))
+      assert.equal(new Date(report.period_start).getUTCDay(), 1)
+      assert.equal(dateAt(report.period_start, 6), report.period_end)
+      assert.ok(report.period_end < today)
+      const expectedPaise = csv.trim().split('\n').slice(1).reduce((total, line) => {
+        const [date, sku, location, quantity, price] = line.split(',')
+        return sku === product && location === store && date >= report.period_start && date <= report.period_end
+          ? total + Number(quantity) * Math.round(Number(price) * 100) : total
+      }, 0)
+      assert.equal(Math.round(report.metrics.find(metric => metric.metric === 'recorded_revenue').value * 100), expectedPaise)
+      const exported = await request(path + '/csv', undefined, { text: true })
+      assert.ok(exported.includes(`"Metrics","Recorded revenue",${expectedPaise / 100},"recorded"`))
       evidence.reportStatus = report.status
     })
     await stage('chrome', async () => {
@@ -309,6 +315,16 @@ async function run(name, spec) {
             await page.getByRole('heading', { name: 'What should I do today?' }).waitFor({ timeout: 30000 })
             await page.getByText('Checking current planning evidence…').waitFor({ state: 'hidden', timeout: 30000 })
             await page.getByText(/Narrow the scope in Command Center/).waitFor({ timeout: 10000 })
+          }
+          if (route === '/data-center') {
+            const setup = page.getByRole('region', { name: 'First import checklist' })
+            await setup.getByText('Download CSV templates and validation guide').click()
+            for (const title of ['Sales', 'Products', 'Inventory', 'Suppliers']) {
+              const link = setup.getByRole('link', { name: title + ' CSV template' })
+              const download = page.waitForEvent('download')
+              await link.click()
+              assert.equal((await download).suggestedFilename(), title.toLowerCase() + '-template.csv')
+            }
           }
           if (route === '/reports') {
             await page.getByRole('button', { name: 'View latest completed report' }).click()

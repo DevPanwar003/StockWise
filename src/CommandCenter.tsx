@@ -117,7 +117,7 @@ export default function CommandCenter() {
     {error && <p role="alert" className="da-status da-error">{error} <button className="da-text-button" onClick={() => setQuery({ ...query })}>Retry</button></p>}
     {report && !report.dataset && <section className="panel empty"><h2>No active dataset</h2><Link className="button" to="/data-center">Open Data Center</Link></section>}
     {report?.dataset && (report.limited || !report.series) && <section className="panel empty"><h2>{report.limited ? 'Narrow the scope' : 'No matching series'}</h2>
-      {report.limited && <p>{report.series} series matched. Select up to {report.limit}.</p>}</section>}
+      {report.limited && <p>{report.series} series matched. Select up to {report.limit}. To start, enter one exact product and store above. Use Demand Analytics for portfolio-wide recorded sales.</p>}</section>}
     {report?.dataset && !!report.series && !report.limited && <>
       <p className="da-panel-note">{report.start} to {report.end} recorded sales · {report.series} exact series. Blocked capital is included in inventory value.</p>
       {report.rows.some(row => row.stock_source === 'simulated') && <p className="da-panel-note">Stock exposure is illustrative where counts are simulated. Published reports may withhold stock totals until all selected series have eligible evidence.</p>}

@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom'
+import { ImportTemplates } from '../PilotGuide'
 import { formatTimestamp } from '../ui/format'
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { useLocation } from 'react-router-dom'
@@ -211,6 +213,14 @@ export default function DataCenter() {
         </button>
         : <span className="dc-pill">{catalog ? 'No active dataset' : catalogLoading ? 'Checking dataset status…' : 'Dataset status unavailable'}</span>}
     </div>
+    {!readOnly && <section className="panel dc-work" aria-label="First import checklist">
+      <h2>Set up your first planning item</h2>
+      <p>Activate sales first. Then add a dated inventory count, map a stock item and save a supplier quote for the same product and store.</p>
+      <ImportTemplates />
+      {active && <p><a className="workflow-link" href="#inventory-snapshots">Add inventory counts</a>{' · '}
+        <a className="workflow-link" href="#business-imports">Import product mappings and quotes</a>{' · '}
+        <Link className="workflow-link" to="/model-lab">Train a model</Link></p>}
+    </section>}
     {active && <a className="dc-inline" href="#inventory-snapshots">Manage inventory snapshots</a>}
     {!readOnly && <ol className="dc-steps" aria-label="Upload progress">
       {steps.map(({ name, icon: Icon }, index) => <li key={name} aria-current={index === step ? 'step' : undefined}
