@@ -36,8 +36,11 @@ const quickActions = [
 
 type DailyAdvice = {
   dataset: { version: number } | null
-  recommendations: { product: string; store: string | null; urgency: string; quality: string; title: string; action: string; module: string }[]
-  rows: { product: string; store: string | null; stock_source: string }[]
+  limited?: boolean
+  series: number
+  limit: number
+  recommendations?: { product: string; store: string | null; urgency: string; quality: string; title: string; action: string; module: string }[]
+  rows?: { product: string; store: string | null; stock_source: string }[]
   pending_decisions?: number
 }
 
@@ -60,17 +63,18 @@ function TodayActions({ version, workspace }: { version: number; workspace: stri
     return () => controller.abort()
   }, [version])
 
-  const advice = report?.recommendations.slice(0, 3) ?? []
+  const advice = report?.recommendations?.slice(0, 3) ?? []
   return <Panel id="today-actions" title="What should I do today?" subtitle="Highest-priority recommendations from your active workspace.">
     {error ? <p role="alert">Planning evidence could not be loaded. Refresh the overview or check Command Center.</p>
       : !report ? <p role="status">Checking current planning evidence…</p>
+      : report.limited ? <p>{summaryUnits(report.series)} product-store series are active. Narrow the scope in Command Center to review up to {summaryUnits(report.limit)} at a time.</p>
       : !advice.length ? <p>No recommendations are available. Check sales, stock and saved forecasts in Command Center.</p>
       : <ol className="workflow-timeline">{advice.map(item => {
         const target = item.module === 'replenishment' && !can('plan') ? 'inventory-risk'
           : item.module === 'model-lab' ? 'forecast-studio' : item.module
         const scoped = ['replenishment', 'inventory-risk', 'forecast-studio'].includes(target)
         const destination = scoped ? planningLink('/' + target, workspace, { version, product: item.product, store: item.store }) : '/' + target
-        const simulated = report.rows.some(row => row.product === item.product && row.store === item.store && row.stock_source === 'simulated')
+        const simulated = report.rows?.some(row => row.product === item.product && row.store === item.store && row.stock_source === 'simulated')
         return <li key={JSON.stringify([item.product, item.store])}>
           <strong>{item.title}</strong> · {item.product} / {item.store ?? 'No store'} · {item.urgency} priority
           <p>{item.action}</p><p>Evidence: {item.quality}{simulated ? ' · Simulated stock; confirm actual quantities before buying.' : ''}</p>
