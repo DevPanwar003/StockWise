@@ -161,7 +161,7 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change, 
         {summary.optimization === 'optimal' && ((missedBefore ?? 0) > 0 || (missedAfter ?? 0) > 0 || (bufferDeficit ?? 0) > 0) &&
           <p>Optimal means the allocation is best under the entered constraints. This plan still leaves demand or stock buffer uncovered.</p>}
         {(missedBefore ?? 0) > 0 && <p>Check receipts and ask whether the supplier can deliver sooner. This order cannot cover demand before it arrives.</p>}
-        {budgetLimit && <p>The budget limited quantities. Review confirmed quotes and available budget before increasing the order.</p>}
+        {budgetLimit && <p>The budget limited quantities. Compare projected missed units and purchase cost before changing the budget. Increasing the service target cannot release funds reserved for other orders.</p>}
         {missedAfter === null && <p>Some items lack a usable plan. Check forecast coverage, stock and the approved safety buffer.</p>}
         {(missedAfter ?? 0) > 0 && !simulated && <p>Consider a transfer if the donor has verified spare stock and can deliver in time.</p>}
         {simulated && <p>Illustrative outcomes from DEMO/SIMULATED stock. Verify actual stock before buying.</p>}

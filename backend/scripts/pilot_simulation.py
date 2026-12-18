@@ -14,11 +14,15 @@ BUDGET_PER_SERIES = 600_000  # paise across the full simulation
 HOLDING_RATE = .20
 
 
-def replay(series, optimized):
-    stocks = {key: 30 for key in series}
+def replay(series, optimized, *, forecaster=None, initial_stock=30, planned_lead=LEAD,
+           actual_lead=None, budget_per_series=BUDGET_PER_SERIES, buffer=BUFFER, service=.95,
+           observe_attempts=True, skip_late_orders=False):
+    stocks = {key: initial_stock for key in series}
+    observed = {key: list(values[:-DAYS]) for key, values in series.items()}
+    delivery_lead = planned_lead if actual_lead is None else actual_lead
     arrivals = {key: defaultdict(int) for key in series}
     spent, weeks = 0, []
-    budget = len(series) * BUDGET_PER_SERIES
+    budget = len(series) * budget_per_series
     costs = {key: 2500 + 500 * (int(key[0][1:]) - 1) for key in series}
     for day in range(DAYS):
         if day % 7 == 0:
@@ -30,15 +34,17 @@ def replay(series, optimized):
             stocks[key] += arrivals[key].pop(day, 0)
         # Position -30 + day points to today's unseen demand. All features end before it.
         cutoffs = {key: len(values) - DAYS + day for key, values in series.items()}
-        recent = {key: values[cutoffs[key] - 7:cutoffs[key]] for key, values in series.items()}
-        if day % REVIEW == 0:
+        recent = {key: values[-7:] for key, values in observed.items()}
+        if day % REVIEW == 0 and (not skip_late_orders or day + planned_lead < DAYS):
             if optimized:
                 rows = []
                 for key in series:
-                    forecast = (recent[key] * 2)[:LEAD + REVIEW]
+                    horizon = planned_lead + REVIEW
+                    forecast = ((recent[key] * 3)[:horizon] if forecaster is None
+                                else forecaster(key, observed[key], horizon))
                     inbound = {due - day + 1: units for due, units in arrivals[key].items()}
-                    row = product_policy({'units': stocks[key]}, forecast, [], LEAD, REVIEW, .95,
-                                         {'pack_size': PACK, 'minimum_order': PACK, 'safety_stock': BUFFER},
+                    row = product_policy({'units': stocks[key]}, forecast, [], planned_lead, REVIEW, service,
+                                         {'pack_size': PACK, 'minimum_order': PACK, 'safety_stock': buffer},
                                          {'source': 'configured', 'cents': costs[key]}, inbound_schedule=inbound)
                     rows.append({**row, 'product': key[0], 'store': key[1]})
                 plan = finalize(rows, budget - spent)
@@ -50,15 +56,15 @@ def replay(series, optimized):
                 for key in series:
                     mean = sum(recent[key]) / REVIEW
                     position = stocks[key] + sum(arrivals[key].values())
-                    packs = 0 if position > mean * LEAD + BUFFER else max(
-                        0, -int((position - mean * (LEAD + REVIEW) - BUFFER) // PACK))
+                    packs = 0 if position > mean * planned_lead + buffer else max(
+                        0, -int((position - mean * (planned_lead + REVIEW) - buffer) // PACK))
                     packs = min(packs, remaining // (costs[key] * PACK))
                     orders[key] = packs * PACK
                     remaining -= orders[key] * costs[key]
             for key, units in orders.items():
                 assert units >= 0 and units % PACK == 0
                 if units:
-                    arrivals[key][day + LEAD] += units
+                    arrivals[key][day + delivery_lead] += units
                     spent += units * costs[key]
                     week['purchasing_inr'] += units * costs[key] / 100
             assert spent <= budget
@@ -66,6 +72,7 @@ def replay(series, optimized):
             actual = values[cutoffs[key]]
             sold = min(stocks[key], actual)
             stocks[key] -= sold
+            observed[key].append(actual if observe_attempts else sold)
             week['demand'] += actual
             week['fulfilled'] += sold
             week['stockout_series_days'] += sold < actual
