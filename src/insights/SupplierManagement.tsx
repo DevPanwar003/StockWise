@@ -102,7 +102,7 @@ export function SupplierManagement({ version }: { version?: number }) {
 
   const supplierListed = suppliers.rows.some(row => row.id === supplierId)
   const termsListed = items.rows.some(row => row.id === termsId)
-  return <details className="panel da-table-details" onToggle={event => setOpen(event.currentTarget.open)}>
+  return <details id="supplier-management" className="panel da-table-details" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Supplier Management</summary>
     {open && <div className="ins-results">
       <SupplierPerformance key={version} version={version} />

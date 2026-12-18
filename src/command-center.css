@@ -18,3 +18,7 @@
 .cc-action { border-top: 1px solid var(--border); padding: 10px 0; }
 .cc-action small, .cc-card td small { display: block; }
 @media (max-width: 700px) { .cc-grid { grid-template-columns: minmax(0,1fr); } }
+
+.pilot-assumptions { align-items: start; margin-block: 10px; }
+.pilot-estimate, .report-glance { padding: 10px; margin-block: 8px; background: var(--raised); border-radius: 6px; }
+#supplier-management { scroll-margin-top: 76px; }

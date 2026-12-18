@@ -299,7 +299,7 @@ async function run(name, spec) {
       const page = await browser.newPage()
       const errors = []
       page.on('pageerror', error => errors.push(error.message))
-      for (const [route, title] of [['/', 'Overview'], ['/data-center', 'Data Center'], ['/replenishment', 'Replenishment'], ['/reports', 'Report Center']]) {
+      for (const [route, title] of [['/', 'Overview'], ['/data-center', 'Data Center'], ['/replenishment', 'Replenishment'], ['/reports', 'Report Center'], ['/command-center', 'Business Command Center']]) {
         for (const width of [1440, 390]) {
           await page.setViewportSize({ width, height: 900 })
           const response = await page.goto(url + route)
@@ -309,6 +309,36 @@ async function run(name, spec) {
             await page.getByRole('heading', { name: 'What should I do today?' }).waitFor({ timeout: 30000 })
             await page.getByText('Checking current planning evidence…').waitFor({ state: 'hidden', timeout: 30000 })
             await page.getByText(/Narrow the scope in Command Center/).waitFor({ timeout: 10000 })
+          }
+          if (route === '/reports') {
+            await page.getByRole('button', { name: 'View latest completed report' }).click()
+            await page.getByRole('region', { name: 'Report at a glance' }).getByText(/Recorded revenue/).waitFor()
+            if (width === 390) {
+              await page.getByRole('button', { name: 'Scroll Business metrics table right' }).click()
+              const scroll = page.getByRole('region', { name: 'Business metrics table' })
+              await scroll.evaluate(node => new Promise(resolve => requestAnimationFrame(resolve)))
+              assert.ok(await scroll.evaluate(node => node.scrollLeft) > 0)
+            }
+          }
+          if (route === '/command-center') {
+            await page.getByText(/series matched/).waitFor()
+            await page.getByLabel('Exact product ID').fill(product)
+            await page.getByLabel('Exact store ID').fill(store)
+            await page.getByRole('button', { name: 'Apply filters' }).click()
+            await page.getByText(/Choose and apply a reporting currency/).waitFor()
+            await page.getByLabel('Reporting currency').selectOption(currency)
+            await page.getByRole('button', { name: 'Apply filters' }).click()
+            const pilot = page.getByRole('region', { name: 'Pilot value estimate' })
+            for (const [label, value] of [['Additional sales fulfilled (units)', '100'], ['Contribution per additional unit', '20'],
+              ['Average reduction in inventory value', '36500'], ['Annual holding cost (%)', '10'], ['Incremental pilot costs', '1000']]) {
+              await pilot.getByLabel(label, { exact: true }).fill(value)
+            }
+            await pilot.getByRole('button', { name: 'Estimate 30-day value' }).click()
+            await pilot.getByText('Estimated ROI: 130%', { exact: true }).waitFor()
+            await pilot.getByLabel('Incremental pilot costs', { exact: true }).fill('0')
+            await pilot.getByRole('button', { name: 'Estimate 30-day value' }).click()
+            await pilot.getByText(/Unavailable with zero pilot costs/).waitFor()
+            await page.getByText('No outstanding purchase commitments in this scope.').waitFor()
           }
           const size = await page.evaluate(() => document.documentElement.scrollWidth)
           if (size > width) errors.push(`${route} at ${width} px: document width ${size}`)

@@ -31,6 +31,10 @@ export default function ReportPreview({ report }: { report: Snapshot }) {
   const { can } = useSession()
   const preview = useRef<HTMLElement>(null)
   useEffect(() => { preview.current?.focus({ preventScroll: true }); preview.current?.scrollIntoView({ block: 'start' }) }, [report.id])
+  const revenue = report.metrics.find(item => item.metric === 'recorded_revenue')
+  const shortage = report.metrics.find(item => item.metric === 'stockout_exposure')?.value
+  const excess = report.metrics.find(item => item.metric === 'excess_stock')?.value
+  const overdue = report.purchasing?.overdue
   return <article ref={preview} tabIndex={-1} id="report-preview" className="panel cc-card report-print workflow-target" aria-label="Report preview">
     <header>
       <h2>{report.cadence} business report · #{report.id}</h2>
@@ -44,6 +48,18 @@ export default function ReportPreview({ report }: { report: Snapshot }) {
         <button type="button" className="button" onClick={() => window.print()}>Print report</button>
       </div>
     </header>
+    <section aria-label="Report at a glance" className="report-glance">
+      <h3>Report at a glance</h3>
+      <p>Recorded revenue <strong>{formatCurrency(revenue?.value, report.currency)}</strong> for the report period.</p>
+      <ul>
+        {overdue != null && overdue > 0 && <li>{summaryUnits(overdue)} overdue purchase lines. Confirm delivery dates with suppliers.</li>}
+        {shortage != null && shortage > 0 && <li>{summaryUnits(shortage)} projected unmet units. Check stock and near-term supply before ordering.</li>}
+        {excess != null && excess > 0 && <li>{summaryUnits(excess)} estimated excess units. Review planned purchases and dated stock counts.</li>}
+        {(shortage == null || excess == null) && <li>Inventory risk coverage is incomplete. Check current counts and compatible forecasts for the report scope.</li>}
+        {shortage === 0 && excess === 0 && overdue === 0 && <li>The captured evidence shows no projected shortage, excess, or overdue lines.</li>}
+      </ul>
+      <a className="workflow-link" href="#report-metrics">Jump to detailed metrics</a>
+    </section>
     {report.status === 'partial' && <EvidenceState kind="unavailable">Partial snapshot. Recorded values remain available. Metrics without sufficient coverage are withheld, and the table shows the supported series count.</EvidenceState>}
     {report.warnings.length > 0 && <section><h3>Coverage and limitations</h3><ul>{report.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul></section>}
     {report.metrics.some(item => money.has(item.metric) && item.value === null) && <section><h3>How to complete the financial evidence</h3>
@@ -52,9 +68,9 @@ export default function ReportPreview({ report }: { report: Snapshot }) {
         <p>Provide eligible stock counts and posted purchase invoice costs in the report currency. <Link to="/data-center#inventory-snapshots">Review stock counts</Link> · <Link to="/replenishment#rp-orders">Review purchase invoices</Link></p>}
       <p>Generate a new report after updating evidence. This saved report stays unchanged.</p>
     </section>}
-    <section><h3>Business metrics</h3>
+    <section id="report-metrics" className="workflow-target"><h3>Business metrics</h3>
       <p>Revenue uses recorded sales in the period. Stock, forecasts and purchasing reflect evidence at capture. Blocked capital is included in inventory value.</p>
-      <TableRegion className="da-table" label="Business metrics table"><table>
+      <TableRegion className="da-table" label="Business metrics table" mobileScroll><table>
         <thead><tr><th>Metric</th><th>Value</th><th>Provenance</th><th>Series covered</th></tr></thead>
         <tbody>{report.metrics.map(item => <tr key={item.metric}><th scope="row">{item.label}</th>
           <td>{money.has(item.metric) ? formatCurrency(item.value, report.currency) : unavailable(item.value)}</td>
@@ -62,7 +78,7 @@ export default function ReportPreview({ report }: { report: Snapshot }) {
       </table></TableRegion>
     </section>
     <section><h3>Inventory health and forecast quality</h3>
-      {!report.series.length ? <EvidenceState kind="unavailable">Series evidence unavailable.</EvidenceState> : <TableRegion className="da-table" label="Inventory health and forecasts table"><table>
+      {!report.series.length ? <EvidenceState kind="unavailable">Series evidence unavailable.</EvidenceState> : <TableRegion className="da-table" label="Inventory health and forecasts table" mobileScroll><table>
         <thead><tr><th>Exact series</th><th>On hand</th><th>Projected shortages</th><th>Estimated excess</th><th>Forecast evidence</th></tr></thead>
         <tbody>{report.series.map(row => <tr key={JSON.stringify([row.product, row.store])}>
           <th scope="row">{row.product} / {row.store ?? 'Storeless'}</th>

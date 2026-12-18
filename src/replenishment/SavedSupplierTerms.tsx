@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { formatCurrency } from '../ui/format'
 import { useEffect, useRef, useState } from 'react'
 import { useReadOnly } from '../capabilities'
@@ -86,7 +87,8 @@ export function SavedSupplierTerms({ version, product, store, values, leadDays, 
       }}>Refresh saved terms</button>
       {error && <p role="alert">{error}</p>}
       {!result && !error && <p role="status">Loading applicable terms…</p>}
-      {result && !result.rows.length && <p>{result.stock_code ? 'No active terms for this stock item.' : 'No exact stock mapping. Configure it in Insights → Supplier Management.'}</p>}
+      {result && !result.rows.length && <p>{result.stock_code ? 'No active terms for this stock item.' : 'No exact stock mapping for this product and store.'}</p>}
+      {result && !result.rows.length && <p><Link to="/insights#supplier-management">Open Supplier Management</Link> to map the item and save a current quote per unit in the planning currency. Use Refresh saved terms after making changes.</p>}
       {result?.limited && <p>Showing the first 100 applicable terms.</p>}
       {!!result?.rows.length && <label>Saved supplier quote<select value={selected} onChange={event => {
         setSelected(event.target.value); setCurrencyConfirmed(false); setStatus('')

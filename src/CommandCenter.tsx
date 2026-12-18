@@ -1,3 +1,4 @@
+import { TableRegion } from './ui/TableRegion'
 import { CurrencySelect } from './ui/CurrencySelect'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { StatusTag, WorkflowNav } from './ui/Workflow'
@@ -8,10 +9,11 @@ import { stockEvidenceLabel } from './InventorySourceNotice'
 import './demand-analytics/demand.css'
 import './command-center.css'
 import MonitoringPanel from './MonitoringPanel'
+import PilotValueEstimate from './PilotValueEstimate'
 
 const kpis = [
   ['recorded_revenue', 'Recorded revenue', 'Recorded sales at confirmed currency', true],
-  ['inventory_value', 'Inventory value', 'Estimated from trailing posted invoice costs', true],
+  ['inventory_value', 'Working capital in stock', 'Inventory valued at trailing posted invoice costs', true],
   ['stockout_exposure', 'Stockout exposure', 'Forecast unmet units over 30 days', false],
   ['excess_stock', 'Excess stock', 'On-hand above 30-day forecast demand', false],
   ['blocked_capital', 'Blocked capital', 'Estimated value within inventory value', true],
@@ -26,7 +28,7 @@ type Report = {
   sales_coverage?: { start: string; end: string; records: number; observed_days: number }
   metrics: Record<typeof kpis[number][0], Metric>
   outlook: { date: string; units: number }[]
-  purchasing: { orders: number | null; mapped: number; overdue: number;
+  purchasing: { orders: number | null; mapped: number; overdue: number; outstanding_costs?: Record<string, string> | null;
     delays: { order: string; product: string; store: string | null; promised_date: string; units: number }[] } | null
   rows: { product: string; store: string | null; stock: number | null; stock_source: string; stock_date: string | null;
     assessment_date: string; forecast_origin: string | null; forecast_note: string; unmet: number | null; excess: number | null;
@@ -104,7 +106,7 @@ export default function CommandCenter() {
       <p className="da-panel-note">Dates filter recorded sales. Stock, forecasts and open purchase orders use the latest available evidence for the same exact series.</p>
     </form>
     {report?.dataset && !!report.series && !report.limited && <WorkflowNav sections={[
-      ['cc-metrics', 'Executive metrics'], ['cc-recommendations', 'Recommendations'], ['cc-evidence', 'Series evidence'],
+      ['cc-metrics', 'Business value'], ['cc-estimate', 'Estimate pilot ROI'], ['cc-recommendations', 'Recommendations'], ['cc-evidence', 'Series evidence'],
       ...(report.alerts ? [['cc-monitoring', 'Monitoring']] as const : []),
     ]} />}
     {report?.pending_decisions !== undefined && <section className="panel cc-card">
@@ -120,10 +122,11 @@ export default function CommandCenter() {
       <p className="da-panel-note">{report.start} to {report.end} recorded sales · {report.series} exact series. Blocked capital is included in inventory value.</p>
       {report.rows.some(row => row.stock_source === 'simulated') && <p className="da-panel-note">Stock exposure is illustrative where counts are simulated. Published reports may withhold stock totals until all selected series have eligible evidence.</p>}
       {(report.metrics.inventory_value?.value == null || report.metrics.blocked_capital?.value == null) && <p className="da-panel-note">
-        For an inventory valuation, reconcile a current stock count and match posted purchase invoice costs in the selected currency.
-        {' '}<Link to="/data-center#inventory-snapshots">Review stock counts</Link> · <Link to="/replenishment#rp-orders">Review purchase invoices</Link>
+        To value inventory, select the currency of your posted invoices, map the exact stock item, reconcile a dated count, and match and post receipts and invoices. Use supplier quotes for planning new purchases.
+        {' '}<Link to="/data-center#inventory-snapshots">Review stock counts</Link> · <Link to="/replenishment#rp-orders">Review purchase invoices</Link> · <Link to="/insights#supplier-management">Set up supplier quotes</Link>
       </p>}
-      <section className="cc-kpis workflow-target" id="cc-metrics" aria-label="Executive metrics">
+      <h2 className="workflow-target" id="cc-metrics">Business value dashboard</h2>
+      <section className="cc-kpis" aria-label="Executive metrics">
         {kpis.map(([id, label, description, monetary]) => {
           const item = report.metrics[id]
           return <article key={id} className="panel cc-card"><h2>{label}</h2>
@@ -135,6 +138,15 @@ export default function CommandCenter() {
         <article className="panel cc-card"><h2>Pending purchase orders</h2><strong>{fmt(report.purchasing?.orders ?? null)}</strong>
           <p>Unique issued orders with outstanding scoped lines</p><small>{report.purchasing?.mapped ?? 0}/{report.series} series mapped</small></article>
       </section>
+      <section className="panel cc-card" aria-label="Outstanding purchasing costs"><h2>Outstanding purchasing costs</h2>
+        <p>Agreed unit cost × unreceived quantities on issued orders. Excludes invoice tax, discounts and payments.</p>
+        {report.purchasing?.outstanding_costs == null ? <p>Unavailable. Map every product and store in this scope to a stock item.</p>
+          : Object.entries(report.purchasing.outstanding_costs).length
+            ? <ul>{Object.entries(report.purchasing.outstanding_costs).map(([code, cost]) =>
+              <li key={code}><strong>{formatCurrency(Number(cost), code)}</strong></li>)}</ul>
+            : <p>No outstanding purchase commitments in this scope.</p>}
+      </section>
+      <PilotValueEstimate key={JSON.stringify(query)} currency={report.currency} />
       <div className="cc-grid">
         <section className="panel cc-card"><h2>Demand outlook</h2>
           {report.outlook.length ? <div role="region" aria-label="30-day forecast chart"><ResponsiveContainer width="100%" height={235}>
@@ -165,7 +177,7 @@ export default function CommandCenter() {
           })}>Review decision evidence</Link></p>}</article>)}
       </section>
       <section className="panel cc-card workflow-target" id="cc-evidence"><h2>Inventory health and forecast evidence</h2>
-        <div className="table-scroll da-table" tabIndex={0} role="region" aria-label="Series evidence">
+        <TableRegion className="da-table" label="Series evidence" mobileScroll>
           <table><thead><tr>{['Product', 'Store', 'On hand', 'Stock date', 'Forecast origin', 'Unmet', 'Excess', 'Drift and evidence'].map(x => <th key={x} scope="col">{x}</th>)}</tr></thead>
             <tbody>{report.rows.map(row => <tr key={JSON.stringify([row.product, row.store])}>
               <th scope="row">{row.product}</th><td>{row.store ?? 'Storeless'}</td>
@@ -175,7 +187,7 @@ export default function CommandCenter() {
               <td><details><summary>{row.signals.length ? row.signals.join(', ').replaceAll('_', ' ') : 'Review evidence'}</summary>
                 <p>{row.forecast_note}</p>{row.warnings.map(note => <p key={note}>{note}</p>)}</details></td></tr>)}</tbody>
           </table>
-        </div>
+        </TableRegion>
       </section>
     </>}
     <div className="workflow-target" id="cc-monitoring"><MonitoringPanel onComplete={refreshAfterMonitoring} /></div>

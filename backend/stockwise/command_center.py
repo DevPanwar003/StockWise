@@ -1,6 +1,7 @@
 """Bounded exact-scope overview built from existing planning evidence."""
 from collections import defaultdict
 from datetime import date, timedelta
+from decimal import Decimal
 from math import fsum
 
 from fastapi import APIRouter, HTTPException, Response
@@ -49,6 +50,7 @@ def purchase_status(reader, version, keys, today):
     schedules = outstanding_orders(reader, list(ids)) if ids else {}
     outstanding = {entry["line_id"]: entry for entries in schedules.values() for entry in entries}
     details, order_ids = [], set()
+    costs = defaultdict(Decimal)
     if outstanding:
         lines = reader.execute(select(PurchaseOrderLine, PurchaseOrder)
             .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderLine.order_id)
@@ -56,13 +58,16 @@ def purchase_status(reader, version, keys, today):
         for line, order in lines:
             order_ids.add(order.id)
             remaining = outstanding[line.id]
+            costs[order.currency] += line.unit_cost * remaining["units"]
             if line.promised_date < today:
                 product, store = ids[line.stock_item_id]
                 details.append({"order": order.order_number, "product": product, "store": store,
                                 "promised_date": remaining["date"], "units": remaining["units"]})
     details.sort(key=lambda row: (row["promised_date"], row["order"], row["product"], row["store"] or ""))
     return {"orders": len(order_ids) if ids else None, "mapped": len(ids), "overdue": len(details),
-            "delays": details[:20]}, schedules, {key: stock_id for stock_id, key in ids.items()}
+            "delays": details[:20],
+            "outstanding_costs": {code: str(value) for code, value in sorted(costs.items())}
+            if len(ids) == len(keys) else None}, schedules, {key: stock_id for stock_id, key in ids.items()}
 
 
 def exposure_receipts(stock, orders, as_of, today):

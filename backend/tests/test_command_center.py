@@ -26,6 +26,7 @@ def test_exact_filters_dates_currency_and_unavailable_costs(client):
     }
     assert data["series"] == 1 and data["rows"][0]["stock"] == 8
     assert data["metrics"]["recorded_revenue"]["value"] == 12
+    assert data["purchasing"]["outstanding_costs"] is None
     assert data["metrics"]["inventory_value"]["value"] is None
     assert data["metrics"]["stockout_exposure"]["value"] is None
     assert client.post(path, json={**body, "store": "n"}).json()["metrics"]["recorded_revenue"]["value"] == 21
@@ -36,10 +37,19 @@ def test_exact_filters_dates_currency_and_unavailable_costs(client):
 def test_pending_orders_are_scoped_and_ledger_stock_is_used(client, opening):
     scope, today, supplier, term = opening
     assert certify(client, scope, today, 20).status_code == 200
-    issue(client, scope, supplier, term, "CENTER-1", today + timedelta(days=2))
+    url, order = issue(client, scope, supplier, term, "CENTER-1", today + timedelta(days=2))
     data = client.post("/api/command-center", json={"product": "A", "store": "N"}).json()
     assert data["purchasing"]["orders"] == 1 and data["purchasing"]["overdue"] == 0
     assert data["rows"][0]["stock_source"] == "ledger" and data["rows"][0]["stock"] == 20
+    from decimal import Decimal
+    from tests.test_goods_receipts import draft, payload, post
+
+    line = order["lines"][0]
+    assert Decimal(data["purchasing"]["outstanding_costs"]["USD"]) == 20 * Decimal(line["unit_cost"])
+    receipt = draft(client, url, payload(order, "CENTER-PARTIAL", 8))
+    assert post(client, url, receipt).status_code == 200
+    updated = client.post("/api/command-center", json={"product": "A", "store": "N"}).json()
+    assert Decimal(updated["purchasing"]["outstanding_costs"]["USD"]) == 12 * Decimal(line["unit_cost"])
 
 
 def test_snapshot_inbound_evidence_and_purchase_orders():

@@ -230,3 +230,15 @@ dialog::backdrop { background: #080d17aa; }
 .session-panel p { color: var(--muted); }
 .session-panel .primary { border-color: var(--accent); color: var(--accent); }
 .demo-mode { margin-bottom: 14px; padding: 8px 11px; background: var(--accent-bg); border: 1px solid var(--border); border-radius: 8px; font-size: .8125rem; color: var(--accent); }
+
+.mobile-table-controls { display: none; }
+@media screen and (max-width: 700px) {
+  .mobile-table-controls { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-block: 6px; }
+  .mobile-table-controls button { min-height: 36px; }
+  .table-scroll.mobile-table table { min-width: 440px; }
+  .mobile-table :is(th[scope="row"], thead th:first-child) {
+    position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface);
+    max-inline-size: 8rem; overflow-wrap: anywhere;
+  }
+  .mobile-table thead th:first-child { z-index: 2; }
+}
