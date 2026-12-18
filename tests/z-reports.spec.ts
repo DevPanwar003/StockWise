@@ -24,7 +24,7 @@ test('Report Center schedules, generates, prints and downloads a snapshot', asyn
   await expect(history.getByRole('button', { name: 'Open report' })).toBeVisible({ timeout: 15_000 })
   await history.getByRole('button', { name: 'Open report' }).click()
   const preview = page.getByRole('article', { name: 'Report preview' })
-  await expect(preview.getByText('20.00 USD', { exact: true })).toBeVisible()
+  await expect(preview.getByRole('region', { name: 'Report at a glance' }).getByText('20.00 USD', { exact: true })).toBeVisible()
   await expect(preview).toBeFocused()
   await expect(preview.getByText(/Partial snapshot/)).toBeVisible()
   const tableRegion = preview.getByRole('region', { name: 'Business metrics table' })

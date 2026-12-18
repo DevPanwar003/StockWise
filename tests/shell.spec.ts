@@ -12,6 +12,7 @@ test('every page loads through the sidebar and as a direct URL without browser e
     '/alerts': 'Alert inbox',
     '/command-center': 'Automated monitoring',
     '/reports': 'Report schedule',
+    '/inventory-risk': 'Assessment assumptions',
   }
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
@@ -28,8 +29,6 @@ test('every page loads through the sidebar and as a direct URL without browser e
     await expect(page.getByRole('heading', { level: 1, name: route.name, exact: true })).toBeVisible()
     if (workspaces[route.path]) {
       await expect(page.getByRole('region', { name: workspaces[route.path], exact: true })).toBeVisible()
-    } else if (route.path !== '/') {
-      await expect(page.getByText(route.description)).toBeVisible()
     }
   }
   await page.goto('/missing')

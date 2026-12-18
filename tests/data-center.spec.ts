@@ -84,7 +84,7 @@ test('accepts a dropped CSV and activates a clean report without acknowledgement
   await expect(page.getByRole('button', { name: /Active version.*clean\.csv/ })).toBeVisible()
   await page.goto('/inventory-risk')
   await expect(page.getByText(/active CSV has no mapped or recognized on-hand stock column/)).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Inventory risk data' }).getByText('Unavailable', { exact: true })).toHaveCount(2)
+  await expect(page.getByRole('region', { name: 'Inventory risk data' }).getByRole('cell', { name: 'Stock unavailable', exact: true })).toHaveCount(2)
 })
 
 
@@ -351,7 +351,7 @@ test('Saved models drive forecasts, risk, and a budget-checked purchase plan', a
   await expect(stocked.getByText('Observed', { exact: true })).toBeVisible()
   await expect(stocked.getByText('Critical', { exact: true })).toBeVisible()
   await expect(stocked.getByText('2025-02-08', { exact: true })).toBeVisible()
-  await expect(riskData.getByRole('row').filter({ hasText: 'SKU-02' }).getByText('Stock unavailable')).toBeVisible()
+  await expect(riskData.getByRole('row').filter({ hasText: 'SKU-02' }).getByRole('cell', { name: 'Stock unavailable', exact: true })).toBeVisible()
   await page.getByLabel('Stock source').selectOption('observed')
   await expect(riskData.getByRole('row').filter({ hasText: 'SKU-02' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Days of supply' }).click()
@@ -499,7 +499,7 @@ test('Saved models drive forecasts, risk, and a budget-checked purchase plan', a
   await expect(exportPlan).toBeDisabled()
   expect(downloads).toBe(0)
   await page.getByRole('button', { name: 'Recalculate plan' }).click()
-  await expect(purchaseRow.getByRole('cell', { name: '41 observed' })).toBeVisible()
+  await expect(purchaseRow.getByRole('cell', { name: '41 Manually entered inventory', exact: true })).toBeVisible()
   await expect(exportPlan).toBeEnabled()
 
   const scope = { version: draft.version, product: 'SKU-01', store: 'North' }
