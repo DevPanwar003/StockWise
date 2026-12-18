@@ -116,6 +116,11 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change, 
   change: (row: Row, field: keyof Inputs, value: string) => void
 }) {
   const [opened, setOpened] = useState<string | null>(null)
+  const [page, setPage] = useState(0)
+  const pageSize = 20
+  const pageIndex = Math.min(page, Math.max(0, Math.ceil(plan.rows.length / pageSize) - 1))
+  const firstRow = pageIndex * pageSize
+  const visibleRows = plan.rows.slice(firstRow, firstRow + pageSize)
   const summary = plan.summary
   if (plan.limited) return <section className="panel empty"><h2>Narrow the purchase plan</h2>
     <p>{plan.matching_series} series match. Use the series scope to plan up to {plan.max_series} at once.</p></section>
@@ -184,7 +189,7 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change, 
       {plan.rows.length ? <div className="table-scroll da-table rp-table" role="region" aria-label="Purchase plan data" tabIndex={0}>
         <table><thead><tr><th scope="col">Product / store</th><th scope="col">Stock</th><th scope="col">Inventory urgency</th><th scope="col">Priority</th>
           <th scope="col">Unrestricted suggestion</th><th scope="col">Plan quantity</th><th scope="col">Plan cost</th><th scope="col">Plan decision</th></tr></thead>
-          <tbody>{plan.rows.map(row => <Fragment key={id(row)}>
+          <tbody>{visibleRows.map(row => <Fragment key={id(row)}>
             <tr><th scope="row"><button type="button" className="da-text-button" aria-expanded={id(row) === opened}
               onClick={() => setOpened(id(row) === opened ? null : id(row))}>{row.product}</button><small>{row.store ?? '—'}</small></th>
               <td>{quantity(row.stock.units)}<small>{row.stock.source_kind === 'embedded' && row.stock.provenance === 'observed' ? 'observed' : stockEvidenceLabel(row.stock.units, row.stock.source_kind, row.stock.provenance, row.stock.source_age_days)}</small></td>
@@ -207,6 +212,11 @@ function Results({ plan, inputs, dirty, loading, exportState, onExport, change, 
           </Fragment>)}</tbody>
         </table>
       </div> : <p className="da-panel-note">No series match the current scope.</p>}
+      {plan.rows.length > pageSize && <nav className="rp-apply" aria-label="Purchase plan pages">
+        <button className="button" type="button" disabled={pageIndex === 0} onClick={() => setPage(pageIndex - 1)}>Previous rows</button>
+        <span role="status">Rows {firstRow + 1}–{firstRow + visibleRows.length} of {plan.rows.length} · One shared budget across all rows</span>
+        <button className="button" type="button" disabled={firstRow + pageSize >= plan.rows.length} onClick={() => setPage(pageIndex + 1)}>Next rows</button>
+      </nav>}
       <div className="rp-apply"><button className="button rp-submit" type="submit" disabled={!dirty || loading}>Apply plan changes</button></div>
     </section>
   </div>

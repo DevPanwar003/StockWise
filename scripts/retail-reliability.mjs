@@ -326,6 +326,22 @@ async function run(name, spec) {
               assert.equal((await download).suggestedFilename(), title.toLowerCase() + '-template.csv')
             }
           }
+          if (route === '/replenishment' && spec.stores === 1) {
+            await page.getByLabel('Supplier lead days', { exact: true }).fill('4')
+            await page.getByLabel('Review period (days)', { exact: true }).fill('7')
+            await page.getByLabel('Budget (optional)', { exact: true }).fill('350')
+            await page.getByRole('button', { name: 'Calculate purchase plan' }).click()
+            const pager = page.getByRole('navigation', { name: 'Purchase plan pages' })
+            await pager.getByRole('button', { name: 'Next rows' }).click()
+            const table = page.getByRole('region', { name: 'Purchase plan data' })
+            const second = await table.getByRole('rowheader').allTextContents()
+            assert.equal(second.length, Math.min(20, spec.products - 20))
+            await pager.getByRole('button', { name: 'Previous rows' }).click()
+            const first = await table.getByRole('rowheader').allTextContents()
+            assert.equal(new Set([...first, ...second]).size, first.length + second.length)
+            const budget = page.getByRole('heading', { name: 'Planning budget', exact: true }).locator('..')
+            assert.match(await budget.innerText(), /350\.00/)
+          }
           if (route === '/reports') {
             await page.getByRole('button', { name: 'View latest completed report' }).click()
             await page.getByRole('region', { name: 'Report at a glance' }).getByText(/Recorded revenue/).waitFor()
@@ -368,11 +384,18 @@ async function run(name, spec) {
   return evidence
 }
 
-const selected = process.argv[2] ? { [process.argv[2]]: specifications[process.argv[2]] } : specifications
-for (const [name, spec] of Object.entries(selected)) {
-  if (!spec) throw Error('Choose retail, bakery or supermarket.')
-  const result = await run(name, spec)
-  console.log(JSON.stringify(result))
-  if (Object.values(result.checks).some(value => typeof value === 'object')) process.exitCode = 1
-}
+if (process.argv[2] === '--simulation-fixtures') {
+  for (const [name, spec] of Object.entries(specifications)) {
+    const { csv, reference } = fixture(spec, name)
+    console.log(JSON.stringify({ name, spec, reference, csv }))
+  }
+} else {
+  const selected = process.argv[2] ? { [process.argv[2]]: specifications[process.argv[2]] } : specifications
+  for (const [name, spec] of Object.entries(selected)) {
+    if (!spec) throw Error('Choose retail, bakery or supermarket.')
+    const result = await run(name, spec)
+    console.log(JSON.stringify(result))
+    if (Object.values(result.checks).some(value => typeof value === 'object')) process.exitCode = 1
+  }
 
+}
