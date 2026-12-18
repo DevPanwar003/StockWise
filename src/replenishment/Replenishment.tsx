@@ -1,3 +1,4 @@
+import BudgetScenarios from './BudgetScenarios'
 import { planningLink, usePlanningContext } from '../ui/planningContext'
 import { PlanningContextNote } from '../ui/PlanningContextNote'
 import { summaryUnits as units } from '../ui/format'
@@ -473,6 +474,9 @@ export default function Replenishment() {
             if (quoteReferences.current[key]) delete quoteReferences.current[key][field as QuotedField]
             setInputs({ ...inputs, [key]: { ...inputs[key], [field]: value } }); setDirty(true)
           }} />}
+        {plan?.summary && plan.summary.budget_cents !== null && plan.rows.length > 0 && !dirty && !loading && calculatedInputs.current &&
+          <BudgetScenarios key={plan.evidence?.id} inputs={calculatedInputs.current}
+            target={plan.assumptions.service_level} />}
       </fieldset>
       <details className="panel rp-rules"><summary>How the planner calculates recommendations</summary>
         <ul>

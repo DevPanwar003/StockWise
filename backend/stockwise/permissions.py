@@ -42,7 +42,7 @@ POLICY = {
         /api/insights/model /api/inventory-risk /api/supplier-performance /api/scenarios/compare
     """),
     **_rules("POST", PLAN, """
-        /api/forecasts/save /api/replenishment /api/multi-supplier /api/stock-transfers
+        /api/forecasts/save /api/replenishment /api/replenishment/budget-scenarios /api/multi-supplier /api/stock-transfers
         /api/scenarios/simulate /api/scenarios/{identifier}/save /api/decisions/preview /api/decisions
     """),
     **_rules("GET", EXPORT, "/api/datasets/{dataset_id}/original /api/reports/{identifier}/csv /api/operations/csv"),

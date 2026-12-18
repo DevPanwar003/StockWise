@@ -217,9 +217,15 @@ async function run(name, spec) {
       assert.ok(trained.has(store))
     })
     await stage('replenishment', async () => {
-      const plan = await request('/api/replenishment', { version, selection: { kind: 'pair', product, store },
+      const inputs = { version, selection: { kind: 'pair', product, store },
         lead_days: 4, review_days: 7, service_level: .95, budget: '350.00',
-        items: [{ product, store, unit_cost: '25.00', pack_size: 5, minimum_order: 10, max_order: 40, safety_stock: 0 }] })
+        items: [{ product, store, unit_cost: '25.00', pack_size: 5, minimum_order: 10, max_order: 40, safety_stock: 0 }] }
+      const plan = await request('/api/replenishment', inputs)
+      const comparison = await request('/api/replenishment/budget-scenarios', { inputs, custom_budget: '600.00' })
+      assert.equal(comparison.scenarios[0].purchase_cost_cents, plan.summary.known_cost_cents)
+      assert.ok(comparison.scenarios.every(row => row.purchase_cost_cents === null || row.purchase_cost_cents <= row.budget_cents))
+      assert.deepEqual(comparison.scenarios.slice(0, 4).map(row => row.budget_cents), [35000, 43750, 52500, 60000])
+      evidence.budgetScenarios = comparison.scenarios
       const row = plan.rows[0]
       assert.equal(row.product, product)
       assert.equal(row.planned_units % 5, 0)
@@ -341,6 +347,12 @@ async function run(name, spec) {
             assert.equal(new Set([...first, ...second]).size, first.length + second.length)
             const budget = page.getByRole('heading', { name: 'Planning budget', exact: true }).locator('..')
             assert.match(await budget.innerText(), /350\.00/)
+            const comparisons = page.getByRole('region', { name: 'Budget and service scenarios' })
+            await comparisons.getByLabel('Custom comparison budget (optional)').fill('600')
+            await comparisons.getByRole('button', { name: 'Compare budgets' }).click()
+            await comparisons.getByRole('rowheader', { name: 'Custom budget' }).waitFor()
+            assert.match(await budget.innerText(), /350\.00/)
+
           }
           if (route === '/reports') {
             await page.getByRole('button', { name: 'View latest completed report' }).click()

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from sqlalchemy import Engine, update
 from sqlalchemy.orm import Session
 
+from .budget_scenarios import compare_budgets
 from .db import WorkspaceDataset
 from .purchase_orders import ConversionInput, create_order, write_order
 from .demand_api import get_active
@@ -97,6 +98,13 @@ class PlanRequest(BaseModel):
         if len({(row.product, row.store) for row in self.items}) != len(self.items):
             raise ValueError("Each product and store may have only one settings entry.")
         return self
+
+
+class BudgetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    inputs: PlanRequest
+    custom_budget: Decimal | None = Field(None, ge=0, le=1_000_000_000, decimal_places=2)
+    validate_custom_budget = field_validator("custom_budget", mode="before")(numeric_input)
 
 
 class EvidenceReceipt(BaseModel):
@@ -186,7 +194,7 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path, *, re
         dataset = get_active(engine)
         return {"dataset": supply_context(dataset, processed, inventory_engine=engine).metadata() if dataset is not None else None}
 
-    def calculate(body: PlanRequest, reader: Session):
+    def calculate(body: PlanRequest, reader: Session, comparison: BudgetRequest | None = None):
         if read_only and (body.joint is not None or body.lead_quote or any(item.quote_sources for item in body.items)):
             raise HTTPException(403, "Supplier history is unavailable in the public demo.")
         dataset = get_active(engine, reader=reader)
@@ -267,6 +275,10 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path, *, re
                          "inbound_note": inbound_note,
                          **({"quote_sources": item.model_dump(mode="json")["quote_sources"]} if quote_sources else {})})
         rows.sort(key=lambda row: (not bool(row["suggested_units"]), -(row["priority"] or 0), row["product"], row["store"] or ""))
+        if comparison is not None:
+            return compare_budgets(rows, money_cents(body.budget),
+                                   money_cents(comparison.custom_budget) if comparison.custom_budget is not None else None,
+                                   body.service_level), None
         summary = finalize(rows, money_cents(body.budget) if body.budget is not None else None)
         incomplete = (body.budget is not None and summary["unpriced_orders"] > 0) or any(
             row["purchase_feasibility"] == "needs_input"
@@ -299,6 +311,17 @@ def replenishment_router(engine: Engine, processed: Path, artifacts: Path, *, re
         with evidence_reader(engine) as reader:
             result, components = calculate(body, reader)
             return {**result, "evidence": issue_receipt(secret, components) if components is not None else None}
+
+    @router.post("/budget-scenarios")
+    def budget_scenarios(body: BudgetRequest, response: Response):
+        if body.inputs.budget is None:
+            raise HTTPException(422, "Set a current budget before comparing scenarios.")
+        response.headers["Cache-Control"] = "no-store"
+        with evidence_reader(engine) as reader:
+            result, _ = calculate(body.inputs, reader, body)
+        if result.get("limited"):
+            raise HTTPException(422, "Narrow the product and store scope before comparing budgets.")
+        return result
 
     def verified_plan(body: ExportRequest, reader: Session):
         receipt = body.evidence.model_dump(exclude={"signature"})

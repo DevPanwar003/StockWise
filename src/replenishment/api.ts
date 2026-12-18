@@ -106,3 +106,12 @@ export async function verifiedCsv(signal: AbortSignal, inputs: object, evidence:
   if (!response.headers.get('content-type')?.startsWith('text/csv')) throw new Error('CSV verification response was invalid.')
   return response.text()
 }
+
+export async function compareBudget<T>(signal: AbortSignal, inputs: object, customBudget: string) {
+  const response = await fetch('/api/replenishment/budget-scenarios', {
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ inputs, custom_budget: customBudget || null }),
+  })
+  if (!response.ok) throw await failure(response)
+  return await response.json() as T
+}
